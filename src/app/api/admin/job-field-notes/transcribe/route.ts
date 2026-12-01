@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { fieldNoteAudioExtension, MAX_FIELD_NOTE_AUDIO_BYTES, MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 
-export const runtime = 'nodejs'
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
