@@ -87,6 +87,29 @@ beforeEach(() => {
 })
 
 describe('publishing an invoice-backed job', () => {
+  it('rejects oversized or non-text original notes before closing or billing a job', async () => {
+    for (const rawNotes of ['x'.repeat(8001), new File(['not text'], 'notes.bin')]) {
+      const form = new FormData()
+      form.set('image', new File(['photo'], 'job.jpg', { type: 'image/jpeg' }))
+      form.set('description', 'Fixture job description.')
+      form.set('rawVoiceInput', rawNotes)
+
+      const response = await POST(
+        new NextRequest(
+          'https://example.com/api/admin/ops/invoices/invoice-a/publish',
+          { method: 'POST', body: form },
+        ),
+        context,
+      )
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: 'Invalid field notes' })
+      expect(mocks.promote).not.toHaveBeenCalled()
+      expect(mocks.invoiceEmail).not.toHaveBeenCalled()
+      expect(mocks.enroll).not.toHaveBeenCalled()
+    }
+  })
+
   it('queues invoice promotion when publishing completes the appointment', async () => {
     const form = new FormData()
     form.set('image', new File(['photo'], 'job.jpg', { type: 'image/jpeg' }))

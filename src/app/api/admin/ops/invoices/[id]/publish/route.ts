@@ -3,6 +3,7 @@ import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { generateJobSlug } from '@/lib/slug'
 import { generateSEOFilename } from '@/lib/seo-filename'
+import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 import {
   effectiveInvoiceAmount,
   utilizationHoursFromAppointment,
@@ -75,12 +76,17 @@ export async function POST(request: NextRequest, { params }: Params) {
     const formData = await request.formData()
     const imageFile = formData.get('image') as File | null
     const description = formData.get('description') as string | null
+    const rawVoiceInput = formData.get('rawVoiceInput')
 
     if (!imageFile || !description?.trim()) {
       return NextResponse.json(
         { error: 'Image and description are required' },
         { status: 400 },
       )
+    }
+
+    if (rawVoiceInput !== null && (typeof rawVoiceInput !== 'string' || rawVoiceInput.length > MAX_FIELD_NOTE_LENGTH)) {
+      return NextResponse.json({ error: 'Invalid field notes' }, { status: 400 })
     }
 
     const { data: invoice, error: invoiceError } = await supabase
@@ -293,9 +299,11 @@ export async function POST(request: NextRequest, { params }: Params) {
         gps_fuzzy_lng: fuzzLng,
         city: resolvedCity,
         neighborhood,
-        // Provenance: the factual inputs the description was generated from
-        // (was a duplicate of ai_description, which destroyed the audit trail).
-        raw_voice_input: lineItemNames.filter(Boolean).join(', ') || null,
+        // Preserve the technician's original notes, separately from public copy.
+        // Keep the older client's invoice-evidence fallback only when the field is absent.
+        raw_voice_input: typeof rawVoiceInput === 'string'
+          ? rawVoiceInput
+          : lineItemNames.filter(Boolean).join(', ') || null,
         ai_description: description,
         slug,
         status: 'published',

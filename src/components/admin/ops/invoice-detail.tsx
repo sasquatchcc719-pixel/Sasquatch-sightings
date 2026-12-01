@@ -43,6 +43,8 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { BeforeAfterCombiner } from '@/components/admin/before-after-combiner'
+import { JobFieldNotes } from '@/components/admin/job-field-notes'
+import { invoiceJobEvidence } from '@/lib/invoice-job-evidence.mjs'
 import { getCurrentLocation } from '@/lib/image-utils'
 import { formatSquareAmount } from '@/lib/payments/square'
 import {
@@ -248,6 +250,7 @@ type InvoiceDetail = {
     quantity: number
     unit_price: number
     line_total: number
+    excluded_at?: string | null
   }>
 }
 
@@ -394,6 +397,7 @@ export function InvoiceDetail({
       slug?: string | null
       category: string
       base_price: number | null
+      pricing_unit?: string | null
     }>
   >([])
   const [showServicePicker, setShowServicePicker] = useState(false)
@@ -406,6 +410,8 @@ export function InvoiceDetail({
     string | null
   >(null)
   const [aiDescription, setAiDescription] = useState('')
+  const [originalFieldNotes, setOriginalFieldNotes] = useState('')
+  const [fieldNotesBusy, setFieldNotesBusy] = useState(false)
   const [aiDescLoading, setAiDescLoading] = useState(false)
   const [publishLoading, setPublishLoading] = useState(false)
   const [publishSuccess, setPublishSuccess] = useState(false)
@@ -1442,27 +1448,32 @@ export function InvoiceDetail({
   }
 
   const handleGenerateDescription = async () => {
+    if (fieldNotesBusy || aiDescLoading || publishLoading || publishSuccess) return
     const addr = unwrapRelation(
       unwrapRelation(invoice?.ops_appointments)?.ops_service_addresses,
     )
-    const serviceType = lineItems[0]?.description || 'Carpet Cleaning'
-    const city = addr?.city || 'Colorado Springs'
-    const notes = lineItems
-      .filter((li) => li.description)
-      .map((li) => `${li.description} x${li.quantity || 1}`)
-      .join(', ')
+    const city = addr?.city?.trim()
+    const evidence = invoiceJobEvidence(
+      invoice?.ops_invoice_line_items ?? [],
+      serviceCatalog,
+    )
+    if (!city || (!evidence.rooms && !originalFieldNotes.trim())) {
+      setError('Use a saved service address and invoice items or original field notes to generate a description. You can also write the public description yourself.')
+      return
+    }
 
+    setError(null)
     setAiDescLoading(true)
     try {
       const res = await fetch('/api/generate-description', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          serviceType,
+          serviceType: evidence.serviceType,
           city,
           neighborhood: '',
-          notes,
-          month: new Date().toISOString().slice(0, 7),
+          rooms: evidence.rooms,
+          notes: originalFieldNotes,
         }),
       })
       const data = await res.json()
@@ -1543,6 +1554,10 @@ export function InvoiceDetail({
   }
 
   const handleFinishAndPublish = async () => {
+    if (fieldNotesBusy || aiDescLoading || publishLoading || publishSuccess) {
+      setError('Finish recording or generating the description before publishing.')
+      return
+    }
     if (!combinedImageDataUrl) {
       setError('Please combine before/after photos first.')
       return
@@ -1565,6 +1580,7 @@ export function InvoiceDetail({
       const fd = new FormData()
       fd.append('image', imageFile)
       fd.append('description', aiDescription)
+      fd.append('rawVoiceInput', originalFieldNotes)
 
       const response = await fetch(
         `/api/admin/ops/invoices/${invoiceId}/publish`,
@@ -3260,12 +3276,20 @@ export function InvoiceDetail({
             title="Write the description"
             done={aiDescription.trim().length > 0 || publishSuccess}
           />
-          <div className="flex justify-end">
+          <JobFieldNotes
+            value={originalFieldNotes}
+            onChange={setOriginalFieldNotes}
+            onBusyChange={setFieldNotesBusy}
+            disabled={aiDescLoading || publishLoading || publishSuccess}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="public-job-description">Public description / preview</Label>
             <Button
+              type="button"
               size="sm"
               variant="outline"
               className="gap-1.5"
-              disabled={aiDescLoading}
+              disabled={aiDescLoading || fieldNotesBusy || publishLoading || publishSuccess}
               onClick={() => void handleGenerateDescription()}
             >
               {aiDescLoading ? (
@@ -3277,12 +3301,18 @@ export function InvoiceDetail({
             </Button>
           </div>
           <textarea
+            id="public-job-description"
             className="border-border/60 bg-background/70 w-full rounded-xl border p-3 text-sm"
             rows={4}
-            placeholder="Generated description will appear here. You can also type your own."
+            placeholder="Generate a description from saved work and your notes, or type your own."
             value={aiDescription}
+            disabled={aiDescLoading || publishLoading || publishSuccess}
             onChange={(e) => setAiDescription(e.target.value)}
           />
+          <p className="text-muted-foreground text-xs">
+            Review the public description before publishing. Original notes are stored separately.
+            Generate again after changing the notes if you want to update the draft.
+          </p>
         </section>
 
         {/* ── Step 3: Locate & publish ── */}
@@ -3382,6 +3412,8 @@ export function InvoiceDetail({
               <Button
                 className={`h-14 w-full gap-2 bg-green-600 text-lg font-bold text-white transition-all hover:bg-green-700 ${
                   !publishLoading &&
+                  !fieldNotesBusy &&
+                  !aiDescLoading &&
                   combinedImageDataUrl &&
                   aiDescription.trim() &&
                   gpsCoords
@@ -3390,6 +3422,8 @@ export function InvoiceDetail({
                 }`}
                 disabled={
                   publishLoading ||
+                  fieldNotesBusy ||
+                  aiDescLoading ||
                   !combinedImageDataUrl ||
                   !aiDescription.trim() ||
                   !gpsCoords
