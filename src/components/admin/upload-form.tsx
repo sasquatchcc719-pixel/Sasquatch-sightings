@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { JobFieldNotes } from '@/components/admin/job-field-notes'
 import {
   Select,
   SelectContent,
@@ -78,7 +79,8 @@ export function UploadForm({
   const [manualCoords, setManualCoords] = useState<string>('')
   const [manualGpsError, setManualGpsError] = useState<string | null>(null)
   const [isGeneratingDescription, setIsGeneratingDescription] = useState(false)
-  const [originalNotes, setOriginalNotes] = useState<string | null>(null)
+  const [originalNotes, setOriginalNotes] = useState('')
+  const [notesBusy, setNotesBusy] = useState(false)
   const [generationError, setGenerationError] = useState<string | null>(null)
   const [invoiceAmount, setInvoiceAmount] = useState('')
   const [hoursWorked, setHoursWorked] = useState('')
@@ -170,7 +172,10 @@ export function UploadForm({
       }
       if (data.invoiceAmount) setInvoiceAmount(data.invoiceAmount)
       if (data.hoursWorked) setHoursWorked(data.hoursWorked)
-      if (data.description) setValue('description', data.description)
+      if (data.description) {
+        setOriginalNotes(data.description)
+        setValue('description', data.description)
+      }
       sessionStorage.removeItem('preloadedInvoiceData')
     } catch {
       // ignore malformed data
@@ -295,7 +300,7 @@ export function UploadForm({
   // Generate AI description (via /api/generate-description, uses OpenAI)
   const handleGenerateDescription = async () => {
     const serviceId = watch('serviceId')
-    const currentDescription = originalNotes ?? watch('description') ?? ''
+    const currentDescription = originalNotes
 
     // Validate required fields
     if (!serviceId) {
@@ -363,7 +368,6 @@ export function UploadForm({
       }
 
       // Set generated description
-      setOriginalNotes(currentDescription)
       setValue('description', result.description)
     } catch (error) {
       console.error('Generate description error:', error)
@@ -378,6 +382,10 @@ export function UploadForm({
   }
 
   const onSubmit = async (data: UploadFormData) => {
+    if (notesBusy || isGeneratingDescription) {
+      setUploadError('Finish your field note or description before publishing.')
+      return
+    }
     // Validate GPS coordinates are available
     if (!gpsCoordinates) {
       setUploadError(
@@ -419,7 +427,7 @@ export function UploadForm({
       formData.append('gpsLat', gpsCoordinates.lat.toString())
       formData.append('gpsLng', gpsCoordinates.lng.toString())
       formData.append('description', data.description)
-      formData.append('rawVoiceInput', originalNotes ?? data.description)
+      formData.append('rawVoiceInput', originalNotes)
 
       // Add optional revenue tracking fields
       if (invoiceAmount) {
@@ -652,16 +660,23 @@ export function UploadForm({
         )}
       </div>
 
+      <JobFieldNotes
+        value={originalNotes}
+        onChange={setOriginalNotes}
+        onBusyChange={setNotesBusy}
+        disabled={isGeneratingDescription || isUploading || uploadSuccess}
+      />
+
       {/* Description Field */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="description">Description *</Label>
+          <Label htmlFor="description">Public description *</Label>
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={handleGenerateDescription}
-            disabled={isGeneratingDescription || !watch('serviceId')}
+            disabled={isGeneratingDescription || notesBusy || isUploading || !watch('serviceId')}
           >
             {isGeneratingDescription ? (
               <>
@@ -765,7 +780,7 @@ export function UploadForm({
         type="submit"
         className="w-full"
         size="lg"
-        disabled={isUploading || uploadSuccess}
+        disabled={isUploading || uploadSuccess || notesBusy || isGeneratingDescription}
       >
         {isUploading ? (
           <>

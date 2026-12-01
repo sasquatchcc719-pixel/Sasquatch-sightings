@@ -15,6 +15,7 @@ import {
 } from '@/lib/geocode'
 import { generateJobSlug } from '@/lib/slug'
 import { generateSEOFilename } from '@/lib/seo-filename'
+import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 import sharp from 'sharp'
 
 export async function POST(request: NextRequest) {
@@ -46,6 +47,10 @@ export async function POST(request: NextRequest) {
         { error: 'Image, service type, and description are required' },
         { status: 400 },
       )
+    }
+
+    if (rawVoiceInput !== null && (typeof rawVoiceInput !== 'string' || rawVoiceInput.length > MAX_FIELD_NOTE_LENGTH)) {
+      return NextResponse.json({ error: 'Invalid field notes' }, { status: 400 })
     }
 
     if (!gpsLat || !gpsLng) {

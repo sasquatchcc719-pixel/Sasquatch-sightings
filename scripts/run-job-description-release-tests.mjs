@@ -1,0 +1,19 @@
+import { accessSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+
+const tests = [
+  'src/lib/job-description.test.ts',
+  'src/lib/job-field-note.test.ts',
+  'src/components/admin/job-field-notes.test.tsx',
+  'src/app/api/admin/job-field-notes/transcribe/route.test.ts',
+]
+for (const path of tests) accessSync(path)
+const env = { CI: '1', NODE_ENV: 'test', TZ: 'America/Denver' }
+for (const key of ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot']) {
+  if (process.env[key]) env[key] = process.env[key]
+}
+execFileSync(
+  process.execPath,
+  ['node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=2', '--minWorkers=1', ...tests],
+  { env, stdio: 'inherit' },
+)

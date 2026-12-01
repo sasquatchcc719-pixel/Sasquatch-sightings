@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { originalJobNotes } from '@/lib/job-description-policy'
+import { JobFieldNotes } from '@/components/admin/job-field-notes'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -36,6 +37,9 @@ type JobEditorProps = {
 export function JobEditor({ job }: JobEditorProps) {
   const router = useRouter()
   const [description, setDescription] = useState(job.ai_description || '')
+  const initialFieldNotes = originalJobNotes(job.raw_voice_input, job.ai_description)
+  const [fieldNotes, setFieldNotes] = useState(initialFieldNotes)
+  const [notesBusy, setNotesBusy] = useState(false)
   const [invoiceAmount, setInvoiceAmount] = useState(job.invoice_amount?.toString() || '')
   const [hoursWorked, setHoursWorked] = useState(job.hours_worked?.toString() || '')
   const [isSaving, setIsSaving] = useState(false)
@@ -57,7 +61,7 @@ export function JobEditor({ job }: JobEditorProps) {
           serviceType: job.services[0]?.name,
           neighborhood: job.neighborhood,
           city: job.city,
-          notes: originalJobNotes(job.raw_voice_input, job.ai_description),
+          notes: fieldNotes,
           hours: job.hours_worked,
         }),
       })
@@ -91,6 +95,7 @@ export function JobEditor({ job }: JobEditorProps) {
 
     try {
       const updateData: any = { ai_description: description }
+      if (fieldNotes !== initialFieldNotes) updateData.raw_voice_input = fieldNotes
       
       // Add invoice amount if provided
       if (invoiceAmount) {
@@ -151,6 +156,7 @@ export function JobEditor({ job }: JobEditorProps) {
     try {
       const updateData: any = {
         ai_description: description,
+        ...(fieldNotes !== initialFieldNotes ? { raw_voice_input: fieldNotes } : {}),
         status: 'published',
         published_at: new Date().toISOString(),
       }
@@ -281,25 +287,20 @@ export function JobEditor({ job }: JobEditorProps) {
             </div>
           </Card>
 
-          {/* Voice Note */}
-          {job.raw_voice_input && (
-            <Card className="p-4">
-              <p className="mb-2 text-sm font-medium text-muted-foreground">
-                Field Notes
-              </p>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                {job.raw_voice_input}
-              </p>
-            </Card>
-          )}
         </div>
 
         {/* Right Column - Description Editor */}
         <div className="space-y-6">
           <Card className="p-6">
             <div className="space-y-4">
+              <JobFieldNotes
+                value={fieldNotes}
+                onChange={setFieldNotes}
+                onBusyChange={setNotesBusy}
+                disabled={isGenerating || isSaving || isPublishing}
+              />
               <div>
-                <Label htmlFor="description">Job Description</Label>
+                <Label htmlFor="description">Public job description</Label>
                 <p className="text-xs text-muted-foreground mb-2">
                   Generate with AI or write your own
                 </p>
@@ -309,7 +310,7 @@ export function JobEditor({ job }: JobEditorProps) {
               <Button
                 type="button"
                 onClick={handleGenerateDescription}
-                disabled={isGenerating}
+                disabled={isGenerating || notesBusy || isSaving || isPublishing}
                 variant="secondary"
                 size="sm"
                 className="w-full"
@@ -387,7 +388,7 @@ export function JobEditor({ job }: JobEditorProps) {
               <div className="flex flex-col gap-3">
                 <Button
                   onClick={handleSaveDescription}
-                  disabled={isSaving || !description.trim()}
+                  disabled={isSaving || isPublishing || isGenerating || notesBusy || !description.trim()}
                   size="lg"
                   variant="outline"
                   className="w-full"
@@ -408,7 +409,7 @@ export function JobEditor({ job }: JobEditorProps) {
                 <Button
                   onClick={handlePublish}
                   disabled={
-                    isPublishing ||
+                    isPublishing || isSaving || isGenerating || notesBusy ||
                     !description.trim() ||
                     job.status === 'published'
                   }

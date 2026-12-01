@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/supabase/server'
+import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 
 type RouteContext = {
   params: Promise<{ id: string }>
@@ -29,6 +30,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const body = await request.json()
     const {
       ai_description,
+      raw_voice_input,
       status,
       published_at,
       invoice_amount,
@@ -38,6 +40,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // Build update object with only provided fields
     const updates: {
       ai_description?: string
+      raw_voice_input?: string
       status?: string
       published_at?: string
       invoice_amount?: number
@@ -46,6 +49,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     if (ai_description !== undefined) {
       updates.ai_description = ai_description
+    }
+
+    if (raw_voice_input !== undefined) {
+      if (typeof raw_voice_input !== 'string' || raw_voice_input.length > MAX_FIELD_NOTE_LENGTH) {
+        return NextResponse.json({ error: 'Invalid field notes' }, { status: 400 })
+      }
+      updates.raw_voice_input = raw_voice_input
     }
 
     if (status !== undefined) {
