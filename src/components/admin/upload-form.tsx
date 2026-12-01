@@ -78,6 +78,7 @@ export function UploadForm({
   const [manualCoords, setManualCoords] = useState<string>('')
   const [manualGpsError, setManualGpsError] = useState<string | null>(null)
   const [isGeneratingDescription, setIsGeneratingDescription] = useState(false)
+  const [originalNotes, setOriginalNotes] = useState<string | null>(null)
   const [generationError, setGenerationError] = useState<string | null>(null)
   const [invoiceAmount, setInvoiceAmount] = useState('')
   const [hoursWorked, setHoursWorked] = useState('')
@@ -294,7 +295,7 @@ export function UploadForm({
   // Generate AI description (via /api/generate-description, uses OpenAI)
   const handleGenerateDescription = async () => {
     const serviceId = watch('serviceId')
-    const currentDescription = watch('description')
+    const currentDescription = originalNotes ?? watch('description') ?? ''
 
     // Validate required fields
     if (!serviceId) {
@@ -362,6 +363,7 @@ export function UploadForm({
       }
 
       // Set generated description
+      setOriginalNotes(currentDescription)
       setValue('description', result.description)
     } catch (error) {
       console.error('Generate description error:', error)
@@ -417,6 +419,7 @@ export function UploadForm({
       formData.append('gpsLat', gpsCoordinates.lat.toString())
       formData.append('gpsLng', gpsCoordinates.lng.toString())
       formData.append('description', data.description)
+      formData.append('rawVoiceInput', originalNotes ?? data.description)
 
       // Add optional revenue tracking fields
       if (invoiceAmount) {

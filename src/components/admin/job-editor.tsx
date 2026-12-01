@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { originalJobNotes } from '@/lib/job-description-policy'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -56,7 +57,8 @@ export function JobEditor({ job }: JobEditorProps) {
           serviceType: job.services[0]?.name,
           neighborhood: job.neighborhood,
           city: job.city,
-          notes: job.raw_voice_input,
+          notes: originalJobNotes(job.raw_voice_input, job.ai_description),
+          hours: job.hours_worked,
         }),
       })
 

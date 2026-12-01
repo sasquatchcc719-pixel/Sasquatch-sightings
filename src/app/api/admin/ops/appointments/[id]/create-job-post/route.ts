@@ -91,7 +91,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
         ops_service_addresses (
           street_1, city, state, zip_code
         ),
-        ops_appointment_line_items ( name_snapshot ),
+        ops_appointment_line_items ( name_snapshot, quantity ),
         ops_invoices ( total )
       `,
       )
@@ -237,14 +237,11 @@ export async function POST(_request: NextRequest, { params }: Params) {
     const serviceName = serviceRow?.name ?? servicesText
     const slug = generateJobSlug(serviceName, resolvedCity)
 
-    // Build a voice note for the AI to work from
-    const voiceNote = [
-      servicesText,
-      appointment.internal_notes ?? '',
-      invoice?.total ? `Total: $${Number(invoice.total).toFixed(0)}` : '',
-    ]
-      .filter(Boolean)
-      .join('. ')
+    // Keep confirmed service details, not private dispatch notes or customer pricing.
+    const voiceNote = lineItems
+      .filter((item) => item.name_snapshot)
+      .map((item) => `${item.name_snapshot}: quantity ${item.quantity}`)
+      .join('; ')
 
     // Generate AI description (falls back to plain text if AI unavailable)
     let description = `${servicesText} in ${resolvedCity}, CO.`
@@ -275,7 +272,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
         gps_fuzzy_lng: fuzzLng,
         city: resolvedCity,
         neighborhood,
-        raw_voice_input: description,
+        raw_voice_input: voiceNote,
         ai_description: description,
         slug,
         status: 'draft',

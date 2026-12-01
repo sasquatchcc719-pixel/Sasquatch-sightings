@@ -34,6 +34,7 @@ export async function POST(request: NextRequest) {
     const imageFile = formData.get('image') as File
     const serviceId = formData.get('serviceId') as string
     const description = formData.get('description') as string | null
+    const rawVoiceInput = formData.get('rawVoiceInput')
     const gpsLat = formData.get('gpsLat') as string | null
     const gpsLng = formData.get('gpsLng') as string | null
     const invoiceAmountStr = formData.get('invoiceAmount') as string | null
@@ -146,7 +147,7 @@ export async function POST(request: NextRequest) {
         gps_fuzzy_lng: fuzzLng,
         city,
         neighborhood,
-        raw_voice_input: description,
+        raw_voice_input: typeof rawVoiceInput === 'string' ? rawVoiceInput : '',
         ai_description: description,
         slug,
         status: 'published',
