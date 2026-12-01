@@ -31,3 +31,17 @@ export function publicJobDate(invoice, publishedAt) {
   if (completed) return { label: 'Completed', date: completed }
   return { label: 'Published', date: formatDate(publishedAt) }
 }
+
+/**
+ * The latest verified public modification, at sitemap day precision.
+ * @param {unknown} publishedAt
+ * @param {unknown} contentUpdatedAt
+ */
+export function publicJobLastModified(publishedAt, contentUpdatedAt) {
+  const timestamps = [publishedAt, contentUpdatedAt]
+    .map((value) => typeof value === 'string' ? Date.parse(value) : NaN)
+    .filter(Number.isFinite)
+  return timestamps.length
+    ? new Date(Math.max(...timestamps)).toISOString().slice(0, 10)
+    : undefined
+}

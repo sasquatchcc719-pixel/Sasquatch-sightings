@@ -7,6 +7,7 @@
 import { MetadataRoute } from 'next'
 import { createAdminClient } from '@/supabase/server'
 import { isUnknownCity } from '@/lib/geocode'
+import { publicJobLastModified } from '@/lib/public-job-date.mjs'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = 'https://sightings.sasquatchcarpet.com'
@@ -17,7 +18,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Fetch all published jobs
   const { data: jobs } = await supabase
     .from('jobs')
-    .select('slug, city, published_at')
+    .select('slug, city, published_at, public_content_updated_at')
     .eq('status', 'published')
     .order('published_at', { ascending: false })
 
@@ -65,7 +66,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
       return {
         url: `https://www.sasquatchcarpet.com/sightings/${citySlug}/${job.slug}`,
-        lastModified: new Date(job.published_at),
+        lastModified: publicJobLastModified(job.published_at, job.public_content_updated_at),
         changeFrequency: 'weekly' as const,
         priority: 0.8,
       }
