@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { createAdminClient } from '@/supabase/server'
 import { isUnknownCity } from '@/lib/geocode'
 import { buildJobUrl } from '@/lib/google-indexing'
+import { publicJobDate } from '@/lib/public-job-date.mjs'
 import { areaPagesForJob, servicePageUrl } from '@/lib/public-areas'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -32,7 +33,8 @@ async function getJob(slug: string) {
       published_at,
       gps_fuzzy_lat,
       gps_fuzzy_lng,
-      service:services(name, slug)
+      service:services(name, slug),
+      invoice:ops_invoices!jobs_ops_invoice_id_fkey(appointment:ops_appointments!ops_invoices_appointment_id_fkey(completed_at))
     `,
     )
     .eq('slug', slug)
@@ -69,7 +71,7 @@ async function getRelatedJobs(city: string | null, excludeId: string) {
   const supabase = createAdminClient()
   const { data } = await supabase
     .from('jobs')
-    .select('id, slug, city, published_at, service:services(name)')
+    .select('id, slug, city, published_at, service:services(name), invoice:ops_invoices!jobs_ops_invoice_id_fkey(appointment:ops_appointments!ops_invoices_appointment_id_fkey(completed_at))')
     .eq('status', 'published')
     .eq('city', city)
     .neq('id', excludeId)
@@ -77,16 +79,6 @@ async function getRelatedJobs(city: string | null, excludeId: string) {
     .order('published_at', { ascending: false })
     .limit(6)
   return data ?? []
-}
-
-function formatDate(iso: string | null): string | null {
-  return iso
-    ? new Date(iso).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      })
-    : null
 }
 
 export async function generateMetadata({
@@ -108,9 +100,11 @@ export async function generateMetadata({
   const location = job.neighborhood
     ? `${job.neighborhood}, ${cityDisplay}`
     : cityDisplay
-  // Completion date in the title keeps same-city, same-service jobs from
-  // sharing an identical title (Google was deduping them as one page).
-  const titleDate = formatDate(job.published_at)
+  // Use verified completion dates, never imply publication is completion.
+  const jobDate = publicJobDate(job.invoice, job.published_at)
+  const titleDate = jobDate.date && (
+    jobDate.label === 'Completed' ? jobDate.date : `Published ${jobDate.date}`
+  )
   const title = titleDate
     ? `${serviceName} in ${location} — ${titleDate} | Sasquatch Carpet Cleaning`
     : `${serviceName} in ${location} | Sasquatch Carpet Cleaning`
@@ -165,7 +159,7 @@ export default async function JobPage({ params }: PageProps) {
   const location = job.neighborhood
     ? `${job.neighborhood}, ${cityDisplay}`
     : cityDisplay
-  const publishedDate = formatDate(job.published_at)
+  const jobDate = publicJobDate(job.invoice, job.published_at)
 
   const canonicalUrl = buildJobUrl(job.city ?? 'Colorado', job.slug)
   // Marketing-site pages this job links back to: its town (or city) page,
@@ -307,9 +301,9 @@ export default async function JobPage({ params }: PageProps) {
                 {serviceName} in {location}
               </h1>
 
-              {publishedDate && (
+              {jobDate.date && (
                 <p className="mb-6 text-sm text-gray-600">
-                  Completed {publishedDate}
+                  {jobDate.label} {jobDate.date}
                 </p>
               )}
 
@@ -453,7 +447,7 @@ export default async function JobPage({ params }: PageProps) {
               <ul className="space-y-3">
                 {relatedJobs.map((r) => {
                   const rService = getServiceName(r)
-                  const rDate = formatDate(r.published_at)
+                  const rDate = publicJobDate(r.invoice, r.published_at)
                   return (
                     <li key={r.id}>
                       <a
@@ -461,7 +455,7 @@ export default async function JobPage({ params }: PageProps) {
                         className="text-green-700 hover:underline"
                       >
                         {rService} in {r.city}
-                        {rDate ? ` — ${rDate}` : ''}
+                        {rDate.date ? ` — ${rDate.label} ${rDate.date}` : ''}
                       </a>
                     </li>
                   )
