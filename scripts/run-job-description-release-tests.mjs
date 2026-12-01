@@ -12,7 +12,7 @@ const env = { CI: '1', NODE_ENV: 'test', TZ: 'America/Denver' }
 for (const key of ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot']) {
   if (process.env[key]) env[key] = process.env[key]
 }
-execFileSync(process.execPath, ['--test', 'scripts/public-job-date.test.mjs'], { env, stdio: 'inherit' })
+execFileSync(process.execPath, ['--test', 'scripts/public-job-date.test.mjs', 'scripts/public-job-image.test.mjs'], { env, stdio: 'inherit' })
 execFileSync(
   process.execPath,
   ['node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=2', '--minWorkers=1', ...tests],

@@ -5,6 +5,7 @@ import { createAdminClient } from '@/supabase/server'
 import { isUnknownCity } from '@/lib/geocode'
 import { buildJobUrl } from '@/lib/google-indexing'
 import { publicJobDate } from '@/lib/public-job-date.mjs'
+import { publicJobImage } from '@/lib/public-job-image.mjs'
 import { areaPagesForJob, servicePageUrl } from '@/lib/public-areas'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -28,6 +29,7 @@ async function getJob(slug: string) {
       city,
       neighborhood,
       image_url,
+      image_filename,
       ai_description,
       created_at,
       published_at,
@@ -112,6 +114,7 @@ export async function generateMetadata({
     job.ai_description?.substring(0, 160) ||
     `Professional ${serviceName.toLowerCase()} services in ${location}. Quality results from Sasquatch Carpet Cleaning.`
 
+  const image = publicJobImage(job.image_filename, serviceName, location)
   const hasUnknownCity = isUnknownCity(job.city)
   const hasUnknownSlug = job.slug?.includes('unknown')
 
@@ -132,14 +135,18 @@ export async function generateMetadata({
     openGraph: {
       title,
       description,
-      images: [job.image_url],
+      images: image.representative
+        ? [{ url: job.image_url, alt: image.alt }]
+        : [job.image_url],
       type: 'website',
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: [job.image_url],
+      images: image.representative
+        ? [{ url: job.image_url, alt: image.alt }]
+        : [job.image_url],
     },
   }
 }
@@ -161,6 +168,7 @@ export default async function JobPage({ params }: PageProps) {
     : cityDisplay
   const jobDate = publicJobDate(job.invoice, job.published_at)
 
+  const image = publicJobImage(job.image_filename, serviceName, location)
   const canonicalUrl = buildJobUrl(job.city ?? 'Colorado', job.slug)
   // Marketing-site pages this job links back to: its town (or city) page,
   // plus the neighborhood page when the job is inside one in Colorado Springs.
@@ -182,7 +190,7 @@ export default async function JobPage({ params }: PageProps) {
     name: `${serviceName} in ${location}`,
     serviceType: serviceName,
     description: job.ai_description,
-    image: job.image_url,
+    ...(!image.representative ? { image: job.image_url } : {}),
     url: canonicalUrl,
     areaServed: { '@type': 'City', name: cityDisplay },
     provider: {
@@ -290,10 +298,14 @@ export default async function JobPage({ params }: PageProps) {
             <div className="relative h-[400px] w-full md:h-[500px]">
               <img
                 src={job.image_url}
-                alt={`${serviceName} in ${location}`}
+                alt={image.alt}
                 className="h-full w-full object-cover"
               />
             </div>
+
+            {image.caption && (
+              <p className="px-6 pt-3 text-sm text-gray-600">{image.caption}</p>
+            )}
 
             {/* Content */}
             <div className="bg-white p-6 md:p-8">
