@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { TRUCKMOUNT_OIL_RULE_PREFIX } from '@/lib/ops/fleet-maintenance'
 import {
   Truck,
   Plus,
@@ -48,6 +49,7 @@ type Rule = {
 }
 type MTask = {
   id: string
+  rule_id: string | null
   asset_id: string
   title: string
   status: string
@@ -150,6 +152,25 @@ export default function FleetPage() {
     (t) => t.status === 'unassigned' || t.status === 'scheduled',
   )
 
+  const oilRuleIds = new Set(
+    rules
+      .filter(
+        (rule) =>
+          rule.active &&
+          rule.interval_unit === 'hours' &&
+          rule.interval_value > 0 &&
+          rule.task_name.toLowerCase().startsWith(TRUCKMOUNT_OIL_RULE_PREFIX.toLowerCase()) &&
+          assets.some(
+            (asset) =>
+              asset.id === rule.asset_id &&
+              asset.active &&
+              asset.asset_type === 'truckmount' &&
+              asset.meter_type === 'hours',
+          ),
+      )
+      .map((rule) => rule.id),
+  )
+
   const uploadPhoto = async (assetId: string, file: File) => {
     setUploadingId(assetId)
     try {
@@ -223,19 +244,25 @@ export default function FleetPage() {
                 })}
                 {t.meter_at_trigger != null ? ` @ ${t.meter_at_trigger}` : ''}
               </span>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  api('PATCH', {
-                    resource: 'task',
-                    id: t.id,
-                    status: 'completed',
-                  })
-                }
-              >
-                <Check className="mr-1 h-4 w-4" /> Done
-              </Button>
+              {t.rule_id && oilRuleIds.has(t.rule_id) ? (
+                <Button size="sm" asChild>
+                  <Link href="/field/checkin">Log oil change</Link>
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    api('PATCH', {
+                      resource: 'task',
+                      id: t.id,
+                      status: 'completed',
+                    })
+                  }
+                >
+                  <Check className="mr-1 h-4 w-4" /> Done
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"

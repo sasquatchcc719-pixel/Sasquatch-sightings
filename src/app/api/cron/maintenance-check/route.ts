@@ -51,14 +51,18 @@ export async function GET(request: NextRequest) {
     if (!due) continue
 
     const title = `${asset.name}: ${rule.task_name}`
-    const { error } = await supabase.from('maintenance_tasks').insert({
-      rule_id: rule.id,
-      asset_id: asset.id,
-      title,
-      status: 'unassigned',
-      meter_at_trigger: asset.current_meter,
-    })
-    if (!error) created.push(`• ${title} — ${detail}`)
+    const { data: task, error } = await supabase
+      .from('maintenance_tasks')
+      .insert({
+        rule_id: rule.id,
+        asset_id: asset.id,
+        title,
+        status: 'unassigned',
+        meter_at_trigger: asset.current_meter,
+      })
+      .select('id')
+      .maybeSingle()
+    if (!error && task) created.push(`• ${title} — ${detail}`)
   }
 
   if (created.length > 0) {

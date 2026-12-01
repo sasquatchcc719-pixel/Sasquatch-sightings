@@ -77,10 +77,15 @@ export async function POST(request: NextRequest) {
   if (logError) {
     return NextResponse.json({ error: logError.message }, { status: 500 })
   }
-  await supabase
+  // An oil change or another check-in may have saved a higher reading meanwhile.
+  const { error: updateError } = await supabase
     .from('fleet_assets')
     .update({ current_meter: reading })
     .eq('id', assetId)
+    .or(`current_meter.is.null,current_meter.lte.${reading}`)
+  if (updateError) {
+    return NextResponse.json({ error: updateError.message }, { status: 500 })
+  }
 
   return NextResponse.json({ ok: true })
 }

@@ -1,5 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+export const TRUCKMOUNT_OIL_RULE_PREFIX = 'Engine oil & filter: change'
+
+export type TruckmountOilSchedule = {
+  ruleId: string
+  assetName: string
+  currentMeter: number | null
+  lastMeter: number | null
+  nextMeter: number | null
+}
+
 /**
  * Shared completion logic for a maintenance task — used by both the admin
  * Fleet page and David's own field maintenance view, so marking something
@@ -20,7 +30,7 @@ export async function setMaintenanceTaskStatus(
     .eq('id', taskId)
     .select('*')
     .single()
-  if (error) throw error
+  if (error) throw new Error(error.message)
 
   if (status === 'completed' && task?.rule_id) {
     const { data: asset } = await supabase

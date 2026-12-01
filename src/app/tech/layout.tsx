@@ -9,13 +9,13 @@ import { SquarePaymentPushSetup } from '@/components/tech/square-payment-push-se
 
 const techNavItems = [
   { href: '/tech', label: 'Jobs' },
+  { href: '/field/checkin', label: '⚙️ Gears' },
   { href: '/tech/vehicle-help', label: 'Vehicle Help' },
   { href: '/tech/receipts', label: 'Receipts' },
   { href: '/tech/profile', label: 'Profile' },
   { href: '/field/canvass', label: '🚶 Canvassing' },
   { href: '/field/foreman', label: '🧠 Brain' },
   { href: '/field/inventory', label: '📦 Inventory' },
-  { href: '/field/checkin', label: '⚙️ Gears' },
 ]
 
 export default async function TechLayout({
