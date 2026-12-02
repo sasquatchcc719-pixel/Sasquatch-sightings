@@ -11,7 +11,7 @@ type Params = { params: Promise<{ id: string }> }
  */
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
-    await requireAnyRole(['admin', 'owner', 'dispatcher'])
+    const access = await requireAnyRole(['admin', 'owner', 'dispatcher'])
     const { id } = await params
     const supabase = createAdminClient()
 
@@ -28,6 +28,11 @@ export async function GET(_request: NextRequest, { params }: Params) {
         quoted_total,
         on_my_way_at,
         completed_at,
+        updated_at,
+        kind,
+        parked_at,
+        restoration_project_id,
+        visit_type,
         internal_notes,
         recurring_template_id,
         is_subcontracted,
@@ -107,6 +112,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
         ),
       },
       template,
+      can_edit_job_times: access.role === 'admin' || access.role === 'owner',
     })
   } catch (error) {
     console.error('[recurring/visit/:id][GET]', error)

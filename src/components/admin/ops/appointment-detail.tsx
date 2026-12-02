@@ -30,17 +30,21 @@ import {
   normalizeLeadSource,
 } from '@/lib/lead-sources'
 import { isWarrantyAppointment } from '@/lib/ops/warranty-appointment'
+import {
+  canEditAppointmentJobTimes,
+  JobTimesEditor,
+  type JobTimeFields,
+} from './job-times-editor'
 
 type AppointmentDetailProps = {
   appointmentId: string
 }
 
-type AppointmentDetail = {
+type AppointmentDetail = JobTimeFields & {
   id: string
   appointment_date: string
   start_time: string
   end_time: string
-  status: string
   payment_status: string
   assigned_staff_user_id: string | null
   service_concern_id?: string | null
@@ -93,6 +97,9 @@ type AppointmentDetail = {
         notes: string | null
       }>
   kind?: string
+  parked_at?: string | null
+  restoration_project_id?: string | null
+  visit_type?: string | null
   recurring_template_id?: string | null
   ops_appointment_line_items: Array<{
     id: string
@@ -1129,6 +1136,23 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
               Delete Job
             </Button>
           </div>
+          {canOverrideConflict && canEditAppointmentJobTimes(appointment) && (
+            <JobTimesEditor
+              appointment={appointment}
+              disabled={saving || Boolean(actionLoading)}
+              onSaved={(changes) => {
+                setAppointment(
+                  (current) => current && { ...current, ...changes },
+                )
+                setForm((form) => ({
+                  ...form,
+                  status: changes.status,
+                  payment_status: changes.payment_status,
+                }))
+                router.refresh()
+              }}
+            />
+          )}
           <div className="border-border/60 bg-muted/40 mt-3 min-h-[5rem] rounded-xl border p-3">
             <p className="text-muted-foreground mb-2 flex items-center gap-2 text-xs font-medium uppercase">
               <MessageSquare className="h-3.5 w-3.5 shrink-0" />

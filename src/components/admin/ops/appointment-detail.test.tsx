@@ -19,6 +19,8 @@ vi.mock('@/lib/ops/arrival', () => ({
 
 const appointment = {
   id: 'job-1',
+  kind: 'service',
+  updated_at: '2026-10-16T14:22:03.141+00:00',
   appointment_date: '2026-10-15',
   start_time: '12:00:00',
   end_time: '15:00:00',
@@ -28,12 +30,17 @@ const appointment = {
   ops_customers: { full_name: 'Test Customer' },
   ops_appointment_line_items: [],
 }
+let loaded: typeof appointment & {
+  on_my_way_at?: string
+  completed_at?: string
+}
 let canOverride = true
 let saved: Record<string, unknown> | null
 let saveError: string | null
 
 beforeEach(() => {
   canOverride = true
+  loaded = { ...appointment }
   saved = null
   saveError = null
   vi.stubGlobal(
@@ -49,10 +56,16 @@ beforeEach(() => {
         saved = JSON.parse(String(init.body))
         return saveError
           ? Response.json({ error: saveError }, { status: 409 })
-          : Response.json({ appointment: { ...appointment, ...saved } })
+          : Response.json({
+              appointment: {
+                ...loaded,
+                ...saved,
+                ...(saved?.job_times ? { status: 'completed' } : {}),
+              },
+            })
       }
       return Response.json({
-        appointment: { ...appointment, ...(saveError ? {} : saved) },
+        appointment: { ...loaded, ...(saveError ? {} : saved) },
         staff: [
           { id: 'david', display_name: 'David' },
           { id: 'charles', display_name: 'Charles' },
@@ -121,9 +134,74 @@ describe('AppointmentDetail scheduling', () => {
     expect(
       screen.queryByLabelText('Allow double booking'),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Close With Actual Times' }),
+    ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save Job' }))
     await waitFor(() =>
       expect(saved).toMatchObject({ assigned_staff_user_id: null }),
     )
+  })
+})
+
+describe('AppointmentDetail job times', () => {
+  it('closes an open job with the manually entered Mountain Time finish', async () => {
+    loaded.status = 'on_my_way'
+    loaded.on_my_way_at = '2026-10-15T18:05:23.612Z'
+    render(<AppointmentDetail appointmentId="job-1" />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Close With Actual Times' }),
+    )
+    expect(screen.getByLabelText('On My Way (optional)')).toHaveValue(
+      '2026-10-15T12:05',
+    )
+    expect(screen.getByLabelText('Completed At')).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('Completed At'), {
+      target: { value: '2026-10-15T13:45' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Save Times and Close' }),
+    )
+    expect(
+      await screen.findByText('Job closed. Times saved in Stats.'),
+    ).toBeInTheDocument()
+    expect(saved).toEqual({
+      job_times: {
+        expected_updated_at: '2026-10-16T14:22:03.141+00:00',
+        completed_local: '2026-10-15T13:45',
+      },
+    })
+    expect(screen.getByLabelText('Status')).toHaveValue('completed')
+  })
+
+  it('edits a completed job and retains the draft when a newer save conflicts', async () => {
+    loaded.status = 'completed'
+    loaded.completed_at = '2026-10-16T14:22:03.141Z'
+    saveError = 'This job changed while you were editing.'
+    render(<AppointmentDetail appointmentId="job-1" />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Job Times' }),
+    )
+    expect(screen.getByLabelText('Completed At')).toHaveValue(
+      '2026-10-16T08:22',
+    )
+    fireEvent.change(screen.getByLabelText('On My Way (optional)'), {
+      target: { value: '2026-10-15T12:15' },
+    })
+    fireEvent.change(screen.getByLabelText('Completed At'), {
+      target: { value: '2026-10-15T13:50' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job Times' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(saveError)
+    expect(screen.getByLabelText('Completed At')).toHaveValue(
+      '2026-10-15T13:50',
+    )
+    expect(saved).toEqual({
+      job_times: {
+        expected_updated_at: '2026-10-16T14:22:03.141+00:00',
+        on_my_way_local: '2026-10-15T12:15',
+        completed_local: '2026-10-15T13:50',
+      },
+    })
   })
 })

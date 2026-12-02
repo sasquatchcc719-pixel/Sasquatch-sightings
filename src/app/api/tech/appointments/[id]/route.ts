@@ -151,7 +151,7 @@ export async function PATCH(
       // in_progress so the most recent start wins.
       if (status === 'in_progress')
         updates.job_started_at = new Date().toISOString()
-      if (status === 'completed')
+      if (status === 'completed' && current.status !== 'completed')
         updates.completed_at = new Date().toISOString()
     }
 
@@ -169,9 +169,18 @@ export async function PATCH(
     if (access.role === 'tech' && access.staff?.id) {
       updateQuery = updateQuery.eq('assigned_staff_user_id', access.staff.id)
     }
-    const { error: updateError } = await updateQuery
+    const { data: saved, error: updateError } = await updateQuery
+      .eq('status', current.status)
+      .select('id')
+      .maybeSingle()
 
     if (updateError) throw updateError
+    if (!saved) {
+      return NextResponse.json(
+        { error: 'This job changed. Reload it and try again.' },
+        { status: 409 },
+      )
+    }
 
     if (body.status === 'completed' && current.status !== 'completed') {
       await enrollCustomerInDrip(id)

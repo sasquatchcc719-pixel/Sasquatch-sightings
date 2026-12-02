@@ -23,6 +23,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { FLOOR_PLAN_MAPS } from '@/lib/ops/floor-plan-maps'
+import {
+  canEditAppointmentJobTimes,
+  JobTimesEditor,
+  type JobTimeFields,
+} from './job-times-editor'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -48,15 +53,17 @@ type LocalLineItem = {
 }
 
 type VisitData = {
-  appointment: {
+  can_edit_job_times?: boolean
+  appointment: JobTimeFields & {
     id: string
     appointment_date: string
     start_time: string
     end_time: string
-    status: string
     quoted_total: number
-    on_my_way_at?: string | null
-    completed_at?: string | null
+    kind: string
+    parked_at?: string | null
+    restoration_project_id?: string | null
+    visit_type?: string | null
     internal_notes?: string | null
     recurring_template_id: string
     is_subcontracted?: boolean | null
@@ -266,7 +273,23 @@ export default function RecurringVisitDetail({
       const d = await res.json()
       throw new Error(d.error || 'Update failed')
     }
-    return res.json()
+    const result = await res.json()
+    if (result.appointment) {
+      const { updated_at, on_my_way_at, completed_at } = result.appointment
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            appointment: {
+              ...current.appointment,
+              updated_at,
+              on_my_way_at,
+              completed_at,
+            },
+          },
+      )
+    }
+    return result
   }
 
   const handleSaveSchedule = async () => {
@@ -789,7 +812,11 @@ export default function RecurringVisitDetail({
                   Completed at{' '}
                   {new Date(appointment.completed_at).toLocaleTimeString(
                     'en-US',
-                    { hour: 'numeric', minute: '2-digit' },
+                    {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                      timeZone: 'America/Denver',
+                    },
                   )}
                   {appointment.on_my_way_at && (
                     <>
@@ -799,7 +826,7 @@ export default function RecurringVisitDetail({
                           new Date(appointment.on_my_way_at).getTime()) /
                           60000,
                       )}{' '}
-                      min drive
+                      min including drive
                     </>
                   )}
                 </p>
@@ -810,9 +837,8 @@ export default function RecurringVisitDetail({
           <>
             {isSubcontracted ? (
               <p className="text-muted-foreground mt-2 text-sm">
-                Confirm{' '}
-                {appointment.subcontractor_name || 'the subcontractor'} finished
-                this visit.
+                Confirm {appointment.subcontractor_name || 'the subcontractor'}{' '}
+                finished this visit.
                 {isBatch
                   ? ' It then joins the monthly batch invoice.'
                   : ' The invoice is then ready to send.'}
@@ -858,6 +884,25 @@ export default function RecurringVisitDetail({
             </div>
           </>
         )}
+        {data.can_edit_job_times &&
+          canEditAppointmentJobTimes({ ...appointment, status }) && (
+            <JobTimesEditor
+              appointment={{ ...appointment, status }}
+              disabled={actionLoading !== null || savingSchedule}
+              onSaved={(changes) => {
+                setStatus(changes.status)
+                setData(
+                  (current) =>
+                    current && {
+                      ...current,
+                      appointment: { ...current.appointment, ...changes },
+                    },
+                )
+                sessionStorage.removeItem(`omw_recurring_${appointmentId}`)
+                router.refresh()
+              }}
+            />
+          )}
       </Card>
 
       {/* ── Service Picker Modal ──────────────────────────── */}

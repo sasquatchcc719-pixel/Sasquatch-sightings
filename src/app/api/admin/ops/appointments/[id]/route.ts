@@ -1,5 +1,6 @@
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { promoteInvoiceOnJobCompletion } from '@/lib/ops/invoice-on-completion'
 import { emailInvoiceOnJobCompletion } from '@/lib/ops/invoice-email-delivery'
 import { requireAnyRole } from '@/lib/auth'
@@ -36,6 +37,18 @@ import {
 } from '@/lib/tech/appointments'
 import { isWarrantyAppointment } from '@/lib/ops/warranty-appointment'
 import { captureAddOnBonusBaseline } from '@/lib/ops/add-on-bonuses'
+import { mountainLocalDateTimeToIso } from '@/lib/ops/timesheet-pay'
+
+const jobTimesSchema = z.object({
+  expected_updated_at: z.iso.datetime({ offset: true }).nullable(),
+  on_my_way_local: z.string().nullable().optional(),
+  completed_local: z.string().optional(),
+})
+
+function parseMountainJobTime(value: string): string | null {
+  const parts = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(value)
+  return parts ? mountainLocalDateTimeToIso(parts[1], parts[2]) : null
+}
 
 function addMinutesToTime(value: string, minutesToAdd: number): string {
   const [hours, minutes] = value.split(':').map(Number)
@@ -305,7 +318,24 @@ export async function PATCH(
     const supabase = createAdminClient()
     const { id } = await params
     await assertTechAppointmentAccess(supabase, access, id)
-    const body = await request.json()
+    const submitted = await request.json()
+    const isJobTimeCorrection = submitted.job_times !== undefined
+    if (isJobTimeCorrection && !['admin', 'owner'].includes(access.role)) {
+      return NextResponse.json(
+        { error: 'Only admins and owners can edit job times' },
+        { status: 403 },
+      )
+    }
+    const jobTimes = isJobTimeCorrection
+      ? jobTimesSchema.safeParse(submitted.job_times)
+      : null
+    if (jobTimes && !jobTimes.success) {
+      return NextResponse.json({ error: 'Invalid job times' }, { status: 400 })
+    }
+
+    const body = jobTimes
+      ? { status: 'completed', skip_customer_communications: true }
+      : submitted
     const allowConflict = body.allow_conflict === true
     if (allowConflict && !['admin', 'owner'].includes(String(access.role))) {
       return NextResponse.json(
@@ -645,28 +675,95 @@ export async function PATCH(
         ? { recurring_template_id: nextRecurringTemplateId }
         : {}),
     }
-    const { data: updated, error: updateError } = allowConflict
-      ? await supabase
-          .rpc('admin_override_appointment_schedule', {
-            p_appointment_id: id,
-            p_updates: updates,
-          })
-          .single()
-      : useBlacklistRescheduleOverride
+    let updated
+    if (jobTimes) {
+      const times = jobTimes.data
+      const onMyWayAt =
+        typeof times.on_my_way_local === 'string'
+          ? parseMountainJobTime(times.on_my_way_local)
+          : times.on_my_way_local === null
+            ? null
+            : firstOnMyWayAt
+      const completedAt =
+        times.completed_local !== undefined
+          ? parseMountainJobTime(times.completed_local)
+          : current.status === 'completed'
+            ? completedAtExisting
+            : null
+      if (
+        !completedAt ||
+        (typeof times.on_my_way_local === 'string' && !onMyWayAt)
+      ) {
+        return NextResponse.json(
+          { error: 'Enter valid Mountain Time dates and times.' },
+          { status: 400 },
+        )
+      }
+
+      const { data, error: correctionError } = await supabase
+        .rpc('correct_appointment_job_times', {
+          p_appointment_id: id,
+          p_expected_updated_at: times.expected_updated_at,
+          p_on_my_way_at: onMyWayAt,
+          p_completed_at: completedAt,
+          p_payment_status: nextPaymentStatus,
+          p_changed_by: access.id,
+        })
+        .single()
+      if (correctionError) {
+        const statusByCode: Record<string, number> = {
+          '22023': 400,
+          '40001': 409,
+          P0002: 404,
+        }
+        const status = statusByCode[correctionError.code]
+        if (!status) throw correctionError
+        return NextResponse.json({ error: correctionError.message }, { status })
+      }
+      updated = data
+      // Saving a correction on a finished job must not replay the close flow.
+      if (current.status === 'completed') {
+        return NextResponse.json({ appointment: updated })
+      }
+    } else {
+      const { on_my_way_at, completed_at, ...otherUpdates } = updates
+      const { data, error: updateError } = allowConflict
         ? await supabase
-            .rpc('admin_reschedule_blacklisted_appointment', {
+            .rpc('admin_override_appointment_schedule', {
               p_appointment_id: id,
               p_updates: updates,
             })
             .single()
-        : await supabase
-            .from('ops_appointments')
-            .update(updates)
-            .eq('id', id)
-            .select()
-            .single()
+        : useBlacklistRescheduleOverride
+          ? await supabase
+              .rpc('admin_reschedule_blacklisted_appointment', {
+                p_appointment_id: id,
+                p_updates: updates,
+              })
+              .single()
+          : await supabase
+              .from('ops_appointments')
+              .update({
+                ...otherUpdates,
+                ...(on_my_way_at !== firstOnMyWayAt ? { on_my_way_at } : {}),
+                ...(completed_at !== completedAtExisting
+                  ? { completed_at }
+                  : {}),
+              })
+              .eq('id', id)
+              .eq('status', current.status)
+              .select()
+              .maybeSingle()
 
-    if (updateError) throw updateError
+      if (updateError) throw updateError
+      if (!data) {
+        return NextResponse.json(
+          { error: 'This job changed. Reload it and try again.' },
+          { status: 409 },
+        )
+      }
+      updated = data
+    }
 
     const effRecurringTid =
       (updated as { recurring_template_id?: string | null })
@@ -811,8 +908,9 @@ export async function PATCH(
     }
 
     if (
-      current.status !== nextStatus ||
-      current.payment_status !== nextPaymentStatus
+      !jobTimes &&
+      (current.status !== nextStatus ||
+        current.payment_status !== nextPaymentStatus)
     ) {
       await supabase.from('ops_appointment_status_events').insert({
         appointment_id: id,
