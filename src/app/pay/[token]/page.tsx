@@ -62,6 +62,8 @@ async function loadPaymentDestination(
       `
         id,
         invoice_number,
+        status,
+        payment_status,
         total,
         square_payment_link_url,
         square_payment_link_cents,
@@ -89,6 +91,17 @@ async function loadPaymentDestination(
 
   const invoiceNumber = Number(invoice.invoice_number || 0)
   const amount = Number(invoice.total || 0)
+  if (
+    verified.provider === 'square' &&
+    (invoice.payment_status === 'paid' ||
+      ['paid', 'void', 'voided'].includes(invoice.status))
+  ) {
+    return {
+      ok: false,
+      title: 'No Payment Due',
+      message: 'This invoice no longer has a balance payable through this link.',
+    }
+  }
   if (!invoiceNumber || !Number.isFinite(amount) || amount <= 0) {
     return {
       ok: false,

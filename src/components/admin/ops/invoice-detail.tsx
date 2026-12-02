@@ -280,6 +280,12 @@ type InvoiceLoadPayload = {
 }
 
 type SendChannel = 'sms' | 'email'
+type SquareEmailPreview = {
+  to: string
+  subject: string
+  html: string
+  review: { createdAt: number; fingerprint: string }
+}
 
 type CustomerEditForm = {
   first_name: string
@@ -389,6 +395,13 @@ export function InvoiceDetail({
     message: string
   } | null>(null)
   const [paymentLinkPhone, setPaymentLinkPhone] = useState('')
+  const [squareEmailPreview, setSquareEmailPreview] =
+    useState<SquareEmailPreview | null>(null)
+  const [squareEmailBusy, setSquareEmailBusy] = useState(false)
+  const [squareEmailFeedback, setSquareEmailFeedback] = useState<{
+    ok: boolean
+    message: string
+  } | null>(null)
   const [startingTap, setStartingTap] = useState(false)
   const [serviceCatalog, setServiceCatalog] = useState<
     Array<{
@@ -1447,6 +1460,53 @@ export function InvoiceDetail({
     }
   }
 
+  const handleSquareEmail = async (review?: SquareEmailPreview['review']) => {
+    setSquareEmailBusy(true)
+    setSquareEmailFeedback(null)
+    try {
+      const response = await fetch(`/api/admin/ops/invoices/${invoiceId}/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'email',
+          type: 'square_payment_link',
+          preview: !review,
+          review,
+        }),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        email_preview?: SquareEmailPreview
+        email_delivery?: { to: string; id: string }
+      }
+      if (!response.ok) {
+        if (response.status === 409) setSquareEmailPreview(null)
+        throw new Error(
+          result.error || 'Could not prepare the Square payment email.',
+        )
+      }
+      if (!review && result.email_preview) {
+        setSquareEmailPreview(result.email_preview)
+      } else if (review && result.email_delivery?.id) {
+        setSquareEmailPreview(null)
+        setSquareEmailFeedback({
+          ok: true,
+          message: `Square link emailed to ${result.email_delivery.to} (${result.email_delivery.id}).`,
+        })
+      } else {
+        throw new Error('The email service did not confirm the request.')
+      }
+    } catch (error) {
+      setSquareEmailFeedback({
+        ok: false,
+        message:
+          error instanceof Error ? error.message : 'Square payment email failed.',
+      })
+    } finally {
+      setSquareEmailBusy(false)
+    }
+  }
+
   const handleGenerateDescription = async () => {
     if (fieldNotesBusy || aiDescLoading || publishLoading || publishSuccess) return
     const addr = unwrapRelation(
@@ -2392,8 +2452,7 @@ export function InvoiceDetail({
                   Square Pay
                 </p>
                 <p className="mt-1 text-xs text-neutral-300">
-                  Tap the customer&apos;s card here, or text them a checkout
-                  link for ${squareAmount}.
+                  Tap the customer&apos;s card or send a secure checkout link.
                 </p>
                 <div className="mt-3 flex gap-2">
                   <Button
@@ -2425,6 +2484,72 @@ export function InvoiceDetail({
                         : 'Text Link'}
                   </Button>
                 </div>
+                {status !== 'void' && invoice.payment_status === 'unpaid' ? (
+                  <div className="mt-3">
+                    <Button
+                      type="button"
+                      className="w-full gap-2 bg-white text-black hover:bg-neutral-200"
+                      disabled={squareEmailBusy || !receiptEmail || saving}
+                      onClick={() => void handleSquareEmail()}
+                    >
+                      {squareEmailBusy && !squareEmailPreview ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Mail className="h-4 w-4" />
+                      )}
+                      Email Square Link
+                    </Button>
+                    {!receiptEmail ? (
+                      <p className="mt-1 text-xs text-neutral-300">
+                        Save a customer email to use this option.
+                      </p>
+                    ) : null}
+                    {squareEmailPreview ? (
+                      <section
+                        aria-label="Review Square payment email"
+                        className="mt-3 space-y-2 rounded-lg bg-white p-3 text-sm text-neutral-950"
+                      >
+                        <h4 className="font-semibold">Review payment email</h4>
+                        <p className="break-words">To {squareEmailPreview.to}</p>
+                        <p className="font-medium">{squareEmailPreview.subject}</p>
+                        <iframe
+                          title="Square payment email preview"
+                          srcDoc={squareEmailPreview.html}
+                          sandbox=""
+                          className="h-80 w-full rounded-md border border-neutral-200"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            disabled={squareEmailBusy}
+                            onClick={() =>
+                              void handleSquareEmail(squareEmailPreview.review)
+                            }
+                          >
+                            {squareEmailBusy ? 'Sending…' : 'Send Email'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="border-neutral-300 bg-white text-neutral-950"
+                            disabled={squareEmailBusy}
+                            onClick={() => setSquareEmailPreview(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </section>
+                    ) : null}
+                    {squareEmailFeedback ? (
+                      <p
+                        role={squareEmailFeedback.ok ? 'status' : 'alert'}
+                        className={`mt-2 break-words text-sm ${squareEmailFeedback.ok ? 'text-green-300' : 'text-red-300'}`}
+                      >
+                        {squareEmailFeedback.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"

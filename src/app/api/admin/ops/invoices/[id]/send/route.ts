@@ -5,6 +5,7 @@ import {
   type InvoiceServiceLinks,
 } from '@/lib/ops/service-photos'
 import { NextRequest, NextResponse } from 'next/server'
+import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -27,6 +28,8 @@ import {
   createInvoicePaymentToken,
 } from '@/lib/payments/signed-payment-link'
 import { isBlacklisted } from '@/lib/blacklist'
+import { buildEmailHtml as buildBrandedEmailHtml } from '@/lib/ops/communications'
+import { isDeliverableCustomerEmail } from '@/lib/ops/email'
 import { paymentTextSenderName } from '@/lib/ops/payment-texts'
 import {
   INVOICE_CHECK_PAYEE,
@@ -34,6 +37,8 @@ import {
 } from '@/lib/ops/invoice-remittance'
 
 const VENMO_USERNAME = process.env.VENMO_BUSINESS_USERNAME ?? 'SasquatchCarpet'
+const SQUARE_EMAIL_REVIEW_MS = 30 * 60 * 1000
+const SQUARE_EMAIL_LINK_MS = 30 * 24 * 60 * 60 * 1000
 
 function publicSiteOrigin(request: NextRequest): string {
   return (
@@ -233,6 +238,8 @@ export async function POST(
         | 'square_payment_link'
         | 'receipt'
       send_to_phone?: string
+      preview?: boolean
+      review?: { createdAt: number; fingerprint: string }
     }
     const { channel, type } = body
 
@@ -259,6 +266,7 @@ export async function POST(
         `
         id,
         invoice_number,
+        status,
         payment_status,
         total,
         subtotal,
@@ -269,12 +277,14 @@ export async function POST(
         ops_appointments (
           id,
           appointment_date,
+          ops_recurring_templates (invoice_mode),
           ops_customers!ops_appointments_customer_id_fkey (
             full_name,
             business_name,
             email,
             phone,
-            email_opt_out
+            email_opt_out,
+            billing_mode
           ),
           ops_service_addresses (
             street_1,
@@ -322,8 +332,9 @@ export async function POST(
     const customerPhone = sendToPhoneOverride ?? customer?.phone ?? null
     const customerEmail = customer?.email ?? null
     const customerEmailOptOut = customer?.email_opt_out === true
-    const customerBlacklisted = customerPhone
-      ? await isBlacklisted(customerPhone)
+    const blacklistPhone = channel === 'email' ? customer?.phone : customerPhone
+    const customerBlacklisted = blacklistPhone
+      ? await isBlacklisted(blacklistPhone)
       : false
     const total = Number(invoice.total || 0)
     const invoiceNumber = Number(invoice.invoice_number || 0)
@@ -333,6 +344,128 @@ export async function POST(
         { status: 422 },
       )
     }
+
+    if (type === 'square_payment_link' && channel === 'email') {
+      const template = appointment?.ops_recurring_templates
+      const recurring = Array.isArray(template) ? template[0] : template
+      if (
+        invoice.payment_status !== 'unpaid' ||
+        ['paid', 'void', 'voided'].includes(invoice.status) ||
+        !Number.isFinite(total) ||
+        total <= 0 ||
+        customer?.billing_mode === 'monthly_consolidated' ||
+        recurring?.invoice_mode === 'batch_monthly'
+      ) {
+        return NextResponse.json(
+          { error: 'This invoice is unavailable for Square payment by email.' },
+          { status: 422 },
+        )
+      }
+      if (!isDeliverableCustomerEmail(customerEmail)) {
+        return NextResponse.json(
+          { error: 'Add and save a valid customer email before sending.' },
+          { status: 422 },
+        )
+      }
+      if (customerEmailOptOut || customerBlacklisted) {
+        return NextResponse.json(
+          { error: 'Customer is suppressed from email communications.' },
+          { status: 422 },
+        )
+      }
+
+      const from =
+        process.env.OPS_EMAIL_FROM ||
+        'Sasquatch Carpet Cleaning <onboarding@resend.dev>'
+      const to = customerEmail.trim()
+      const amount = `$${total.toFixed(2)}`
+      const subject = `Sasquatch Carpet Cleaning | Payment for invoice #${invoiceNumber}`
+      const message = [
+        `Hi ${customerName},`,
+        'Thank you for choosing Sasquatch Carpet Cleaning. We appreciate the opportunity to help.',
+        `The balance for invoice #${invoiceNumber} is ${amount}. You can pay securely by card using the Square link below.`,
+      ].join('\n\n')
+      const action = `Pay ${amount} securely with Square`
+      const closing = 'Thank you,\nSasquatch Carpet Cleaning'
+      const renderEmail = (url: string) =>
+        buildBrandedEmailHtml(message, 'square_payment_link', {
+          cta: { label: action, url },
+          afterCtaBody: closing,
+        })
+      const now = Date.now()
+      const createdAt = body.preview === true ? now : body.review?.createdAt
+      if (
+        typeof createdAt !== 'number' ||
+        !Number.isSafeInteger(createdAt) ||
+        createdAt > now ||
+        now - createdAt >= SQUARE_EMAIL_REVIEW_MS
+      ) {
+        return NextResponse.json(
+          { error: 'Review the payment email before sending.' },
+          { status: 409 },
+        )
+      }
+      const fingerprint = createHash('sha256')
+        .update(
+          JSON.stringify({ id, from, to, subject, message, action, closing, createdAt }),
+        )
+        .digest('hex')
+      if (body.preview === true) {
+        return NextResponse.json({
+          email_preview: {
+            to,
+            subject,
+            html: renderEmail('#'),
+            review: { createdAt, fingerprint },
+          },
+        })
+      }
+      if (body.review?.fingerprint !== fingerprint) {
+        return NextResponse.json(
+          { error: 'The payment email changed. Review it again before sending.' },
+          { status: 409 },
+        )
+      }
+
+      const resendKey = process.env.RESEND_API_KEY
+      if (!resendKey) {
+        return NextResponse.json(
+          { error: 'Email service not configured.' },
+          { status: 422 },
+        )
+      }
+      const url = buildPublicPaymentUrl(
+        publicSiteOrigin(request),
+        createInvoicePaymentToken({
+          invoiceId: id,
+          provider: 'square',
+          expiresAt: new Date(createdAt + SQUARE_EMAIL_LINK_MS),
+        }),
+      )
+      const { data, error } = await new Resend(resendKey).emails.send(
+        {
+          from,
+          to,
+          subject,
+          text: [
+            message,
+            `${action}\n${url}`,
+            closing,
+            'Questions or changes? Text us at (719) 249-8791 and we’ll help.',
+          ].join('\n\n'),
+          html: renderEmail(url),
+        },
+        { idempotencyKey: `square-payment-email-${fingerprint}` },
+      )
+      if (error || !data?.id) {
+        return NextResponse.json(
+          { error: error?.message || 'Email provider did not confirm the send.' },
+          { status: 502 },
+        )
+      }
+      return NextResponse.json({ email_delivery: { to, id: data.id } })
+    }
+
     const serviceDate = appointment?.appointment_date ?? ''
     const addressText = address
       ? `${address.street_1}, ${address.city}, ${address.state} ${address.zip_code}`
