@@ -1,8 +1,10 @@
 import { loadMonumentCore } from './monument-core'
 import {
   loadBusinessOutcomes,
+  businessPeriod,
   type BusinessOutcomes,
 } from './business-outcomes'
+import { loadCityBookings, loadFalconTrends } from './local-reporting.mjs'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { searchconsole_v1 } from 'googleapis'
 import { getSearchConsoleClient, GSC_WWW_PROPERTY } from '@/lib/gsc'
@@ -263,12 +265,16 @@ export async function loadSeoBriefing(
     () => organic((options.searchConsole ?? getSearchConsoleClient)(), now),
     () => loadBusinessOutcomes(db, now),
     () => loadMonumentCore(db, now),
+    () => loadCityBookings(db, now, completedWeeks(businessPeriod(now).end)),
+    () => loadFalconTrends(db, now),
   ]
   const titles = [
     'Maps visibility',
     'Organic search',
     'Business outcomes',
     'Monument core · Maps',
+    'Weekly bookings by city',
+    'Local Falcon · comparable Maps trends',
   ]
   const sections = await Promise.all(
     work.map(async (run, index) => {
@@ -300,7 +306,7 @@ export async function loadSeoBriefing(
     changes: error ? [] : (data ?? []),
     changeHistoryError: Boolean(error),
     nextActions: [
-      'Prioritize the Monument page and record the exact deployed change with a baseline.',
+      'Review real bookings and comparable measurements; propose a specific evidence-backed editorial change only when useful.',
       sections.some((s) =>
         ['failed', 'partial', 'unavailable', 'stale'].includes(s.state),
       )

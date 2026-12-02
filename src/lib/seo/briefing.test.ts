@@ -106,6 +106,8 @@ describe('read-only SEO briefing', () => {
       state: 'measured',
       period: { start: '2026-10-26', end: '2026-11-01' },
     })
+    expect(r.sections[4].title).toBe('Weekly bookings by city')
+    expect(r.sections[5].title).toBe('Local Falcon · comparable Maps trends')
     expect(r.sections[2].state).toBe('partial')
     expect(r.sections[2].detail).toContain('not qualified SEO leads')
     expect(query).toHaveBeenCalledTimes(3)
@@ -161,6 +163,8 @@ describe('read-only SEO briefing', () => {
       'measured',
       'failed',
       'partial',
+      'unavailable',
+      'measured',
       'unavailable',
     ])
     expect(r.changes).toHaveLength(1)
