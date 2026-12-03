@@ -94,7 +94,13 @@ async function loadInvoice(supabase: SupabaseClient, appointmentId: string) {
     return null
   const customer = one(appt.ops_customers)
   const address = one(appt.ops_service_addresses)
-  if (!customer || customer.billing_mode === 'monthly_consolidated') return null
+  // Pay-at-service jobs use manual payment requests. Keep established Net billing.
+  if (
+    !customer?.business_name?.trim() ||
+    (customer.quickbooks_payment_terms_days ?? 0) <= 0 ||
+    customer.billing_mode === 'monthly_consolidated'
+  )
+    return null
   if (appt.recurring_template_id) {
     const { data: template, error: templateError } = await supabase
       .from('ops_recurring_templates')
@@ -423,7 +429,7 @@ export async function deliverInvoiceEmail(
   }
 }
 
-/** Called only on explicit new completion, never by QuickBooks reconciliation. */
+/** Sends per-visit commercial Net invoices on explicit new completion. */
 export async function emailInvoiceOnJobCompletion(
   supabase: SupabaseClient,
   params: {

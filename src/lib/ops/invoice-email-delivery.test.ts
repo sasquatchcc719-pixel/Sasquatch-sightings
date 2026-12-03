@@ -34,12 +34,12 @@ function database() {
   const customer = {
     id: 'customer-1',
     full_name: 'Charles Example',
-    business_name: 'Example Restaurant',
+    business_name: 'Example Restaurant' as string | null,
     email: 'billing@example.com',
     phone: '7195550100',
     email_opt_out: false,
-    billing_mode: 'per_visit',
-    quickbooks_payment_terms_days: 45,
+    billing_mode: 'immediate',
+    quickbooks_payment_terms_days: 45 as number | null,
   }
   const appointment = {
     id: 'appointment-1',
@@ -373,6 +373,25 @@ describe('close-out invoice email delivery', () => {
 
   it.each([
     [
+      'residential pay-at-service customer',
+      (db: ReturnType<typeof database>) => {
+        db.customer.business_name = null
+        db.customer.quickbooks_payment_terms_days = null
+      },
+    ],
+    [
+      'business without configured Net terms',
+      (db: ReturnType<typeof database>) => {
+        db.customer.quickbooks_payment_terms_days = null
+      },
+    ],
+    [
+      'business with payment due at service',
+      (db: ReturnType<typeof database>) => {
+        db.customer.quickbooks_payment_terms_days = 0
+      },
+    ],
+    [
       'estimate',
       (db: ReturnType<typeof database>) => {
         db.appointment.kind = 'estimate'
@@ -617,6 +636,22 @@ describe('close-out invoice email delivery', () => {
       status: 'sent',
       resend_id: 'provider-1',
     })
+  })
+
+  it('drops a queued automatic payment request for a pay-at-service customer', async () => {
+    const db = database()
+    mocks.send.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Temporary rejection' },
+    })
+    expect(await emailInvoiceOnJobCompletion(db.client, params)).toBe('failed')
+    db.customer.business_name = null
+    db.customer.quickbooks_payment_terms_days = null
+    mocks.send.mockClear()
+
+    expect(await retryInvoiceEmails(db.client)).toEqual(['skipped'])
+    expect(mocks.send).not.toHaveBeenCalled()
+    expect(db.delivery()).toMatchObject({ status: 'skipped', payload: null })
   })
 
   it('repairs a failed audit after provider acceptance without another send', async () => {
