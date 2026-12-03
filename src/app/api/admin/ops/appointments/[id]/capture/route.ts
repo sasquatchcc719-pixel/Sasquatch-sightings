@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import {
   isJobCaptureObjectName,
-  JOB_CAPTURE_MAX_BYTES,
+  JOB_CAPTURE_VIDEO_MAX_BYTES,
+  jobCaptureMaxBytes,
   jobCaptureMime,
   jobCaptureObjectName,
 } from '@/lib/ops/job-capture'
@@ -114,7 +115,7 @@ const uploadRequest = z.object({
   uploadId: z.uuid(),
   fileName: z.string().trim().min(1).max(255),
   mimeType: z.string().max(100),
-  bytes: z.number().int().positive().max(JOB_CAPTURE_MAX_BYTES),
+  bytes: z.number().int().positive().max(JOB_CAPTURE_VIDEO_MAX_BYTES),
 })
 
 export async function POST(request: NextRequest, params: Params) {
@@ -123,11 +124,17 @@ export async function POST(request: NextRequest, params: Params) {
       await request.json().catch(() => null),
     )
     if (!input.success)
-      return json({ error: 'Choose a photo or video up to 50 MB' }, 400)
+      return json(
+        { error: 'Choose a photo up to 50 MB or a video up to 250 MB' },
+        400,
+      )
     const { uploadId, fileName, mimeType, bytes } = input.data
     const mime = jobCaptureMime(fileName, mimeType)
     if (!mime)
       return json({ error: 'This photo or video format is unsupported' }, 400)
+    if (bytes > jobCaptureMaxBytes(mime)) {
+      return json({ error: 'Photos must be 50 MB or smaller' }, 400)
+    }
 
     const path = `${id}/${jobCaptureObjectName(uploadId, fileName, mime)}`
     const bucket = jobCaptureBucket(supabase)

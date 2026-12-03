@@ -3,6 +3,7 @@ import { ArrowLeft, Download, Film, ImageIcon } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { DailyEditPanel } from '@/components/admin/ops/daily-edit-panel'
 import { Badge } from '@/components/ui/badge'
 import { requireAnyRole } from '@/lib/auth'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
@@ -74,7 +75,7 @@ export default async function DailyCapturePage({
 }: {
   searchParams: Promise<{ date?: string }>
 }) {
-  await requireAnyRole([...JOB_CAPTURE_OFFICE_ROLES])
+  const access = await requireAnyRole([...JOB_CAPTURE_OFFICE_ROLES])
   const parsed = z.iso.date().safeParse((await searchParams).date)
   const date = parsed.success ? parsed.data : mountainDateKey(new Date())
   const jobs = await loadDay(date)
@@ -111,6 +112,18 @@ export default async function DailyCapturePage({
           </Button>
         </form>
       </div>
+
+      {access.role !== 'dispatcher' && (
+        <DailyEditPanel
+          key={date}
+          date={date}
+          eligible={jobs.reduce(
+            (sum, job) => sum + (job.permissionAt ? job.media.length : 0),
+            0,
+          )}
+          canApprove={access.role === 'admin' || access.role === 'owner'}
+        />
+      )}
 
       {jobs.length === 0 && (
         <Card className="text-muted-foreground p-5 text-sm">

@@ -1,5 +1,12 @@
 export const JOB_CAPTURE_BUCKET = 'job-capture'
-export const JOB_CAPTURE_MAX_BYTES = 50_000_000
+export const JOB_CAPTURE_PHOTO_MAX_BYTES = 50_000_000
+export const JOB_CAPTURE_VIDEO_MAX_BYTES = 250_000_000
+
+export function jobCaptureMaxBytes(mime: string) {
+  return mime.startsWith('video/')
+    ? JOB_CAPTURE_VIDEO_MAX_BYTES
+    : JOB_CAPTURE_PHOTO_MAX_BYTES
+}
 
 const extensions: Record<string, string> = {
   jpg: 'image/jpeg',

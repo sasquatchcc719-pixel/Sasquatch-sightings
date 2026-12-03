@@ -19,6 +19,7 @@
     "build:production": "node scripts/check-production-source.mjs && pnpm run test:phone-release && node scripts/run-job-description-release-tests.mjs && pnpm run build",
     "test:phone-release": "node scripts/run-phone-release-tests.mjs",
     "start": "next start",
+    "daily-edit:worker": "tsx --env-file-if-exists=.env.local scripts/run-daily-edit.ts",
     "lint": "eslint .",
     "lint-fix": "eslint . --fix",
     "format": "prettier --write .",

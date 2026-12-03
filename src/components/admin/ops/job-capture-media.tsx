@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import {
   JOB_CAPTURE_ACCEPT,
   JOB_CAPTURE_BUCKET,
-  JOB_CAPTURE_MAX_BYTES,
+  jobCaptureMaxBytes,
   jobCaptureEndpoint,
   jobCaptureMime,
   type JobCaptureMedia,
@@ -239,7 +239,8 @@ export function JobCaptureMediaCard({
         <div>
           <h4 className="font-medium">Photos &amp; video</h4>
           <p className="text-muted-foreground text-sm">
-            Private source files for the daily edit. Up to 50 MB per file.
+            Private source files for the daily edit. Photos up to 50 MB and
+            videos up to 250 MB.
           </p>
         </div>
         <input
@@ -251,15 +252,15 @@ export function JobCaptureMediaCard({
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = ''
-            const valid = files.filter(
-              (file) =>
-                file.size > 0 &&
-                file.size <= JOB_CAPTURE_MAX_BYTES &&
-                jobCaptureMime(file.name, file.type) !== null,
-            )
+            const valid = files.filter((file) => {
+              const mime = jobCaptureMime(file.name, file.type)
+              return (
+                mime && file.size > 0 && file.size <= jobCaptureMaxBytes(mime)
+              )
+            })
             const warning =
               valid.length !== files.length
-                ? 'Some files were unsupported or over 50 MB.'
+                ? 'Some files had an unsupported format or exceeded the size limit.'
                 : undefined
             if (valid.length) {
               void uploadFiles(

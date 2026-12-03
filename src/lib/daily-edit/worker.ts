@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { ReadableStream } from 'node:stream/web'
+import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
+import { loadMusicLibrary, makePlan, validatePlan } from './planner'
+import { inspectAsset, renderEdit } from './render'
+import { DAILY_EDIT_BUCKET } from './shared'
+import {
+  DAILY_EDITS_TABLE,
+  dailyEditInputs,
+  sourcesStillCleared,
+  updateDailyEdit,
+  type EditDb,
+  type EditRow,
+  type EditSource,
+} from './store'
+
+export async function claimDailyEdit(db: EditDb) {
+  const { data, error } = await db
+    .from(DAILY_EDITS_TABLE)
+    .select('*')
+    .or(
+      `status.eq.queued,and(status.eq.processing,claim_expires_at.lt.${new Date().toISOString()})`,
+    )
+    .order('requested_at')
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return updateDailyEdit(db, data as EditRow, {
+    status: 'processing',
+    claim_expires_at: new Date(Date.now() + 25 * 60_000).toISOString(),
+  })
+}
+
+async function downloadAsset(
+  db: EditDb,
+  cwd: string,
+  source: EditSource,
+  index: number,
+) {
+  const { data, error } = await jobCaptureBucket(db).createSignedUrl(
+    `${source.appointmentId}/${source.file}`,
+    120,
+  )
+  if (error) throw error
+  const path = join(cwd, `capture-${index}${extname(source.file)}`)
+  const response = await fetch(data.signedUrl, {
+    signal: AbortSignal.timeout(180_000),
+  })
+  if (!response.ok || !response.body)
+    throw new Error('Could not download the capture')
+  await pipeline(
+    Readable.fromWeb(response.body as ReadableStream<Uint8Array>),
+    createWriteStream(path, { mode: 0o600 }),
+  )
+  return inspectAsset(path, source.kind)
+}
+
+export async function runDailyEdit(db: EditDb, row: EditRow) {
+  const cwd = await mkdtemp(join(tmpdir(), 'sightings-daily-edit-'))
+  const output = db.storage.from(DAILY_EDIT_BUCKET)
+  let uploaded: string | null = null
+  const finish = (patch: Partial<EditRow>) =>
+    updateDailyEdit(db, row, { ...patch, claim_expires_at: null })
+  try {
+    const reuse = row.layout_override !== null && row.plan?.decision === 'video'
+    const jobs = reuse ? [] : await dailyEditInputs(db, row.service_date)
+    const inputs = reuse
+      ? row.sources.map((source) => ({ source, note: '', job: 0 }))
+      : jobs.flatMap(({ sources, note }, job) =>
+          sources.map((source) => ({ source, note, job })),
+        )
+    if (!inputs.length) {
+      await finish({
+        status: 'skipped',
+        message:
+          'No footage or photos with customer permission for this service date.',
+      })
+      return
+    }
+    const sources = inputs.map(({ source }) => source)
+    if (!(await sourcesStillCleared(db, row.service_date, sources))) {
+      await finish({
+        status: 'held',
+        message:
+          'A source capture or customer permission changed. Review the day before trying again.',
+      })
+      return
+    }
+
+    const assets = []
+    for (const [index, { source, note, job }] of inputs.entries()) {
+      assets.push({
+        ...(await downloadAsset(db, cwd, source, index)),
+        note,
+        job,
+      })
+    }
+    if (!(await sourcesStillCleared(db, row.service_date, sources))) {
+      await finish({
+        status: 'held',
+        message: 'Customer permission changed before editing.',
+      })
+      return
+    }
+
+    const tracks = await loadMusicLibrary()
+    const plan =
+      reuse && row.plan
+        ? validatePlan(
+            {
+              ...row.plan,
+              layout: row.layout_override,
+              track: row.remove_music ? null : row.plan.track,
+            },
+            assets,
+            tracks,
+          )
+        : await makePlan(cwd, assets, tracks, row.revision_note)
+
+    if (plan.decision === 'skip' || plan.decision === 'hold') {
+      await finish({
+        status: plan.decision === 'skip' ? 'skipped' : 'held',
+        message: plan.reason,
+      })
+      return
+    }
+
+    const rendered = await renderEdit(
+      cwd,
+      plan,
+      assets,
+      join(process.cwd(), 'public/sasquatch-website-logo.png'),
+      tracks.find(({ id }) => id === plan.track)?.path,
+    )
+    const used = [...new Set(plan.shots.map(({ asset }) => asset))]
+    const selected = used.map((asset) => sources[asset])
+    if (!(await sourcesStillCleared(db, row.service_date, selected))) {
+      await finish({
+        status: 'held',
+        message:
+          'A source capture or customer permission changed during editing.',
+      })
+      return
+    }
+
+    const path = `${row.service_date}/${row.revision}/${randomUUID()}.${rendered.extension}`
+    const { error } = await output.upload(path, await readFile(rendered.path), {
+      contentType: rendered.mime,
+      upsert: false,
+    })
+    if (error) throw error
+    uploaded = path
+
+    const persisted = await finish({
+      status: 'review',
+      artifact: path,
+      sources: selected,
+      message: null,
+      plan: {
+        ...plan,
+        shots: plan.shots.map((shot) => ({
+          ...shot,
+          asset: used.indexOf(shot.asset),
+        })),
+      },
+    })
+    if (persisted) uploaded = null
+  } catch (error) {
+    // SDK and media errors can include original paths or signed input URLs.
+    console.error(
+      '[daily-edit] worker failed',
+      row.service_date,
+      error instanceof Error ? error.name : 'UnknownError',
+    )
+    await finish({
+      status: 'failed',
+      message:
+        'Could not make the draft. Check the source files and worker configuration, then try again.',
+    })
+  } finally {
+    if (uploaded) await output.remove([uploaded])
+    await rm(cwd, { recursive: true, force: true })
+  }
+}
