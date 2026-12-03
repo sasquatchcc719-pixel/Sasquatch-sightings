@@ -3,8 +3,10 @@ export const MCP_RESOURCE_METADATA =
   'https://sightings.sasquatchcarpet.com/.well-known/oauth-protected-resource'
 export const MCP_AUTH_SCOPES = ['openid', 'email'] as const
 export const MCP_BUSINESS_SCOPE = 'business:read'
+export const MCP_CONTENT_EDIT_SCOPE = 'content:edit'
 export const MCP_INTERNAL_SCOPES = [
   MCP_BUSINESS_SCOPE,
+  MCP_CONTENT_EDIT_SCOPE,
   'communications:draft',
   'customer:contact',
   'customers:write',

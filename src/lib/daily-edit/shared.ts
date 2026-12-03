@@ -3,11 +3,28 @@ import { z } from 'zod'
 export const DAILY_EDIT_URL = '/api/admin/ops/daily-edit'
 export const DAILY_EDIT_BUCKET = 'daily-edits'
 export const DAILY_EDIT_ROLES = ['owner', 'admin', 'marketing'] as const
-export const dailyEditLayouts = z.enum(['framed', 'full'])
+export const dailyEditLayouts = z.enum(['framed', 'full', 'caption'])
+export type DailyEditLayout = z.infer<typeof dailyEditLayouts>
+export const dailyEditLayoutLabels: Record<DailyEditLayout, string> = {
+  full: 'Full-screen action',
+  framed: 'Framed story',
+  caption: 'Caption panel',
+}
+export const MAX_FRAME_CHANGES = 12
+export const frameChanges = z
+  .array(
+    z.object({
+      at: z.number().positive().max(40),
+      layout: dailyEditLayouts,
+    }),
+  )
+  .max(MAX_FRAME_CHANGES)
+export type FrameChange = z.infer<typeof frameChanges>[number]
 
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
+  frames: frameChanges.optional(),
   hook: z.string().max(55),
   takeaway: z.string().max(85),
   caption: z.string().max(800),
@@ -34,18 +51,21 @@ const channelHosts = {
   nextdoor: ['nextdoor.com', 'www.nextdoor.com'],
 }
 
+export const dailyFramingInput = z.object({
+  revision: z.uuid(),
+  layout: dailyEditLayouts,
+  frames: frameChanges.optional(),
+  removeMusic: z.boolean(),
+})
+export type DailyFramingInput = z.infer<typeof dailyFramingInput>
+
 export const dailyEditCommand = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('generate'),
     revision: z.uuid().nullable(),
     note: z.string().trim().max(350),
   }),
-  z.object({
-    action: z.literal('rerender'),
-    revision: z.uuid(),
-    layout: dailyEditLayouts,
-    removeMusic: z.boolean(),
-  }),
+  dailyFramingInput.extend({ action: z.literal('rerender') }),
   z.object({ action: z.literal('hold'), revision: z.uuid() }),
   z.object({
     action: z.literal('approve'),
@@ -97,10 +117,12 @@ export type DailyEditView = {
   revision: string
   status: DailyEditStatus
   retryable: boolean
-  plan: Pick<
-    EditPlan,
-    'decision' | 'layout' | 'hook' | 'takeaway' | 'caption'
-  > | null
+  plan:
+    | (Pick<
+        EditPlan,
+        'decision' | 'layout' | 'hook' | 'takeaway' | 'caption'
+      > & { frames: FrameChange[]; cuts: number[]; duration: number })
+    | null
   message: string | null
   posts: OrganicPosts
 }

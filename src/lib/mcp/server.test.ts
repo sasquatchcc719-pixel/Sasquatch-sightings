@@ -77,6 +77,40 @@ describe('Sasquatch read-only MCP server', () => {
     )
   })
 
+  it('offers private content framing tools and requires OAuth for both', async () => {
+    const client = await connectedClient()
+    const { tools } = await client.listTools()
+    expect(
+      tools.find(({ name }) => name === 'get_daily_edit_framing')?.annotations
+        ?.readOnlyHint,
+    ).toBe(true)
+    expect(
+      tools.find(({ name }) => name === 'set_daily_edit_framing')?.annotations
+        ?.openWorldHint,
+    ).toBe(false)
+
+    const preview = await client.callTool({
+      name: 'get_daily_edit_framing',
+      arguments: { date: '2026-12-03' },
+    })
+    const edited = await client.callTool({
+      name: 'set_daily_edit_framing',
+      arguments: {
+        date: '2026-12-03',
+        revision: '0f07cadf-c6d7-467c-a7dd-16be49e91b8d',
+        layout: 'framed',
+        frames: [{ at: 4, layout: 'full' }],
+        removeMusic: false,
+      },
+    })
+    for (const response of [preview, edited]) {
+      expect(response.isError).toBe(true)
+      expect(JSON.stringify(response.content)).toContain(
+        'OAuth authorization is required',
+      )
+    }
+  })
+
   it('rejects list_appointments without a date or complete range', async () => {
     const client = await connectedClient()
     const result = await client.callTool({

@@ -1,11 +1,15 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Clapperboard, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
   DAILY_EDIT_URL,
+  dailyEditLayoutLabels,
+  MAX_FRAME_CHANGES,
+  type DailyEditLayout,
+  type DailyFramingInput,
   type DailyEditView,
   type EditCommand,
 } from '@/lib/daily-edit/shared'
@@ -16,6 +20,188 @@ const channels = {
   nextdoor: 'Nextdoor',
 } as const
 type Channel = keyof typeof channels
+
+function FramingEditor({
+  plan,
+  revision,
+  busy,
+  getPlayhead,
+  seek,
+  save,
+}: {
+  plan: NonNullable<DailyEditView['plan']>
+  revision: string
+  busy: boolean
+  getPlayhead: () => number
+  seek: (at: number) => void
+  save: (input: DailyFramingInput) => void
+}) {
+  const [layout, setLayout] = useState(plan.layout)
+  const [changes, setChanges] = useState(() =>
+    plan.frames.map((frame, key) => ({
+      ...frame,
+      key,
+      at: Number(frame.at.toFixed(3)),
+    })),
+  )
+  const [removeMusic, setRemoveMusic] = useState(false)
+  const nextKey = useRef(plan.frames.length)
+  const control = 'bg-background border-input h-9 rounded-md border px-2'
+  const options = Object.entries(dailyEditLayoutLabels).map(
+    ([value, label]) => (
+      <option key={value} value={value}>
+        {label}
+      </option>
+    ),
+  )
+
+  function addChange() {
+    const current = getPlayhead()
+    const proposed = [current, ...plan.cuts, plan.duration / 2].find(
+      (at) =>
+        at > 1 / 30 &&
+        at < plan.duration - 1 / 30 &&
+        !changes.some((change) => Math.abs(change.at - at) < 1 / 30),
+    )
+    const key = nextKey.current++
+    const opening = layout === 'full' ? 'framed' : 'full'
+    setChanges([
+      ...changes,
+      { key, at: Number((proposed ?? 0).toFixed(3)), layout: opening },
+    ])
+  }
+
+  return (
+    <form
+      className="space-y-3 rounded-lg border p-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        save({
+          revision,
+          layout,
+          frames: changes.map(({ at, layout }) => ({ at, layout })),
+          removeMusic,
+        })
+      }}
+    >
+      <h4 className="text-sm font-semibold">Framing timeline</h4>
+      <label className="grid w-fit gap-1 text-sm">
+        Opening frame
+        <select
+          className={control}
+          value={layout}
+          disabled={busy}
+          onChange={(event) => setLayout(event.target.value as DailyEditLayout)}
+        >
+          {options}
+        </select>
+      </label>
+      {changes.map((change, index) => (
+        <div key={change.key} className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-sm">
+            Change {index + 1} at (seconds)
+            <input
+              className={`${control} w-28`}
+              type="number"
+              required
+              min="0.033"
+              max={plan.duration - 1 / 30}
+              step="any"
+              value={change.at || ''}
+              disabled={busy}
+              onChange={(event) => {
+                const at = Number(event.target.value)
+                setChanges(
+                  changes.map((entry) =>
+                    entry.key === change.key ? { ...entry, at } : entry,
+                  ),
+                )
+              }}
+            />
+          </label>
+          <label className="grid gap-1 text-sm">
+            Frame {index + 1}
+            <select
+              className={control}
+              value={change.layout}
+              aria-label={`Frame ${index + 1}`}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value as DailyEditLayout
+                setChanges(
+                  changes.map((entry) =>
+                    entry.key === change.key
+                      ? { ...entry, layout: next }
+                      : entry,
+                  ),
+                )
+              }}
+            >
+              {options}
+            </select>
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => seek(change.at)}
+          >
+            Go to time
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-label={`Remove change ${index + 1}`}
+            onClick={() =>
+              setChanges(changes.filter((entry) => entry.key !== change.key))
+            }
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={addChange}
+        disabled={busy || changes.length >= MAX_FRAME_CHANGES}
+      >
+        Add change at playhead
+      </Button>
+      {!!plan.cuts.length && (
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+          Shot cuts
+          {plan.cuts.map((at) => (
+            <button
+              key={at}
+              className="rounded border px-1.5 py-0.5 underline hover:no-underline"
+              type="button"
+              onClick={() => seek(at)}
+            >
+              {Number(at.toFixed(1))}s
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={removeMusic}
+            onChange={(event) => setRemoveMusic(event.target.checked)}
+          />
+          Remove music
+        </label>
+        <Button type="submit" variant="outline" disabled={busy}>
+          Render framing
+        </Button>
+      </div>
+    </form>
+  )
+}
 
 export function DailyEditPanel({
   date,
@@ -31,9 +217,9 @@ export function DailyEditPanel({
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const [removeMusic, setRemoveMusic] = useState(false)
   const [reviewed, setReviewed] = useState(false)
   const [copied, setCopied] = useState(false)
+  const player = useRef<HTMLVideoElement>(null)
   const [channel, setChannel] = useState<Channel>('facebook')
   const working =
     !!draft &&
@@ -88,7 +274,6 @@ export function DailyEditPanel({
       setNote('')
       setReviewed(false)
       setCopied(false)
-      setRemoveMusic(false)
     } catch (error) {
       setFault(
         error instanceof Error ? error.message : 'Could not update the draft.',
@@ -162,7 +347,7 @@ export function DailyEditPanel({
           className="grid gap-4 sm:grid-cols-[minmax(160px,225px)_1fr]"
           key={draft.revision}
         >
-          <div className="overflow-hidden rounded-lg bg-black">
+          <div className="self-start overflow-hidden rounded-lg bg-black">
             {draft.plan.decision === 'photo' ? (
               // eslint-disable-next-line @next/next/no-img-element -- authenticated private artifact
               <img
@@ -172,6 +357,7 @@ export function DailyEditPanel({
               />
             ) : (
               <video
+                ref={player}
                 className="aspect-[9/16] w-full"
                 src={mediaUrl}
                 controls
@@ -222,42 +408,17 @@ export function DailyEditPanel({
               )}
             </div>
             {draft.status === 'review' && draft.plan.decision === 'video' && (
-              <form
-                className="flex flex-wrap items-end gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  const layout = new FormData(event.currentTarget).get('layout')
-                  void send({
-                    action: 'rerender',
-                    revision: draft.revision,
-                    layout: layout === 'full' ? 'full' : 'framed',
-                    removeMusic,
-                  })
+              <FramingEditor
+                plan={draft.plan}
+                revision={draft.revision}
+                busy={busy}
+                getPlayhead={() => player.current?.currentTime ?? 0}
+                seek={(at) => {
+                  if (player.current && Number.isFinite(at))
+                    player.current.currentTime = at
                 }}
-              >
-                <label className="grid gap-1 text-sm">
-                  Layout
-                  <select
-                    className="bg-background border-input h-9 rounded-md border px-2"
-                    defaultValue={draft.plan.layout}
-                    name="layout"
-                  >
-                    <option value="framed">Framed story</option>
-                    <option value="full">Full-screen action</option>
-                  </select>
-                </label>
-                <label className="flex min-h-9 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={removeMusic}
-                    onChange={(event) => setRemoveMusic(event.target.checked)}
-                  />
-                  Remove music
-                </label>
-                <Button type="submit" variant="outline" disabled={busy}>
-                  Render same cut
-                </Button>
-              </form>
+                save={(input) => void send({ action: 'rerender', ...input })}
+              />
             )}
             {draft.status === 'review' && (
               <Button

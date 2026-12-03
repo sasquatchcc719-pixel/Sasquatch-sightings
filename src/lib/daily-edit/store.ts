@@ -1,3 +1,4 @@
+import { framingBounds } from './framing'
 import type { createAdminClient } from '@/supabase/server'
 import { loadJobCaptureMedia } from '@/lib/ops/job-capture.server'
 import type {
@@ -183,6 +184,8 @@ export async function dailyEditView(
         ? {
             decision: plan.decision,
             layout: plan.layout,
+            frames: plan.frames ?? [],
+            ...framingBounds(plan.shots),
             hook: plan.hook,
             takeaway: plan.takeaway,
             caption: plan.caption,

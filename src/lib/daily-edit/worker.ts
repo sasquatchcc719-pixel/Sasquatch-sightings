@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, makePlan, validatePlan } from './planner'
-import { inspectAsset, renderEdit } from './render'
+import { framingPreview, inspectAsset, renderEdit } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
 import {
   DAILY_EDITS_TABLE,
@@ -65,11 +65,11 @@ async function downloadAsset(
 export async function runDailyEdit(db: EditDb, row: EditRow) {
   const cwd = await mkdtemp(join(tmpdir(), 'sightings-daily-edit-'))
   const output = db.storage.from(DAILY_EDIT_BUCKET)
-  let uploaded: string | null = null
+  const uploaded: string[] = []
   const finish = (patch: Partial<EditRow>) =>
     updateDailyEdit(db, row, { ...patch, claim_expires_at: null })
   try {
-    const reuse = row.layout_override !== null && row.plan?.decision === 'video'
+    const reuse = row.plan?.decision === 'video'
     const jobs = reuse ? [] : await dailyEditInputs(db, row.service_date)
     const inputs = reuse
       ? row.sources.map((source) => ({ source, note: '', job: 0 }))
@@ -100,6 +100,11 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         ...(await downloadAsset(db, cwd, source, index)),
         note,
         job,
+        cameraFile: source.file
+          .slice(37)
+          .match(
+            /^(?:IMG|VID|PXL)[_-]\d{4,}(?:[_-]\d+)?\.(?:mov|mp4|webm)$/i,
+          )?.[0],
       })
     }
     if (!(await sourcesStillCleared(db, row.service_date, sources))) {
@@ -116,7 +121,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         ? validatePlan(
             {
               ...row.plan,
-              layout: row.layout_override,
+              layout: row.layout_override ?? row.plan.layout,
               track: row.remove_music ? null : row.plan.track,
             },
             assets,
@@ -156,7 +161,17 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       upsert: false,
     })
     if (error) throw error
-    uploaded = path
+    uploaded.push(path)
+    if (plan.decision === 'video') {
+      const previewPath = `${path}.jpg`
+      const preview = await framingPreview(cwd, rendered.path, plan)
+      const { error } = await output.upload(previewPath, preview, {
+        contentType: 'image/jpeg',
+        upsert: false,
+      })
+      if (error) throw error
+      uploaded.push(previewPath)
+    }
 
     const persisted = await finish({
       status: 'review',
@@ -171,7 +186,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         })),
       },
     })
-    if (persisted) uploaded = null
+    if (persisted) uploaded.length = 0
   } catch (error) {
     // SDK and media errors can include original paths or signed input URLs.
     console.error(
@@ -185,7 +200,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         'Could not make the draft. Check the source files and worker configuration, then try again.',
     })
   } finally {
-    if (uploaded) await output.remove([uploaded])
+    if (uploaded.length) await output.remove(uploaded)
     await rm(cwd, { recursive: true, force: true })
   }
 }

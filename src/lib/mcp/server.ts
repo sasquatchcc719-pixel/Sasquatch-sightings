@@ -1,4 +1,16 @@
 import {
+  dailyFramingInput,
+  dailyEditLayouts,
+  frameChanges,
+  DAILY_EDIT_BUCKET,
+} from '@/lib/daily-edit/shared'
+import { getDailyEdit, dailyEditView } from '@/lib/daily-edit/store'
+import { queueReframe } from '@/lib/daily-edit/reframe'
+import {
+  dailyEditingPlaybook,
+  editingReferences,
+} from '@/lib/daily-edit/playbook'
+import {
   boxTruckStatusInput,
   boxTruckStatusOutput,
   readBoxTruckStatus,
@@ -58,6 +70,7 @@ import { z } from 'zod'
 import {
   MCP_AUTH_SCOPES,
   MCP_BUSINESS_SCOPE,
+  MCP_CONTENT_EDIT_SCOPE,
   MCP_RESOURCE_METADATA,
 } from './constants'
 import {
@@ -577,12 +590,44 @@ function params(values: Record<string, unknown>): URLSearchParams {
   return result
 }
 
-function toolResult(body: Record<string, unknown>) {
-  return {
-    structuredContent: body,
-    content: [{ type: 'text' as const, text: JSON.stringify(body) }],
-  }
+function toolResult(body: Record<string, unknown>, jpeg?: string) {
+  const content: [
+    { type: 'text'; text: string },
+    ...{ type: 'image'; mimeType: 'image/jpeg'; data: string }[],
+  ] = [{ type: 'text', text: JSON.stringify(body) }]
+  if (jpeg) content.push({ type: 'image', mimeType: 'image/jpeg', data: jpeg })
+  return { structuredContent: body, content }
 }
+
+function contentActor(extra: HandlerExtra) {
+  const actor = actorInfo(extra)
+  if (!actor.scopes.includes(MCP_CONTENT_EDIT_SCOPE)) {
+    throw new Error('The owner content editing grant is required.')
+  }
+  return actor
+}
+
+const framingOutput = z.object({
+  status: z.string().nullable(),
+  revision: z.uuid().nullable(),
+  reviewUrl: z.url(),
+  plan: z
+    .object({
+      decision: z.enum(['video', 'photo', 'skip', 'hold']),
+      layout: dailyEditLayouts,
+      frames: frameChanges,
+      cuts: z.array(z.number()),
+      duration: z.number(),
+      hook: z.string(),
+      takeaway: z.string(),
+      caption: z.string(),
+    })
+    .nullable(),
+  playbook: z.string(),
+  references: z.array(
+    z.object({ title: z.string(), url: z.url(), use: z.string() }),
+  ),
+})
 
 type ToolDefinition = {
   name: string
@@ -1495,6 +1540,59 @@ const toolDefinitions: ToolDefinition[] = [
       },
     }),
   ),
+  {
+    name: 'get_daily_edit_framing',
+    title: 'Review framing for a private daily content draft',
+    description:
+      'Use for the owner’s job videos. Returns the current version, frame-change and source-cut times, the editing playbook, and a visual of the rendered sections when available. Use the Sightings review link to hear the video. Requires content:edit.',
+    inputSchema: z.object({ date: dateSchema }),
+    outputSchema: framingOutput,
+    async handler(input, extra) {
+      contentActor(extra)
+      const date = dateSchema.parse(input.date)
+      const db = createAdminClient()
+      const row = await getDailyEdit(db, date)
+      const draft = await dailyEditView(db, row)
+      let jpeg: string | undefined
+      if (draft?.plan?.decision === 'video' && row?.artifact) {
+        const { data } = await db.storage
+          .from(DAILY_EDIT_BUCKET)
+          .download(`${row.artifact}.jpg`)
+        if (data)
+          jpeg = Buffer.from(await data.arrayBuffer()).toString('base64')
+      }
+      return toolResult(
+        framingOutput.parse({
+          status: draft?.status ?? null,
+          revision: draft?.revision ?? null,
+          reviewUrl: `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?date=${date}#daily-edit-title`,
+          plan: draft?.plan ?? null,
+          playbook: dailyEditingPlaybook,
+          references: editingReferences,
+        }),
+        jpeg,
+      )
+    },
+  },
+  {
+    name: 'set_daily_edit_framing',
+    title: 'Change frames for a private daily content draft',
+    description:
+      'Queue a new private preview of the exact reviewed cut. Use the revision from get_daily_edit_framing. Set the opening layout and the complete list of changes with seconds from the edited video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). It preserves source trims, ordering, words, and audio unless removeMusic is explicitly true. Requires content:edit. Owner approval is handled in Sightings.',
+    inputSchema: dailyFramingInput.extend({ date: dateSchema }),
+    outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = contentActor(extra)
+      const date = dateSchema.parse(input.date)
+      const command = dailyFramingInput.parse(input)
+      const db = createAdminClient()
+      const row = await getDailyEdit(db, date)
+      const queued = await queueReframe(db, row, command, actor.subject)
+      if (queued.status !== 202) throw new Error(queued.error)
+      return toolResult({ revision: queued.revision, status: 'queued' })
+    },
+  },
 ]
 
 assertMcpToolCatalog(toolDefinitions.map((tool) => tool.name))

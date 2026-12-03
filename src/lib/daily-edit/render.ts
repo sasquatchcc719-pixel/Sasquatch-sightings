@@ -3,7 +3,12 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import type { EditPlan } from './shared'
+import { EDIT_FPS, framingBounds, shotFraming } from './framing'
+import {
+  dailyEditLayoutLabels,
+  type DailyEditLayout,
+  type EditPlan,
+} from './shared'
 
 const exec = promisify(execFile)
 const width = 720
@@ -147,27 +152,37 @@ function textLines(value: string, limit: number) {
 }
 
 async function overlay(
-  cwd: string,
+  path: string,
   logo: Buffer,
   plan: EditPlan,
+  layout: DailyEditLayout,
   wideFrame: boolean,
   first: boolean,
   last: boolean,
 ) {
-  const framed = plan.layout === 'framed' || plan.decision === 'photo'
+  const framed = layout === 'framed'
+  const caption = layout === 'caption'
   const title = first ? plan.hook : ''
   const lesson = last ? plan.takeaway : ''
   const labels = [
     {
       value: title,
-      y: wideFrame ? 347 : framed ? 159 : 240,
+      y: caption ? 948 : framed ? (wideFrame ? 347 : 159) : 240,
       size: 48,
       max: 24,
       rows: 2,
     },
     {
       value: lesson,
-      y: wideFrame ? 890 : framed ? 1122 : 1017,
+      y: caption
+        ? title
+          ? 1090
+          : 956
+        : framed
+          ? wideFrame
+            ? 890
+            : 1122
+          : 1017,
       size: 35,
       max: 34,
       rows: 3,
@@ -189,9 +204,11 @@ async function overlay(
         .join('')
     })
     .join('')
-  const boxes = framed
-    ? ''
-    : `
+  const boxes = caption
+    ? '<rect x="0" y="850" width="720" height="430" fill="#12231e"/><rect x="46" y="877" width="76" height="5" rx="2" fill="#85e2a1"/>'
+    : framed
+      ? ''
+      : `
     ${title ? '<rect x="30" y="181" width="660" height="166" rx="18" fill="#0a1511" fill-opacity=".86"/>' : ''}
     ${lesson ? '<rect x="30" y="967" width="660" height="186" rx="18" fill="#0a1511" fill-opacity=".86"/>' : ''}
   `
@@ -202,7 +219,6 @@ async function overlay(
     ${framed ? `<rect x="46" y="${wideFrame ? 421 : 222}" width="76" height="5" rx="2" fill="#85e2a1"/>` : ''}
     ${text}
     </svg>`)
-  const path = join(cwd, 'edit-overlay.png')
   await sharp(graphic)
     .composite([{ input: logo, left: 46, top: 37 }])
     .png()
@@ -236,6 +252,24 @@ const encode = [
 ]
 const audio = ['-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2']
 
+function videoFrame(
+  layout: DailyEditLayout,
+  asset: LocalAsset,
+  wideFrame: boolean,
+) {
+  if (layout === 'caption') {
+    return asset.portrait
+      ? 'scale=720:850:force_original_aspect_ratio=increase:force_divisible_by=2:reset_sar=1,crop=720:850,pad=720:1280:0:0:color=0x12231e'
+      : 'scale=720:850:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad=720:1280:(ow-iw)/2:85+(850-ih)/2:color=0x12231e'
+  }
+  if (layout === 'framed') {
+    return wideFrame
+      ? 'scale=628:382:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad=720:1280:(ow-iw)/2:452+(382-ih)/2:color=0x12231e'
+      : 'scale=628:820:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad=720:1280:(ow-iw)/2:246+(820-ih)/2:color=0x12231e'
+  }
+  return 'scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2:reset_sar=1,crop=720:1280'
+}
+
 export async function renderEdit(
   cwd: string,
   plan: EditPlan,
@@ -248,31 +282,45 @@ export async function renderEdit(
     .resize({ width: 175, height: 65, fit: 'inside' })
     .png()
     .toBuffer()
-  const framed = plan.layout === 'framed' || plan.decision === 'photo'
-  const wideFrame =
-    framed && plan.shots.some((shot) => !assets[shot.asset].portrait)
-  const layout = framed
-    ? wideFrame
-      ? 'scale=628:382:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad=720:1280:(ow-iw)/2:452+(382-ih)/2:color=0x12231e'
-      : 'scale=628:820:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad=720:1280:(ow-iw)/2:246+(820-ih)/2:color=0x12231e'
-    : 'scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2:reset_sar=1,crop=720:1280'
+  const wideFrame = plan.shots.some((shot) => !assets[shot.asset].portrait)
+  const framing = shotFraming(plan)
   const clips = []
   for (const [index, shot] of plan.shots.entries()) {
     const asset = assets[shot.asset]
-    const poster = await overlay(
-      cwd,
-      logo,
-      plan,
-      wideFrame,
-      index === 0,
-      index === plan.shots.length - 1,
+    const spans = framing[index]
+    const multiple = spans.length > 1
+    const posters = await Promise.all(
+      spans.map(({ layout }, span) =>
+        overlay(
+          join(cwd, `overlay-${index}-${span}.png`),
+          logo,
+          plan,
+          layout,
+          wideFrame,
+          index === 0,
+          index === plan.shots.length - 1,
+        ),
+      ),
     )
-    const filters = `[0:v]${asset.hdr ? hdrToSdr : ''}${layout},format=yuv420p[frame];[frame][1:v]overlay=format=auto[v]`
+    const parts = spans.map((span, position) => {
+      const split = multiple
+        ? `[part${position}]trim=start_frame=${span.start}:end_frame=${span.end},setpts=PTS-STARTPTS,`
+        : '[0:v]'
+      const output = multiple ? `[piece${position}]` : '[v]'
+      return `${split}${asset.hdr ? hdrToSdr : ''}${videoFrame(span.layout, asset, wideFrame)},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
+    })
+    const filters = multiple
+      ? [
+          `[0:v]fps=${EDIT_FPS},split=${spans.length}${spans.map((_, n) => `[part${n}]`).join('')}`,
+          ...parts,
+          `${spans.map((_, n) => `[piece${n}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`,
+        ].join(';')
+      : parts[0]
     const inputs = [
       '-ss',
       String(shot.start),
       ...captureInput(asset.path),
-      ...input(poster),
+      ...posters.flatMap(input),
     ]
     const filtersAndMetadata = [
       '-filter_complex_threads',
@@ -300,16 +348,16 @@ export async function renderEdit(
       inputs.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')
     const audioMapping = hasAudio
       ? ['-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0,apad']
-      : ['-map', '2:a:0']
+      : ['-map', `${posters.length + 1}:a:0`]
     await convert(
       [
         ...inputs,
         ...filtersAndMetadata,
         ...audioMapping,
         '-t',
-        String(shot.end - shot.start),
+        String(spans.at(-1)!.end / EDIT_FPS),
         '-r',
-        '30',
+        String(EDIT_FPS),
         ...encode,
         ...audio,
         name,
@@ -355,4 +403,68 @@ export async function renderEdit(
     cwd,
   )
   return { path, mime: 'video/mp4', extension: 'mp4' }
+}
+
+// One frame from each visible layout or source cut, in playback order.
+export async function framingPreview(
+  cwd: string,
+  path: string,
+  plan: EditPlan,
+) {
+  const { cuts, duration } = framingBounds(plan.shots)
+  const times = [
+    ...new Set([
+      0,
+      ...cuts,
+      ...(plan.frames ?? []).map(({ at }) => at),
+      duration,
+    ]),
+  ].sort((a, b) => a - b)
+  const tileWidth = 180
+  const tileHeight = 346
+  const columns = Math.min(4, times.length - 1)
+  const tiles = await Promise.all(
+    times.slice(0, -1).map(async (start, index) => {
+      const file = join(cwd, `framing-still-${index}.jpg`)
+      const at = (start + times[index + 1]) / 2
+      const layout =
+        plan.frames?.findLast((frame) => frame.at <= at)?.layout ?? plan.layout
+      await convert(
+        [
+          '-ss',
+          at.toFixed(4),
+          ...input(path),
+          '-vf',
+          'scale=180:320',
+          '-frames:v',
+          '1',
+          file,
+        ],
+        cwd,
+      )
+      const x = (index % columns) * tileWidth
+      const y = Math.floor(index / columns) * tileHeight
+      return [
+        { input: file, left: x, top: y },
+        {
+          input: Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="26"><text x="7" y="17" fill="white" font-size="12" font-family="Arial, sans-serif">${start.toFixed(1)}s · ${dailyEditLayoutLabels[layout]}</text></svg>`,
+          ),
+          left: x,
+          top: y + 320,
+        },
+      ]
+    }),
+  )
+  return sharp({
+    create: {
+      width: columns * tileWidth,
+      height: Math.ceil(tiles.length / columns) * tileHeight,
+      channels: 3,
+      background: '#12231e',
+    },
+  })
+    .composite(tiles.flat())
+    .jpeg({ quality: 82 })
+    .toBuffer()
 }

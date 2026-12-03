@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
+import { queueReframe } from '@/lib/daily-edit/reframe'
 import { createAdminClient } from '@/supabase/server'
 import {
   DAILY_EDIT_BUCKET,
@@ -95,22 +96,20 @@ export async function POST(request: NextRequest) {
       failure('This draft changed. Refresh and try again.', 409)
     if (command.revision !== (row?.revision ?? null)) return conflict()
 
-    if (command.action === 'generate' || command.action === 'rerender') {
+    if (command.action === 'rerender') {
+      const queued = await queueReframe(db, row, command, access.id)
+      return queued.status !== 202
+        ? failure(queued.error, queued.status)
+        : json({ queued: true, revision: queued.revision }, 202)
+    }
+
+    if (command.action === 'generate') {
       if (row && (isWorking(row) || Object.keys(row.posts).length)) {
         return failure(
           'Wait for the current edit or choose a day without a recorded post.',
           409,
         )
       }
-      const reuse = command.action === 'rerender'
-      if (
-        reuse &&
-        (!row?.plan ||
-          row.plan.decision !== 'video' ||
-          row.status !== 'review' ||
-          !(await sourcesStillCleared(db, date, row.sources)))
-      )
-        return conflict()
       const patch: Partial<EditRow> = {
         revision: randomUUID(),
         requested_by: access.id,
@@ -118,11 +117,11 @@ export async function POST(request: NextRequest) {
         status: 'queued',
         claim_expires_at: null,
         artifact: null,
-        revision_note: reuse ? null : command.note || null,
-        layout_override: reuse ? command.layout : null,
-        remove_music: reuse && command.removeMusic,
-        plan: reuse ? row?.plan : null,
-        sources: reuse ? row?.sources : [],
+        revision_note: command.note || null,
+        layout_override: null,
+        remove_music: false,
+        plan: null,
+        sources: [],
         message: null,
         approved_at: null,
         approved_by: null,

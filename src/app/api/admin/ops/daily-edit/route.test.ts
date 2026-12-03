@@ -78,6 +78,61 @@ describe('daily edit approval boundary', () => {
     expect(mocks.sign).not.toHaveBeenCalled()
   })
 
+  it('queues a frame-only revision and keeps the original shots and words', async () => {
+    const plan = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Dark grout or dirt?',
+      takeaway: 'Dark grout can hold soil.',
+      caption: 'Watch the real work.',
+      track: 'real-track',
+      shots: [{ asset: 0, start: 20, end: 27.1, keepAudio: true }],
+      reason: 'Real job footage.',
+    }
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan,
+      posts: {},
+      service_date: '2026-12-03',
+    })
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            layout: 'framed',
+            frames: [{ at: 2.2, layout: 'caption' }],
+            removeMusic: false,
+          }),
+        )
+      ).status,
+    ).toBe(202)
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        status: 'queued',
+        artifact: null,
+        revision: expect.not.stringMatching(revision),
+        plan: {
+          ...plan,
+          layout: 'framed',
+          frames: [{ at: 2.2, layout: 'caption' }],
+        },
+      }),
+    )
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            layout: 'framed',
+            frames: [{ at: 9, layout: 'caption' }],
+            removeMusic: false,
+          }),
+        )
+      ).status,
+    ).toBe(400)
+  })
+
   it('lets an editor hold an unapproved draft with identifying details', async () => {
     mocks.access.mockResolvedValue({ role: 'marketing', id: 'editor-id' })
     expect((await POST(command('hold'))).status).toBe(200)
