@@ -1,13 +1,9 @@
 {
-  "daemons": {
-    "daily-edit": {
-      "root": ".",
-      "entrypoint": "Dockerfile.daily-edit",
-      "instances": { "iad1": 1 },
-      "terminationGracePeriodSeconds": 1200
-    }
-  },
   "crons": [
+    {
+      "path": "/api/cron/daily-edit",
+      "schedule": "* * * * *"
+    },
     {
       "path": "/api/cron/fleet-outdoor-temperature",
       "schedule": "*/15 * * * *"
