@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getUserWithRole } from '@/lib/auth'
+import { voiceConfig } from '@/lib/twilio/voice-config'
 import twilio from 'twilio'
 
 const { AccessToken } = twilio.jwt
@@ -11,12 +12,8 @@ export async function POST() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const accountSid = process.env.TWILIO_ACCOUNT_SID
-    const apiKeySid = process.env.TWILIO_API_KEY_SID
-    const apiKeySecret = process.env.TWILIO_API_KEY_SECRET
-    const twimlAppSid = process.env.TWILIO_TWIML_APP_SID
-
-    if (!accountSid || !apiKeySid || !apiKeySecret || !twimlAppSid) {
+    const config = voiceConfig()
+    if (!config) {
       return NextResponse.json(
         {
           error:
@@ -25,6 +22,7 @@ export async function POST() {
         { status: 500 },
       )
     }
+    const { accountSid, apiKeySid, apiKeySecret, twimlAppSid } = config
 
     const identity = 'admin_charles'
 

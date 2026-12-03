@@ -65,7 +65,7 @@ const SoftphoneContext = createContext<SoftphoneContextValue>({
   incomingFrom: '',
   audioOutputs: [],
   activeOutput: '',
-  initStatus: '',
+  initStatus: 'Browser calling is unavailable.',
 })
 
 export function useSoftphone() {

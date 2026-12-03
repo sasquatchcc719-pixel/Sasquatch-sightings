@@ -4,13 +4,14 @@ import { AuthButton } from '@/components/auth-button'
 import { hasEnvVars } from '@/utils/env'
 import { getUserWithRole } from '@/lib/auth'
 import Link from 'next/link'
-import { Suspense } from 'react'
+import { Fragment, Suspense } from 'react'
 import { AdminNavigation } from '@/components/admin-navigation'
 import { VideoBackground } from '@/components/public/VideoBackground'
 import { SoftphoneProvider } from '@/components/admin/softphone'
 import { MobileHeader } from '@/components/admin/mobile-header'
 import { MobileBottomNav } from '@/components/admin/mobile-bottom-nav'
 import { readNavigationPreferences } from '@/lib/admin-navigation-server'
+import { voiceConfig } from '@/lib/twilio/voice-config'
 
 type AdminLayoutProps = {
   children: React.ReactNode
@@ -47,9 +48,13 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
   console.log('[AdminLayout] Access granted - internal ops role:', role)
   const navigationPreferences = await readNavigationPreferences(user.id)
   const canEditNavigation = role === 'owner' || role === 'admin'
+  const PhoneShell =
+    (role === 'owner' || role === 'admin') && voiceConfig()
+      ? SoftphoneProvider
+      : Fragment
 
   return (
-    <SoftphoneProvider>
+    <PhoneShell>
       <main className="text-foreground relative min-h-screen">
         <VideoBackground video="clouds" />
         <div className="pointer-events-none fixed inset-0 z-0 bg-slate-950/55" />
@@ -107,6 +112,6 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
         {/* Mobile-only bottom tab bar */}
         <MobileBottomNav preferences={navigationPreferences} />
       </main>
-    </SoftphoneProvider>
+    </PhoneShell>
   )
 }
