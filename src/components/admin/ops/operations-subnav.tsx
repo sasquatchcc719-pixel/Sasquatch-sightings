@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Ruler,
   Sparkles,
+  Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -120,6 +121,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Invoices',
     description: 'Draft invoices and payment status',
     icon: Receipt,
+  },
+  {
+    href: '/admin/operations/publishing',
+    label: 'Publishing Queue',
+    description: 'Review and schedule channel-specific posts',
+    icon: Send,
   },
   {
     href: '/admin/operations/communications',

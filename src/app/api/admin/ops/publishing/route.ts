@@ -1,0 +1,114 @@
+import { z } from 'zod'
+import { requireAnyRole } from '@/lib/auth'
+import { createAdminClient } from '@/supabase/server'
+import {
+  approvePublishingDraft,
+  channelsForPublishing,
+  configureDestination,
+  getPublishingDraft,
+  listPublishingDrafts,
+  preparePublishingDraft,
+  PublishingError,
+  requestPublishing,
+} from '@/lib/publishing/queue'
+import {
+  channelKey,
+  destinationInput,
+  draftRef,
+  prepareInput,
+  runInput,
+} from '@/lib/publishing/shared'
+
+const roles: Parameters<typeof requireAnyRole>[0] = [
+  'owner',
+  'admin',
+  'marketing',
+]
+const headers = { 'Cache-Control': 'private, no-store' }
+const json = (value: object, status = 200) =>
+  Response.json(value, { status, headers })
+const commands = z.discriminatedUnion('action', [
+  prepareInput.extend({ action: z.literal('prepare') }),
+  draftRef.extend({ action: z.literal('approve') }),
+  runInput.extend({ action: z.literal('publish') }),
+  destinationInput.extend({ action: z.literal('destination') }),
+])
+
+function failed(error: unknown) {
+  if (error instanceof PublishingError)
+    return json({ error: error.message }, error.status)
+  if (error instanceof Error && error.message === 'Not authorized')
+    return json({ error: 'Publishing access required.' }, 403)
+  console.error(
+    '[publishing] request failed',
+    error instanceof Error ? error.name : 'UnknownError',
+  )
+  return json({ error: 'Could not open the publishing queue.' }, 500)
+}
+
+export async function GET(request: Request) {
+  try {
+    const actor = await requireAnyRole(roles)
+    const query = new URL(request.url).searchParams
+    const test = query.get('test') === '1'
+    const id = z.uuid().safeParse(query.get('draft'))
+    const channel = channelKey.safeParse(query.get('channel'))
+    const db = createAdminClient()
+    if (id.success)
+      return json({ draft: await getPublishingDraft(db, id.data) })
+    const [channels, drafts] = await Promise.all([
+      channelsForPublishing(db, test),
+      listPublishingDrafts(
+        db,
+        test,
+        channel.success ? channel.data : undefined,
+      ),
+    ])
+    return json({
+      channels,
+      drafts,
+      owner: actor.role === 'owner',
+      testAvailable: process.env.SIGHTINGS_PUBLISHING_ALLOW_MOCK === 'true',
+    })
+  } catch (error) {
+    return failed(error)
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const actor = await requireAnyRole(roles)
+    const parsed = commands.safeParse(await request.json().catch(() => null))
+    if (!parsed.success)
+      return json(
+        {
+          error:
+            parsed.error.issues[0]?.message ?? 'Check the publishing details.',
+        },
+        400,
+      )
+    const input = parsed.data,
+      db = createAdminClient()
+    if (input.action === 'prepare')
+      return json({ draft: await preparePublishingDraft(db, input) })
+    if (actor.role !== 'owner')
+      return json(
+        { error: 'The owner manages approval, publication, and accounts.' },
+        403,
+      )
+    if (input.action === 'approve')
+      return json({
+        draft: await approvePublishingDraft(
+          db,
+          input.id,
+          input.revision,
+          actor.id,
+        ),
+      })
+    if (input.action === 'publish')
+      return json({ draft: await requestPublishing(db, input) })
+    return json(await configureDestination(db, input, actor.id))
+  } catch (error) {
+    return failed(error)
+  }
+}

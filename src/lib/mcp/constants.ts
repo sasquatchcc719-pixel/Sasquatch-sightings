@@ -4,9 +4,11 @@ export const MCP_RESOURCE_METADATA =
 export const MCP_AUTH_SCOPES = ['openid', 'email'] as const
 export const MCP_BUSINESS_SCOPE = 'business:read'
 export const MCP_CONTENT_EDIT_SCOPE = 'content:edit'
+export const MCP_CONTENT_PUBLISH_SCOPE = 'content:publish'
 export const MCP_INTERNAL_SCOPES = [
   MCP_BUSINESS_SCOPE,
   MCP_CONTENT_EDIT_SCOPE,
+  MCP_CONTENT_PUBLISH_SCOPE,
   'communications:draft',
   'customer:contact',
   'customers:write',

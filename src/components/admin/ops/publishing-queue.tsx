@@ -1,0 +1,807 @@
+'use client'
+
+import Link from 'next/link'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  CalendarClock,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Plus,
+  Send,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  publishingApi,
+  publishingPage,
+  type Channel,
+  type DraftView,
+} from '@/lib/publishing/shared'
+import type { channelsForPublishing } from '@/lib/publishing/queue'
+
+type Target = Awaited<ReturnType<typeof channelsForPublishing>>[number]
+type QueueData = {
+  channels: Target[]
+  drafts: DraftView[]
+  testAvailable: boolean
+}
+const field =
+  'block w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
+const card = 'rounded-xl border border-border bg-card p-4 sm:p-5'
+const statuses: Record<DraftView['status'], string> = {
+  draft: 'Needs approval',
+  approved: 'Approved',
+  scheduled: 'Scheduled',
+  sending: 'Sending',
+  processing: 'Platform processing',
+  live: 'Live',
+  private: 'Private confirmation',
+  manual: 'Manual handoff',
+  failed: 'Failed',
+  uncertain: 'Delivery unconfirmed',
+  held: 'On hold',
+}
+
+function localPath(url: string) {
+  const { pathname, search } = new URL(url)
+  return pathname + search
+}
+
+async function api<T>(suffix = '', body?: object): Promise<T> {
+  const response = await fetch(
+    publishingApi + suffix,
+    body && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
+  const result = await response.json()
+  if (!response.ok)
+    throw new Error(result.error || 'The publishing queue is unavailable.')
+  return result
+}
+
+export function PublishingQueue({
+  owner,
+  test,
+  initialDraft,
+  connection,
+}: {
+  owner: boolean
+  test: boolean
+  initialDraft?: string
+  connection?: 'authorized' | 'failed'
+}) {
+  const cache = useQueryClient()
+  const [selected, select] = useState(initialDraft)
+  const [form, setForm] = useState<'new' | 'edit' | null>(null)
+  const [channel, setChannel] = useState<Channel>()
+  const [when, setWhen] = useState('')
+  const [copied, setCopied] = useState(false)
+  const suffix = test ? '?test=1' : ''
+  const queue = useQuery({
+    queryKey: ['publishing', test],
+    queryFn: () => api<QueueData>(suffix),
+    refetchInterval: 15_000,
+  })
+  const detail = useQuery({
+    queryKey: ['publishing-draft', selected],
+    queryFn: () =>
+      api<{ draft: DraftView }>(`?draft=${encodeURIComponent(selected!)}`),
+    enabled: Boolean(selected),
+    refetchInterval: 15_000,
+  })
+  const action = useMutation({
+    mutationFn: (body: object) =>
+      api<{
+        draft?: DraftView
+        verified?: {
+          label: string
+          receiptId: string | null
+          receiptLink: string | null
+        }
+      }>('', body),
+    onSuccess: async ({ draft }) => {
+      if (draft) {
+        cache.setQueryData(['publishing-draft', draft.id], { draft })
+        select(draft.id)
+        setForm(null)
+      }
+      await cache.invalidateQueries({ queryKey: ['publishing', test] })
+    },
+  })
+  const data = queue.data
+  const draft =
+    detail.data?.draft?.test === test ? detail.data.draft : undefined
+  const rows =
+    data?.drafts.filter((item) => !channel || item.channel === channel) ?? []
+  const target = data?.channels.find((item) => item.channel === channel)
+  const error = action.error || queue.error || detail.error
+  const openDraft = (id: string) => {
+    select(id)
+    setForm(null)
+    setWhen('')
+    setCopied(false)
+    action.reset()
+  }
+  const run = (command: 'approve' | 'publish', at?: string) => {
+    if (draft)
+      action.mutate({
+        action: command,
+        id: draft.id,
+        revision: draft.revision,
+        at,
+      })
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">
+            {test ? 'Private mock queue' : 'From Daily Edit to publishing'}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {test
+              ? 'Synthetic media and simulated receipts. No platform connection.'
+              : 'Prepare and approve each post for its destination account.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {(test || data?.testAvailable) && (
+            <Button variant="outline" asChild>
+              <Link href={test ? publishingPage : `${publishingPage}?test=1`}>
+                {test ? 'Business queue' : 'Private mock queue'}
+              </Link>
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              action.reset()
+              setForm('new')
+            }}
+            disabled={!data}
+          >
+            <Plus aria-hidden="true" /> New draft
+          </Button>
+        </div>
+      </div>
+
+      {connection && (
+        <p role="status" className="rounded-lg border p-3 text-sm">
+          {connection === 'authorized'
+            ? 'Provider authorized. Verify the exact destination under Business accounts.'
+            : 'The account connection could not be completed. Open Business accounts to try again.'}
+        </p>
+      )}
+      {error && (
+        <p
+          role="alert"
+          className="border-destructive/50 rounded-lg border p-3 text-sm"
+        >
+          {error.message}
+        </p>
+      )}
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(15rem,0.85fr)_minmax(0,2fr)]">
+        <aside className="space-y-4">
+          <div className={card}>
+            <label
+              htmlFor="publishing-channel"
+              className="mb-2 block text-sm font-medium"
+            >
+              Channel
+            </label>
+            <select
+              id="publishing-channel"
+              className={field}
+              value={channel ?? ''}
+              onChange={(event) =>
+                setChannel(
+                  (event.target.value || undefined) as Channel | undefined,
+                )
+              }
+            >
+              <option value="">All channels</option>
+              {data?.channels.map((item) => (
+                <option key={item.channel} value={item.channel}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            {target && (
+              <p className="text-muted-foreground mt-3 text-sm break-words">
+                {target.accountLabel ?? 'Account not selected'} ·{' '}
+                {target.mode === 'mock'
+                  ? 'Mock'
+                  : target.mode === 'api'
+                    ? 'Connected'
+                    : 'Manual'}
+              </p>
+            )}
+          </div>
+          {owner && data && !test && (
+            <AccountSettings
+              channels={data.channels}
+              pending={action.isPending}
+              verified={action.data?.verified}
+              onSave={action.mutate}
+            />
+          )}
+          <div className={card}>
+            <h3 className="mb-3 font-semibold">Drafts</h3>
+            {queue.isPending ? (
+              <p className="text-muted-foreground text-sm">Loading drafts…</p>
+            ) : rows.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                No drafts in this view.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {rows.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-pressed={selected === item.id}
+                      onClick={() => openDraft(item.id)}
+                      className="hover:bg-muted aria-pressed:border-primary w-full rounded-lg border p-3 text-left"
+                    >
+                      <span className="block text-sm font-medium">
+                        {item.destination?.channelLabel ??
+                          data?.channels.find(
+                            (entry) => entry.channel === item.channel,
+                          )?.label}{' '}
+                        · {item.date}
+                      </span>
+                      <span className="text-muted-foreground block truncate text-sm">
+                        {item.title || item.caption}
+                      </span>
+                      <span className="text-muted-foreground block text-xs">
+                        {statuses[item.status]}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        {form && data ? (
+          <div className={card}>
+            <h3 className="mb-4 font-semibold">
+              {form === 'edit' ? 'Revise draft' : 'Prepare draft'}
+            </h3>
+            <DraftForm
+              key={form === 'edit' ? draft?.revision : 'new'}
+              draft={form === 'edit' ? draft : undefined}
+              channels={data.channels}
+              test={test}
+              defaultChannel={channel}
+              pending={action.isPending}
+              onSave={action.mutate}
+              onCancel={() => setForm(null)}
+            />
+          </div>
+        ) : draft ? (
+          <div className={card}>
+            <div className="mb-4 flex flex-wrap justify-between gap-2">
+              <div>
+                <h3 className="font-semibold">
+                  {draft.destination?.channelLabel ??
+                    data?.channels.find(
+                      (item) => item.channel === draft.channel,
+                    )?.label}{' '}
+                  · {draft.date}
+                </h3>
+                <p className="text-muted-foreground text-sm break-all">
+                  {draft.destination
+                    ? `${draft.destination.accountLabel} (${draft.destination.accountId})`
+                    : 'Select the exact business account, then revise this draft.'}
+                </p>
+              </div>
+              <span className="self-start rounded-full border px-3 py-1 text-xs font-medium">
+                {statuses[draft.status]}
+              </span>
+            </div>
+            <div className="grid items-start gap-4 xl:grid-cols-[minmax(12rem,0.8fr)_minmax(0,1.2fr)]">
+              <div className="overflow-hidden rounded-lg bg-black">
+                {draft.mediaKind === 'video' ? (
+                  <video
+                    key={draft.revision}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="mx-auto block max-h-[30rem] w-full"
+                    src={localPath(draft.preview)}
+                  />
+                ) : (
+                  // The private media route requires a signed-in browser session.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    className="mx-auto block max-h-[30rem] w-full object-contain"
+                    src={localPath(draft.preview)}
+                    alt="Exact photo for this post"
+                  />
+                )}
+              </div>
+              <div className="min-w-0 space-y-3 text-sm">
+                {draft.title && (
+                  <h4 className="font-semibold">{draft.title}</h4>
+                )}
+                <p className="break-words whitespace-pre-wrap">
+                  {draft.caption}
+                </p>
+                {draft.link && (
+                  <p className="break-all">
+                    <span className="font-medium">
+                      {draft.channel === 'google_business'
+                        ? 'Learn more'
+                        : 'Post link'}{' '}
+                    </span>
+                    <a
+                      className="underline"
+                      href={draft.link}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {draft.link}
+                    </a>
+                  </p>
+                )}
+                {(draft.test || draft.channel === 'youtube') && (
+                  <p className="text-muted-foreground">
+                    Visibility · {draft.visibility}
+                  </p>
+                )}
+                {draft.schedule && (
+                  <p>
+                    Scheduled for{' '}
+                    {new Date(draft.schedule).toLocaleString(undefined, {
+                      timeZoneName: 'short',
+                    })}
+                  </p>
+                )}
+                {draft.message && <p>{draft.message}</p>}
+                {draft.platformId && (
+                  <p className="text-muted-foreground break-all">
+                    Post ID · {draft.platformId}
+                  </p>
+                )}
+                {draft.permalink && (
+                  <a
+                    className="inline-flex items-center gap-1 underline"
+                    href={draft.permalink}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open platform receipt{' '}
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
+                )}
+                {draft.destination && (
+                  <p>
+                    <a
+                      className="underline"
+                      href={draft.destination.composerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Destination posting screen
+                    </a>
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              {['draft', 'approved', 'scheduled', 'held'].includes(
+                draft.status,
+              ) && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    action.reset()
+                    setForm('edit')
+                  }}
+                >
+                  Revise draft
+                </Button>
+              )}
+              {owner && draft.status === 'draft' && (
+                <Button
+                  disabled={!draft.destination || action.isPending}
+                  onClick={() => run('approve')}
+                >
+                  <Check aria-hidden="true" /> Approve this version
+                </Button>
+              )}
+              {owner && ['approved', 'scheduled'].includes(draft.status) && (
+                <>
+                  <Button
+                    disabled={action.isPending}
+                    onClick={() => run('publish')}
+                  >
+                    <Send aria-hidden="true" />
+                    {draft.destination?.mode === 'manual'
+                      ? 'Ready for manual posting'
+                      : draft.test
+                        ? 'Send private mock'
+                        : 'Queue now'}
+                  </Button>
+                  <label className="sr-only" htmlFor="publishing-schedule">
+                    Post date and time, local timezone
+                  </label>
+                  <input
+                    className={field.replace('w-full', 'w-auto')}
+                    id="publishing-schedule"
+                    type="datetime-local"
+                    value={when}
+                    onChange={(event) => setWhen(event.target.value)}
+                  />
+                  <Button
+                    variant="outline"
+                    disabled={!when || action.isPending}
+                    onClick={() => run('publish', new Date(when).toISOString())}
+                  >
+                    <CalendarClock aria-hidden="true" /> Schedule
+                  </Button>
+                </>
+              )}
+            </div>
+            {draft.pack && (
+              <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4">
+                <span className="mr-1 text-sm font-medium">
+                  Manual posting pack
+                </span>
+                <Button variant="outline" asChild>
+                  <a href={localPath(draft.pack.download)}>
+                    <Download aria-hidden="true" /> Download media
+                  </a>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(draft.pack!.caption)
+                      setCopied(true)
+                    } catch {
+                      setCopied(false)
+                    }
+                  }}
+                >
+                  <Copy aria-hidden="true" />{' '}
+                  {copied ? 'Copied' : 'Copy caption'}
+                </Button>
+                <Button variant="outline" asChild>
+                  <a
+                    href={draft.pack.postingScreen}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open posting screen <ExternalLink aria-hidden="true" />
+                  </a>
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className={card}>
+            <p className="text-muted-foreground text-sm">
+              {selected && detail.isPending
+                ? 'Loading draft…'
+                : 'Select a draft to review its media, copy, and destination.'}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function DraftForm({
+  draft,
+  channels,
+  test,
+  defaultChannel,
+  pending,
+  onSave,
+  onCancel,
+}: {
+  draft?: DraftView
+  channels: Target[]
+  test: boolean
+  defaultChannel?: Channel
+  pending: boolean
+  onSave: (value: object) => void
+  onCancel: () => void
+}) {
+  const [channel, setChannel] = useState(
+    draft?.channel ?? defaultChannel ?? 'google_business',
+  )
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const fields = new FormData(event.currentTarget)
+        const value = (key: string) => String(fields.get(key) ?? '')
+        onSave({
+          action: 'prepare',
+          date: value('date'),
+          channel,
+          test,
+          revision: draft?.revision,
+          mediaKind:
+            channel === 'google_business'
+              ? 'photo'
+              : channel === 'youtube'
+                ? 'video'
+                : value('mediaKind') || undefined,
+          title: value('title') || undefined,
+          caption: value('caption'),
+          link: value('link') || undefined,
+          visibility: test
+            ? 'private'
+            : channel === 'youtube'
+              ? value('visibility')
+              : 'public',
+        })
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm">
+          <span>{test ? 'Mock edit date' : 'Approved Daily Edit date'}</span>
+          <input
+            name="date"
+            type="date"
+            className={field}
+            required
+            defaultValue={draft?.date}
+            readOnly={Boolean(draft)}
+          />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>Channel</span>
+          <select
+            className={field}
+            value={channel}
+            disabled={Boolean(draft)}
+            onChange={(event) => setChannel(event.target.value as Channel)}
+          >
+            {channels.map((item) => (
+              <option key={item.channel} value={item.channel}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {channel !== 'google_business' && channel !== 'youtube' && (
+        <label className="block space-y-1 text-sm">
+          <span>Media</span>
+          <select
+            className={field}
+            name="mediaKind"
+            defaultValue={draft?.mediaKind ?? ''}
+          >
+            <option value="">Use approved edit format</option>
+            <option value="photo">Still photo</option>
+            <option value="video">Finished video</option>
+          </select>
+        </label>
+      )}
+      {channel === 'youtube' && (
+        <label className="block space-y-1 text-sm">
+          <span>Title</span>
+          <input
+            name="title"
+            className={field}
+            defaultValue={draft?.title}
+            maxLength={100}
+            required
+          />
+        </label>
+      )}
+      <label className="block space-y-1 text-sm">
+        <span>Caption{channel === 'youtube' ? ' or description' : ''}</span>
+        <textarea
+          name="caption"
+          className={field}
+          rows={5}
+          defaultValue={draft?.caption}
+          maxLength={5000}
+          required
+        />
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span>
+          {channel === 'google_business'
+            ? 'Learn more link'
+            : 'Post link (optional)'}
+        </span>
+        <input
+          type="url"
+          name="link"
+          className={field}
+          required={channel === 'google_business'}
+          placeholder="https://"
+          defaultValue={draft?.link ?? ''}
+        />
+      </label>
+      {channel === 'youtube' && !test && (
+        <label className="block space-y-1 text-sm">
+          <span>Visibility</span>
+          <select
+            className={field}
+            name="visibility"
+            defaultValue={draft?.visibility ?? 'public'}
+          >
+            <option value="public">Public</option>
+            <option value="private">Private</option>
+          </select>
+        </label>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={pending}>
+          Save draft
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function AccountSettings({
+  channels,
+  pending,
+  onSave,
+  verified,
+}: {
+  channels: Target[]
+  pending: boolean
+  onSave: (value: object) => void
+  verified?: {
+    label: string
+    receiptId: string | null
+    receiptLink: string | null
+  }
+}) {
+  const [channel, setChannel] = useState<Channel>('google_business')
+  const target = channels.find((item) => item.channel === channel)!
+  return (
+    <details className={card}>
+      <summary className="cursor-pointer font-semibold">
+        Business accounts
+      </summary>
+      <label className="mt-3 block space-y-1 text-sm">
+        <span>Destination channel</span>
+        <select
+          value={channel}
+          className={field}
+          onChange={(event) => setChannel(event.target.value as Channel)}
+        >
+          {channels.map((item) => (
+            <option key={item.channel} value={item.channel}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {target.oauthProvider && (
+        <form
+          className="mt-3"
+          action={`${publishingApi}/connect/${target.oauthProvider}`}
+          method="post"
+        >
+          <Button type="submit" variant="outline" size="sm">
+            {target.credentialsReady
+              ? 'Reconnect provider'
+              : `Connect ${target.oauthProvider === 'meta' ? 'Meta' : target.label}`}
+          </Button>
+        </form>
+      )}
+      {verified && (
+        <div role="status" className="mt-3 space-y-1 text-sm break-all">
+          <p>Verified {verified.label}</p>
+          {verified.receiptId && <p>Existing post ID · {verified.receiptId}</p>}
+          {verified.receiptLink && (
+            <a
+              className="underline"
+              href={verified.receiptLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open existing live post
+            </a>
+          )}
+        </div>
+      )}
+      <form
+        key={channel}
+        className="mt-3 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const fields = new FormData(event.currentTarget)
+          onSave({
+            action: 'destination',
+            channel,
+            mode: fields.get('mode'),
+            accountId: fields.get('accountId'),
+            accountLabel: fields.get('accountLabel'),
+            composerUrl: fields.get('composerUrl'),
+            channelLabel: fields.get('channelLabel') ?? undefined,
+          })
+        }}
+      >
+        {channel === 'eighth' && (
+          <label className="block space-y-1 text-sm">
+            <span>Channel name</span>
+            <input
+              name="channelLabel"
+              className={field}
+              defaultValue={target.label}
+              maxLength={55}
+              required
+            />
+          </label>
+        )}
+        <label className="block space-y-1 text-sm">
+          <span>Business account name</span>
+          <input
+            name="accountLabel"
+            className={field}
+            defaultValue={target.accountLabel ?? ''}
+            maxLength={150}
+            required
+          />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>
+            {channel === 'google_business'
+              ? 'Google account ID / location ID'
+              : 'Exact account ID or handle'}
+          </span>
+          <input
+            name="accountId"
+            className={field}
+            defaultValue={target.accountId ?? ''}
+            maxLength={170}
+            required
+          />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>Posting screen</span>
+          <input
+            required
+            name="composerUrl"
+            type="url"
+            className={field}
+            defaultValue={target.composer}
+          />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>Posting method</span>
+          <select name="mode" className={field} defaultValue={target.mode}>
+            <option value="manual">Manual posting pack</option>
+            {target.credentialsReady && (
+              <option value="api">Verify and use connected account</option>
+            )}
+          </select>
+        </label>
+        {!!target.directMedia.length && !target.credentialsReady && (
+          <p className="text-muted-foreground text-xs">
+            Provider authorization is needed for direct posting.
+          </p>
+        )}
+        <Button disabled={pending} size="sm" type="submit">
+          Save destination
+        </Button>
+      </form>
+    </details>
+  )
+}
