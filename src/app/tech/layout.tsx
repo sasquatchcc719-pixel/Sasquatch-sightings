@@ -44,7 +44,7 @@ export default async function TechLayout({
     process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID || process.env.ONESIGNAL_APP_ID
 
   return (
-    <main className="min-h-screen bg-slate-950 pb-32 text-slate-50">
+    <main className="dark min-h-screen bg-slate-950 pb-32 text-slate-50 scheme-dark">
       <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col">
         <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/90 px-4 py-3 backdrop-blur">
           <div className="flex items-center justify-between gap-4">

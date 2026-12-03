@@ -27,12 +27,12 @@ function formatHour(hour: number): string {
 
 function appointmentTone(status: string): string {
   if (status === 'completed') {
-    return 'border-slate-400 bg-slate-200 text-slate-700'
+    return 'border-slate-600 bg-slate-800 text-slate-100'
   }
   if (status === 'in_progress') {
-    return 'border-amber-400 bg-amber-100 text-slate-900'
+    return 'border-amber-700 bg-amber-950 text-amber-100'
   }
-  return 'border-emerald-400 bg-emerald-100 text-slate-900'
+  return 'border-emerald-700 bg-emerald-950 text-emerald-100'
 }
 
 function addressLabel(appointment: TechAppointment): string | null {
@@ -57,26 +57,26 @@ function JobContent({ appointment }: { appointment: TechAppointment }) {
         <h2 className="min-w-0 truncate font-semibold">
           {appointment.businessName || appointment.customerName}
         </h2>
-        <span className="shrink-0 rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold capitalize">
+        <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold capitalize">
           {appointment.status.replaceAll('_', ' ')}
         </span>
       </div>
       {appointment.businessName ? (
-        <p className="truncate text-[11px] text-slate-600">
+        <p className="truncate text-[11px] text-slate-300">
           {appointment.customerName}
         </p>
       ) : null}
-      <p className="mt-0.5 text-[11px] font-medium text-slate-700">
+      <p className="mt-0.5 text-[11px] font-medium text-slate-200">
         {formatTime(appointment.startTime)} - {formatTime(appointment.endTime)}
       </p>
       {address ? (
-        <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-600">
+        <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-300">
           <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
           <span className="line-clamp-1">{address}</span>
         </p>
       ) : null}
       {serviceNames ? (
-        <p className="mt-1 line-clamp-2 text-xs text-slate-800">
+        <p className="mt-1 line-clamp-2 text-xs text-slate-100">
           {serviceNames}
         </p>
       ) : null}
@@ -102,13 +102,13 @@ function EventContent({ event }: { event: TechCalendarEvent }) {
         <CalendarDays className="mt-0.5 h-3 w-3 shrink-0" />
         <span className="break-words">{event.title}</span>
       </h2>
-      <p className="mt-0.5 text-[11px] font-medium text-slate-700">
+      <p className="mt-0.5 text-[11px] font-medium text-slate-200">
         {event.isAllDay
           ? 'All day'
           : `${formatTime(event.startTime)} - ${formatTime(event.endTime)}`}
       </p>
       {event.description ? (
-        <p className="mt-1 text-xs whitespace-pre-wrap text-slate-800">
+        <p className="mt-1 text-xs whitespace-pre-wrap text-slate-100">
           {event.description}
         </p>
       ) : null}
@@ -144,7 +144,7 @@ export function TechDaySchedule({
           <article
             key={event.id}
             aria-label={event.title}
-            className="rounded-2xl border border-violet-400 bg-violet-100 p-3 text-slate-900 shadow-sm"
+            className="rounded-2xl border border-violet-700 bg-violet-950 p-3 text-violet-100 shadow-sm"
           >
             <EventContent event={event} />
           </article>
@@ -159,10 +159,10 @@ export function TechDaySchedule({
         </Link>
       ))}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm">
-        <div className="grid grid-cols-[58px_1fr] border-b border-slate-200 bg-slate-100">
-          <div className="border-r border-slate-200" />
-          <div className="px-3 py-2 text-sm font-semibold text-slate-700">
+      <section className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 shadow-sm">
+        <div className="grid grid-cols-[58px_1fr] border-b border-slate-700 bg-slate-800">
+          <div className="border-r border-slate-700" />
+          <div className="px-3 py-2 text-sm font-semibold text-slate-100">
             My schedule
           </div>
         </div>
@@ -170,22 +170,22 @@ export function TechDaySchedule({
           className="grid grid-cols-[58px_1fr]"
           style={{ height: TECH_DAY_GRID_HEIGHT }}
         >
-          <div className="border-r border-slate-200 bg-slate-50">
+          <div className="border-r border-slate-700 bg-slate-900">
             {TECH_DAY_HOURS.map((hour) => (
               <div
                 key={hour}
-                className="border-b border-slate-200 px-2 pt-2 text-right text-[11px] text-slate-500"
+                className="border-b border-slate-700 px-2 pt-2 text-right text-[11px] text-slate-300"
                 style={{ height: TECH_DAY_HOUR_HEIGHT }}
               >
                 {formatHour(hour)}
               </div>
             ))}
           </div>
-          <div className="relative bg-white">
+          <div className="relative">
             {TECH_DAY_HOURS.map((hour) => (
               <div
                 key={hour}
-                className="border-b border-slate-200"
+                className="border-b border-slate-700"
                 style={{ height: TECH_DAY_HOUR_HEIGHT }}
               />
             ))}
@@ -196,7 +196,7 @@ export function TechDaySchedule({
                 <article
                   key={event.id}
                   aria-label={event.title}
-                  className="absolute right-2 left-2 overflow-auto rounded-2xl border border-violet-400 bg-violet-100 p-2 text-xs text-slate-900 shadow-sm"
+                  className="absolute right-2 left-2 overflow-auto rounded-2xl border border-violet-700 bg-violet-950 p-2 text-xs text-violet-100 shadow-sm"
                   style={{
                     top: placement.top + 5,
                     height: Math.max(placement.height - 10, 52),
@@ -226,7 +226,7 @@ export function TechDaySchedule({
                 <Link
                   key={appointment.id}
                   href={`/tech/jobs/${appointment.id}`}
-                  className={`absolute right-2 left-2 flex flex-col overflow-hidden rounded-2xl border p-2 text-xs shadow-sm transition hover:brightness-95 ${appointmentTone(appointment.status)}`}
+                  className={`absolute right-2 left-2 flex flex-col overflow-hidden rounded-2xl border p-2 text-xs shadow-sm transition hover:brightness-110 ${appointmentTone(appointment.status)}`}
                   style={{
                     top: placement.top + 5,
                     height: Math.max(placement.height - 10, 52),
