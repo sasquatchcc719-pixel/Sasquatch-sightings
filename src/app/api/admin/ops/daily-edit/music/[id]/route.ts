@@ -1,8 +1,9 @@
 import { readFile, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { extname, isAbsolute } from 'node:path'
 import { type NextRequest } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { loadMusicLibrary } from '@/lib/daily-edit/music'
+import { editLibraryStorage } from '@/lib/daily-edit/library-storage'
 import { DAILY_EDIT_ROLES } from '@/lib/daily-edit/shared'
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
@@ -24,6 +25,21 @@ export async function GET(
       : track?.previewPath
     if (!path)
       return new Response(null, { status: 404, headers: privateHeaders })
+    if (!isAbsolute(path)) {
+      const { data, error } = await editLibraryStorage().createSignedUrl(
+        path,
+        900,
+      )
+      if (error) throw error
+      return new Response(null, {
+        status: 307,
+        headers: {
+          ...privateHeaders,
+          Location: data.signedUrl,
+          'Referrer-Policy': 'no-referrer',
+        },
+      })
+    }
     const extension = extname(path).toLowerCase()
     const type = extension === '.mp3' ? 'audio/mpeg' : 'audio/mp4'
     const { size } = await stat(path)

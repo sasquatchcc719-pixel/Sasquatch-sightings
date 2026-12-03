@@ -10,6 +10,7 @@ import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
 import { framingBounds } from './framing'
+import { stageLibraryAsset } from './library-storage'
 import { chooseMusicStart, makePlan, validatePlan } from './planner'
 import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
@@ -171,7 +172,10 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       if (!reuse || track.id !== plan.track)
         plan.musicStart = await chooseMusicStart(plan, track)
       plan.track = track.id
-      musicPath = track.path
+      musicPath = await stageLibraryAsset(
+        track.path,
+        join(cwd, `soundtrack${extname(track.path)}`),
+      )
     } else if (plan.decision !== 'video') {
       plan.track = null
     }
@@ -185,7 +189,12 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       assets,
       join(process.cwd(), 'public/sasquatch-website-logo.png'),
       musicPath,
-      cutaway ? await inspectAsset(cutaway.path, 'video') : undefined,
+      cutaway
+        ? await inspectAsset(
+            await stageLibraryAsset(cutaway.path, join(cwd, 'cutaway.mp4')),
+            'video',
+          )
+        : undefined,
     )
     const used = [...new Set(plan.shots.map(({ asset }) => asset))]
     const selected = used.map((asset) => sources[asset])

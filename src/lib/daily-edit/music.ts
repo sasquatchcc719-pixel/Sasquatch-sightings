@@ -2,7 +2,13 @@ import { access, readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
+import { hasStoredEditLibrary, readStoredCatalog } from './library-storage'
 import { musicStartSeconds } from './shared'
+
+const storedMusicPath = /^music\/(?:previews\/)?[a-z0-9-]+\.(?:mp3|m4a)$/
+const musicPath = z
+  .string()
+  .refine((path) => isAbsolute(path) || storedMusicPath.test(path))
 const manifestSchema = z
   .array(
     z.object({
@@ -14,10 +20,10 @@ const manifestSchema = z
         .max(12)
         .optional(),
       description: z.string().min(1).max(160),
-      path: z.string().refine(isAbsolute),
+      path: musicPath,
       title: z.string().optional(),
       artist: z.string().optional(),
-      previewPath: z.string().refine(isAbsolute).optional(),
+      previewPath: musicPath.optional(),
       durationSeconds: z.number().positive().max(3600).optional(),
       cues: z
         .array(
@@ -41,12 +47,20 @@ export function musicIsInSeason(
 
 export async function loadMusicLibrary(): Promise<Track[]> {
   const manifest = process.env.SIGHTINGS_EDIT_MUSIC_LIBRARY
-  if (!manifest) return []
+  if (!manifest && !hasStoredEditLibrary()) return []
   const tracks = manifestSchema.parse(
-    JSON.parse(await readFile(manifest, 'utf8')),
+    manifest
+      ? JSON.parse(await readFile(manifest, 'utf8'))
+      : await readStoredCatalog('music/tracks.json'),
   )
   if (new Set(tracks.map(({ id }) => id)).size !== tracks.length)
     throw new Error('Approved music IDs must be unique')
-  await Promise.all(tracks.map(({ path }) => access(path)))
+  for (const { path, previewPath } of tracks) {
+    for (const asset of [path, previewPath]) {
+      if (asset && isAbsolute(asset) !== Boolean(manifest))
+        throw new Error('Music files must match the catalog storage location.')
+    }
+  }
+  if (manifest) await Promise.all(tracks.map(({ path }) => access(path)))
   return tracks
 }

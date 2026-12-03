@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { EDIT_FPS } from './framing'
+import { hasStoredEditLibrary, readStoredCatalog } from './library-storage'
 import type { EditCutaway } from './shared'
 
 export const cutawayCatalogItem = z.object({
@@ -31,13 +32,22 @@ const library = z
 
 async function loadCutaways() {
   const manifest = process.env.SIGHTINGS_EDIT_CUTAWAY_LIBRARY
-  if (!manifest) return []
-  const entries = library.parse(JSON.parse(await readFile(manifest, 'utf8')))
+  if (!manifest && !hasStoredEditLibrary()) return []
+  const entries = library.parse(
+    manifest
+      ? JSON.parse(await readFile(manifest, 'utf8'))
+      : await readStoredCatalog('cutaways/clips.json'),
+  )
   if (new Set(entries.map(({ id }) => id)).size !== entries.length)
     throw new Error('Cutaway IDs must be unique.')
   return entries
     .filter(({ enabled }) => enabled)
-    .map((entry) => ({ ...entry, path: join(dirname(manifest), entry.file) }))
+    .map((entry) => ({
+      ...entry,
+      path: manifest
+        ? join(dirname(manifest), entry.file)
+        : `cutaways/${entry.file}`,
+    }))
 }
 
 export async function listCutaways() {
