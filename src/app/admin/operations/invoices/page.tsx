@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { AlertTriangle, FileText } from 'lucide-react'
+import { AlertTriangle, Camera, FileText } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 
@@ -93,7 +94,13 @@ async function loadInvoices(): Promise<Invoice[]> {
 }
 
 export default async function InvoicesPage() {
-  await requireAnyRole(['admin', 'owner', 'dispatcher', 'marketing', 'tech'])
+  const access = await requireAnyRole([
+    'admin',
+    'owner',
+    'dispatcher',
+    'marketing',
+    'tech',
+  ])
   const invoices = await loadInvoices()
   const missingQuickBooks = invoices.filter(
     (invoice) =>
@@ -106,14 +113,23 @@ export default async function InvoicesPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
-      <div>
-        <div className="flex items-center gap-2">
-          <FileText className="text-muted-foreground h-5 w-5" />
-          <h1 className="text-2xl font-bold">Invoices</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <FileText className="text-muted-foreground h-5 w-5" />
+            <h1 className="text-2xl font-bold">Invoices</h1>
+          </div>
+          <p className="text-muted-foreground text-sm">
+            Open any invoice directly. Showing the newest {invoices.length}.
+          </p>
         </div>
-        <p className="text-muted-foreground text-sm">
-          Open any invoice directly. Showing the newest {invoices.length}.
-        </p>
+        {access.role !== 'tech' && (
+          <Button asChild variant="outline">
+            <Link href="/admin/operations/invoices/capture">
+              <Camera aria-hidden="true" /> Daily capture
+            </Link>
+          </Button>
+        )}
       </div>
 
       {missingQuickBooks > 0 ? (

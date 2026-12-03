@@ -44,6 +44,7 @@ import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { BeforeAfterCombiner } from '@/components/admin/before-after-combiner'
 import { JobFieldNotes } from '@/components/admin/job-field-notes'
+import { JobCaptureMediaCard } from './job-capture-media'
 import type { SavedJobFieldNote } from '@/lib/job-field-note'
 import { invoiceJobEvidence } from '@/lib/invoice-job-evidence.mjs'
 import { getCurrentLocation, type GpsCoordinates } from '@/lib/image-utils'
@@ -1716,7 +1717,7 @@ export function InvoiceDetail({
           `${message ?? 'Job closed.'} The map pin is waiting for a verified location.`,
         )
       }
-      await loadInvoice()
+      await loadInvoice({ silent: true })
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to close out job')
@@ -3374,143 +3375,153 @@ export function InvoiceDetail({
           </div>
         </Card>
       )}
-      {/* Job Photos */}
-      <Card className="border-border/60 bg-card/80 p-5 shadow-sm backdrop-blur">
-        <div className="flex items-center gap-2">
-          <Camera className="text-muted-foreground h-5 w-5" />
-          <h3 className="text-lg font-semibold">Job Photos</h3>
-          {photos.length > 0 ? (
-            <Badge variant="outline">{photos.length}</Badge>
-          ) : null}
-        </div>
-
-        {/* Photo gallery */}
-        {photos.length > 0 ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {photos.map((photo) => (
-              <div key={photo.id} className="group relative">
-                <a
-                  href={photo.public_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <img
-                    src={photo.public_url}
-                    alt="Job photo"
-                    className="aspect-square w-full rounded-xl object-cover shadow-sm transition group-hover:opacity-90"
-                  />
-                </a>
-                <div className="mt-1 flex justify-end px-0.5">
-                  {photo.source === 'customer' ? (
-                    <Badge
-                      variant="outline"
-                      className="mr-auto bg-sky-500/10 text-sky-600"
-                    >
-                      Customer
-                    </Badge>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-destructive p-1"
-                    onClick={() => void handlePhotoDelete(photo.id)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted-foreground mt-3 text-sm">
-            No photos yet. These will be included in the invoice email.
-          </p>
-        )}
-
-        {/* Upload controls */}
-        <div className="border-border/60 mt-4 border-t pt-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={photoWatermark}
-                onChange={(e) => setPhotoWatermark(e.target.checked)}
-                className="h-4 w-4 rounded"
-              />
-              Add Sasquatch watermark
-            </label>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) void handlePhotoUpload(file)
-              }}
+      <Card className="border-border/60 bg-card/80 space-y-4 p-5 shadow-sm backdrop-blur">
+        <h3 className="text-lg font-semibold">Job capture</h3>
+        {appointment && (
+          <>
+            <JobCaptureMediaCard
+              key={appointment.id}
+              appointmentId={appointment.id}
             />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="gap-2"
-              disabled={photoUploading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {photoUploading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Camera className="h-4 w-4" />
-              )}
-              {photoUploading ? 'Uploading…' : 'Add Photo'}
-            </Button>
-          </div>
-
-          {photoError ? (
-            <p className="mt-2 text-sm text-red-500">{photoError}</p>
-          ) : null}
-        </div>
-      </Card>
-
-      {appointment && (
-        <Card className="border-border/60 bg-card/80 space-y-3 p-5 shadow-sm">
-          <JobFieldNotes
-            value={originalFieldNotes}
-            onChange={updateFieldNote}
-            onBusyChange={setFieldNotesBusy}
-            disabled={
-              fieldNotesSaving ||
-              statsRecordLoading ||
-              publishLoading ||
-              closeLocationChoice !== null
-            }
-          />
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={
-                !fieldNotesDirty || closeJobBusy || closeLocationChoice !== null
-              }
-              onClick={() => void persistFieldNotes().catch(() => {})}
-            >
-              {fieldNotesSaving ? 'Saving…' : 'Save field note'}
-            </Button>
-            {fieldNoteFeedback && (
-              <p
-                role={fieldNoteFeedback.error ? 'alert' : 'status'}
-                className={
-                  fieldNoteFeedback.error
-                    ? 'text-destructive text-sm'
-                    : 'text-muted-foreground text-sm'
+            <div className="space-y-3">
+              <JobFieldNotes
+                value={originalFieldNotes}
+                onChange={updateFieldNote}
+                onBusyChange={setFieldNotesBusy}
+                disabled={
+                  fieldNotesSaving ||
+                  statsRecordLoading ||
+                  publishLoading ||
+                  closeLocationChoice !== null
                 }
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    !fieldNotesDirty || closeJobBusy || closeLocationChoice !== null
+                  }
+                  onClick={() => void persistFieldNotes().catch(() => {})}
+                >
+                  {fieldNotesSaving ? 'Saving…' : 'Save field note'}
+                </Button>
+                {fieldNoteFeedback && (
+                  <p
+                    role={fieldNoteFeedback.error ? 'alert' : 'status'}
+                    className={
+                      fieldNoteFeedback.error
+                        ? 'text-destructive text-sm'
+                        : 'text-muted-foreground text-sm'
+                    }
+                  >
+                    {fieldNoteFeedback.message}
+                  </p>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+        <details className="group border-border/60 rounded-lg border p-3">
+          <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+            <Camera className="text-muted-foreground size-4" aria-hidden="true" />
+            <span className="font-medium">Invoice photos</span>
+            {photos.length > 0 ? (
+              <Badge variant="outline">{photos.length}</Badge>
+            ) : null}
+            <ChevronDown
+              className="ml-auto size-4 group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          {/* Photo gallery */}
+          {photos.length > 0 ? (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {photos.map((photo) => (
+                <div key={photo.id} className="group relative">
+                  <a
+                    href={photo.public_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <img
+                      src={photo.public_url}
+                      alt="Job photo"
+                      className="aspect-square w-full rounded-xl object-cover shadow-sm transition group-hover:opacity-90"
+                    />
+                  </a>
+                  <div className="mt-1 flex justify-end px-0.5">
+                    {photo.source === 'customer' ? (
+                      <Badge
+                        variant="outline"
+                        className="mr-auto bg-sky-500/10 text-sky-600"
+                      >
+                        Customer
+                      </Badge>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-destructive p-1"
+                      onClick={() => void handlePhotoDelete(photo.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground mt-3 text-sm">
+              Photos added here are included in the invoice email.
+            </p>
+          )}
+
+          {/* Upload controls */}
+          <div className="border-border/60 mt-4 border-t pt-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={photoWatermark}
+                  onChange={(e) => setPhotoWatermark(e.target.checked)}
+                  className="h-4 w-4 rounded"
+                />
+                Add Sasquatch watermark
+              </label>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) void handlePhotoUpload(file)
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-2"
+                disabled={photoUploading}
+                onClick={() => fileInputRef.current?.click()}
               >
-                {fieldNoteFeedback.message}
-              </p>
-            )}
+                {photoUploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
+                {photoUploading ? 'Uploading…' : 'Add invoice photo'}
+              </Button>
+            </div>
+
+            {photoError ? (
+              <p className="mt-2 text-sm text-red-500">{photoError}</p>
+            ) : null}
           </div>
-        </Card>
-      )}
+        </details>
+      </Card>
 
       {/* Close out job: revenue, stats, QuickBooks; social post is optional below */}
       <Card className="border-border/60 bg-card/80 p-5 shadow-sm backdrop-blur">
