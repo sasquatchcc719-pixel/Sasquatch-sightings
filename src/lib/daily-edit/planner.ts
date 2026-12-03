@@ -88,6 +88,7 @@ export async function makePlan(
             musicStart: true,
             dissolves: true,
             clipEffects: true,
+            cutaway: true,
           })
           .extend({ frames: frameChanges, timedText }),
         'daily_edit_plan',
@@ -161,6 +162,7 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
       !!plan.dissolves?.length ||
       !!plan.timedText?.length ||
       !!plan.clipEffects?.length ||
+      !!plan.cutaway ||
       plan.layout !== 'framed' ||
       !!plan.frames?.length
     ) {

@@ -9,6 +9,7 @@ import {
 } from './framing'
 import type { DailyFramingInput } from './shared'
 import { loadMusicLibrary } from './music'
+import { resolveCutaway } from './cutaways'
 import {
   sourcesStillCleared,
   updateDailyEdit,
@@ -41,6 +42,7 @@ export async function queueReframe(
   let dissolves
   let timedText = input.timedText ?? row.plan.timedText
   let clipEffects = input.clipEffects ?? row.plan.clipEffects
+  let cutaway = input.cutaway === undefined ? row.plan.cutaway : input.cutaway
   try {
     frames = normalizeFrameChanges(
       input.layout,
@@ -58,6 +60,7 @@ export async function queueReframe(
     if (timedText) timedText = normalizeTimedText(timedText, duration)
     if (clipEffects)
       clipEffects = normalizeClipEffects(clipEffects, row.plan.shots.length)
+    if (cutaway) cutaway = (await resolveCutaway(cutaway, duration)).cutaway
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
@@ -97,6 +100,7 @@ export async function queueReframe(
       dissolves,
       ...(timedText === undefined ? {} : { timedText }),
       ...(clipEffects === undefined ? {} : { clipEffects }),
+      ...(cutaway === undefined ? {} : { cutaway }),
       ...(input.musicStart === undefined
         ? {}
         : { musicStart: input.musicStart }),

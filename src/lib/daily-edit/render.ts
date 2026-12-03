@@ -303,7 +303,10 @@ export async function renderEdit(
   assets: LocalAsset[],
   logoPath: string,
   musicPath?: string,
+  cutawayAsset?: LocalAsset,
 ) {
+  if (plan.cutaway && !cutawayAsset)
+    throw new Error('The selected cutaway is missing.')
   const logo = await sharp(logoPath)
     .trim()
     .resize({ width: 175, height: 65, fit: 'inside' })
@@ -321,14 +324,26 @@ export async function renderEdit(
     ].join('')
     const spans = framing[index]
     const multiple = spans.length > 1
+    const referenceSpans: number[] = []
+    const jobSpans: number[] = []
+    spans.forEach(({ referenceFrame }, position) => {
+      const positions = referenceFrame === undefined ? jobSpans : referenceSpans
+      positions.push(position)
+    })
+    const splitVideo = multiple || referenceSpans.length > 0
+    const branch = (stream: number, positions: number[]) => {
+      if (!positions.length) return []
+      const split = positions.length > 1 ? `,split=${positions.length}` : ''
+      return [`[${stream}:v]fps=${EDIT_FPS}${split}${positions.map((pos) => `[part${pos}]`).join('')}`]
+    }
     const posters = await Promise.all(
-      spans.map(({ layout, text }, span) =>
+      spans.map(({ layout, text, referenceFrame }, span) =>
         overlay(
           join(cwd, `overlay-${index}-${span}.png`),
           logo,
           plan,
           layout,
-          wideFrame,
+          wideFrame || (referenceFrame !== undefined && !cutawayAsset?.portrait),
           index === 0,
           index === plan.shots.length - 1,
           text,
@@ -336,24 +351,30 @@ export async function renderEdit(
       ),
     )
     const parts = spans.map((span, position) => {
-      const split = multiple
-        ? `[part${position}]trim=start_frame=${span.start}:end_frame=${span.end},setpts=PTS-STARTPTS,`
+      const reference = span.referenceFrame !== undefined
+      const frameAsset = reference ? cutawayAsset! : asset
+      const start = span.referenceFrame ?? span.start
+      const end = start + span.end - span.start
+      const split = splitVideo
+        ? `[part${position}]trim=start_frame=${start}:end_frame=${end},setpts=PTS-STARTPTS,`
         : '[0:v]'
       const output = multiple ? `[piece${position}]` : '[v]'
-      return `${split}${asset.hdr ? hdrToSdr : ''}${adjustments}${videoFrame(span.layout, asset, wideFrame)},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
+      return `${split}${frameAsset.hdr ? hdrToSdr : ''}${reference ? '' : adjustments}${videoFrame(span.layout, frameAsset, wideFrame || (reference && !frameAsset.portrait))},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
     })
-    const filters = multiple
-      ? [
-          `[0:v]fps=${EDIT_FPS},split=${spans.length}${spans.map((_, n) => `[part${n}]`).join('')}`,
-          ...parts,
-          `${spans.map((_, n) => `[piece${n}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`,
-        ].join(';')
-      : parts[0]
+    const filters = [
+      ...(splitVideo ? branch(0, jobSpans) : []),
+      ...branch(posters.length + 1, referenceSpans),
+      ...parts,
+      ...(multiple
+        ? [`${spans.map((_, n) => `[piece${n}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`]
+        : []),
+    ].join(';')
     const inputs = [
       '-ss',
       String(shot.start),
       ...captureInput(asset.path),
       ...posters.flatMap(input),
+      ...(referenceSpans.length && cutawayAsset ? captureInput(cutawayAsset.path) : []),
     ]
     const filtersAndMetadata = [
       '-filter_complex_threads',
@@ -483,6 +504,7 @@ export async function framingPreview(
       0,
       ...cuts,
       ...(plan.frames ?? []).map(({ at }) => at),
+      ...(plan.cutaway ? [plan.cutaway.at, plan.cutaway.at + plan.cutaway.duration] : []),
       duration,
     ]),
   ].sort((a, b) => a - b)

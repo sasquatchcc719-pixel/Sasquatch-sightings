@@ -223,6 +223,7 @@ export async function dailyEditView(
             dissolves: plan.dissolves ?? [],
             timedText: plan.timedText ?? [],
             clipEffects: plan.clipEffects ?? [],
+            cutaway: plan.cutaway ?? null,
             musicMuted: row.remove_music,
             musicTrack: plan.track,
             musicStart: plan.musicStart ?? 0,

@@ -55,6 +55,13 @@ export const clipEffects = z
   )
   .max(8)
 export type ClipEffect = z.infer<typeof clipEffects>[number]
+export const editCutaway = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  at: z.number().min(0).max(40),
+  from: z.number().min(0).max(120),
+  duration: z.number().min(0.5).max(4),
+})
+export type EditCutaway = z.infer<typeof editCutaway>
 
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
@@ -63,6 +70,7 @@ export const dailyEditPlan = z.object({
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
+  cutaway: editCutaway.nullable().optional(),
   hook: z.string().max(MAX_EDIT_HOOK_LENGTH),
   takeaway: z.string().max(MAX_EDIT_TAKEAWAY_LENGTH),
   caption: z.string().max(MAX_POST_CAPTION_LENGTH),
@@ -96,6 +104,7 @@ export const dailyFramingInput = z.object({
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
+  cutaway: editCutaway.nullable().optional(),
   story: z
     .object({
       hook: z.string().trim().min(1).max(MAX_EDIT_HOOK_LENGTH),
@@ -176,6 +185,7 @@ export type DailyEditView = {
         dissolves: number[]
         timedText: TimedText[]
         clipEffects: ClipEffect[]
+        cutaway: EditCutaway | null
         cuts: number[]
         duration: number
         musicMuted: boolean

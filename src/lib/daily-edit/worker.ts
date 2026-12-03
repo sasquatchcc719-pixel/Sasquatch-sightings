@@ -8,6 +8,8 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, musicIsInSeason } from './music'
+import { resolveCutaway } from './cutaways'
+import { framingBounds } from './framing'
 import { chooseMusicStart, makePlan, validatePlan } from './planner'
 import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
@@ -173,12 +175,17 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     } else if (plan.decision !== 'video') {
       plan.track = null
     }
+    const cutaway = plan.cutaway
+      ? await resolveCutaway(plan.cutaway, framingBounds(plan.shots).duration)
+      : undefined
+    if (cutaway) plan.cutaway = cutaway.cutaway
     const rendered = await renderEdit(
       cwd,
       plan,
       assets,
       join(process.cwd(), 'public/sasquatch-website-logo.png'),
       musicPath,
+      cutaway ? await inspectAsset(cutaway.path, 'video') : undefined,
     )
     const used = [...new Set(plan.shots.map(({ asset }) => asset))]
     const selected = used.map((asset) => sources[asset])

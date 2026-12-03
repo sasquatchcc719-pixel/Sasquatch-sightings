@@ -133,4 +133,24 @@ describe('framing timeline', () => {
     expect(() => normalizeClipEffects([effect, effect], 2)).toThrow()
     expect(() => normalizeClipEffects([effect], 1)).toThrow()
   })
+
+  it('continues the same cutaway through layout and source changes', () => {
+    expect(
+      shotFraming({
+        ...plan,
+        frames: [{ at: 4.5, layout: 'framed' }],
+        cutaway: { id: 'brush-detail', at: 3, from: 1, duration: 4 },
+      }),
+    ).toEqual([
+      [
+        { start: 0, end: 90, layout: 'full' },
+        { start: 90, end: 135, layout: 'full', referenceFrame: 30 },
+        { start: 135, end: 180, layout: 'framed', referenceFrame: 75 },
+      ],
+      [
+        { start: 0, end: 30, layout: 'framed', referenceFrame: 120 },
+        { start: 30, end: 120, layout: 'framed' },
+      ],
+    ])
+  })
 })

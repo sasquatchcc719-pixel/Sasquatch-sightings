@@ -118,10 +118,18 @@ export function shotFraming(plan: EditPlan) {
     end: Math.round(end * EDIT_FPS),
     text,
   }))
+  const cutaway = plan.cutaway
+    ? {
+        at: Math.round(plan.cutaway.at * EDIT_FPS),
+        end: Math.round((plan.cutaway.at + plan.cutaway.duration) * EDIT_FPS),
+        from: Math.round(plan.cutaway.from * EDIT_FPS),
+      }
+    : null
   const boundaries = [
     ...new Set([
       ...changes.map(({ at }) => at),
       ...cues.flatMap(({ start, end }) => [start, end]),
+      ...(cutaway ? [cutaway.at, cutaway.end] : []),
     ]),
   ].sort((a, b) => a - b)
   return shotTimeBounds(plan.shots).map(({ start, end }) => {
@@ -134,6 +142,9 @@ export function shotFraming(plan: EditPlan) {
         start: at - start,
         end: (points[index + 1] ?? end) - start,
         ...(text ? { text } : {}),
+        ...(cutaway && at >= cutaway.at && at < cutaway.end
+          ? { referenceFrame: cutaway.from + at - cutaway.at }
+          : {}),
       }
     })
   })
