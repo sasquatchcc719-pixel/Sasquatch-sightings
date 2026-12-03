@@ -6,6 +6,11 @@ import { Card } from '@/components/ui/card'
 import { loadMusicLibrary } from '@/lib/daily-edit/music'
 import { DAILY_EDIT_MUSIC_URL, DAILY_EDIT_ROLES } from '@/lib/daily-edit/shared'
 
+const monthName = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  timeZone: 'UTC',
+})
+
 export default async function MusicLibraryPage({
   searchParams,
 }: {
@@ -15,7 +20,7 @@ export default async function MusicLibraryPage({
   const date = z.iso.date().safeParse((await searchParams).date)
   const back = `/admin/operations/invoices/capture${date.success ? `?date=${date.data}` : ''}#daily-edit-title`
   const tracks = (await loadMusicLibrary().catch(() => [])).filter(
-    ({ previewPath }) => previewPath,
+    ({ active }) => active,
   )
 
   return (
@@ -29,35 +34,60 @@ export default async function MusicLibraryPage({
         </Link>
         <h1 className="text-2xl font-bold">Music library</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Listen to a short sample of each track in the draft rotation.
+          Play any track and scrub to the section you want to hear.
         </p>
       </header>
       {tracks.length ? (
         <ol className="grid gap-3 sm:grid-cols-2">
-          {tracks.map(({ id, title, artist, description }) => (
-            <li key={id}>
-              <Card className="gap-3 p-4">
-                <div>
-                  <h2 className="font-semibold">{title ?? id}</h2>
-                  <p className="text-muted-foreground text-sm">
-                    {[artist, description].filter(Boolean).join(' · ')}
-                  </p>
-                </div>
-                <audio
-                  controls
-                  controlsList="nodownload"
-                  preload="none"
-                  className="w-full"
-                  src={`${DAILY_EDIT_MUSIC_URL}/${id}`}
-                  aria-label={`Preview ${title ?? id}`}
-                />
-              </Card>
-            </li>
-          ))}
+          {tracks.map(
+            ({ id, title, artist, description, durationSeconds, months }) => (
+              <li key={id}>
+                <Card className="gap-3 p-4">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="font-semibold">{title ?? id}</h2>
+                      {durationSeconds && (
+                        <span className="text-muted-foreground text-xs tabular-nums">
+                          {Math.floor(durationSeconds / 60)}:
+                          {String(Math.floor(durationSeconds % 60)).padStart(
+                            2,
+                            '0',
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      {[artist, description].filter(Boolean).join(' · ')}
+                    </p>
+                    {months && (
+                      <p className="text-muted-foreground text-xs">
+                        {months
+                          .map((month) =>
+                            monthName.format(
+                              new Date(Date.UTC(2020, month - 1, 1)),
+                            ),
+                          )
+                          .join(', ')}{' '}
+                        only
+                      </p>
+                    )}
+                  </div>
+                  <audio
+                    controls
+                    controlsList="nodownload"
+                    preload="none"
+                    className="w-full"
+                    src={`${DAILY_EDIT_MUSIC_URL}/${id}?trim=1`}
+                    aria-label={`Play ${title ?? id}`}
+                  />
+                </Card>
+              </li>
+            ),
+          )}
         </ol>
       ) : (
         <p className="text-muted-foreground text-sm">
-          Music previews are unavailable.
+          The music library is unavailable.
         </p>
       )}
     </main>

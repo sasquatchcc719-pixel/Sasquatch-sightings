@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { queueReframe } from '@/lib/daily-edit/reframe'
+import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
 import { createAdminClient } from '@/supabase/server'
 import {
   DAILY_EDIT_BUCKET,
@@ -23,6 +24,19 @@ const headers = { 'Cache-Control': 'private, no-store' }
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers })
 const failure = (error: string, status: number) => json({ error }, status)
+const seasonalFailure = () =>
+  failure(
+    'This soundtrack is out of season. Request a new cut to post it.',
+    409,
+  )
+
+async function hasSeasonalClearance(row: EditRow) {
+  if (row.remove_music || !row.plan?.track) return true
+  const track = (await loadMusicLibrary()).find(
+    ({ id }) => id === row.plan?.track,
+  )
+  return !track || musicIsInSeason(track)
+}
 
 async function withDay(
   request: NextRequest,
@@ -67,6 +81,7 @@ export async function GET(request: NextRequest) {
     ) {
       return failure('This media is unavailable for review or download.', 404)
     }
+    if (download && !(await hasSeasonalClearance(row))) return seasonalFailure()
     const extension = row.plan?.decision === 'photo' ? 'jpg' : 'mp4'
     const poster =
       !download &&
@@ -161,6 +176,7 @@ export async function POST(request: NextRequest) {
       if (access.role !== 'owner' && access.role !== 'admin')
         return failure('Owner approval is required.', 403)
       if (row.status !== 'review' || !row.artifact) return conflict()
+      if (!(await hasSeasonalClearance(row))) return seasonalFailure()
       const updated = await updateDailyEdit(db, row, {
         status: 'approved',
         approved_by: access.id,

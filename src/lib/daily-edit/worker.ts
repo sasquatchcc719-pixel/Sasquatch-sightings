@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
-import { loadMusicLibrary } from './music'
+import { loadMusicLibrary, musicIsInSeason } from './music'
 import { chooseMusicStart, makePlan, validatePlan } from './planner'
 import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
@@ -138,16 +138,22 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     let musicPath: string | undefined
     if (plan.decision === 'video' && !row.remove_music) {
       const tracks = await loadMusicLibrary()
-      if (!tracks.length) {
-        await finish({
-          status: 'failed',
-          message:
-            'Configure the approved music library before making a video draft.',
-        })
-        return
-      }
-      let track = tracks.find(({ id }) => id === plan.track)
+      const now = new Date()
+      let track = tracks.find(
+        (entry) => entry.id === plan.track && musicIsInSeason(entry, now),
+      )
       if (!track) {
+        const rotation = tracks.filter(
+          (entry) => entry.active && musicIsInSeason(entry, now),
+        )
+        if (!rotation.length) {
+          await finish({
+            status: 'failed',
+            message:
+              'Configure the approved music library before making a video draft.',
+          })
+          return
+        }
         const { data: slot, error } = await db.rpc(
           'allocate_daily_edit_music',
           {
@@ -158,7 +164,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         )
         if (error) throw error
         if (slot === null) return
-        track = tracks[(slot - 1) % tracks.length]
+        track = rotation[(slot - 1) % rotation.length]
       }
       if (!reuse || track.id !== plan.track)
         plan.musicStart = await chooseMusicStart(plan, track)
