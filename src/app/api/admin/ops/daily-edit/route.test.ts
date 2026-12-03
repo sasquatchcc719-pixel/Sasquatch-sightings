@@ -70,6 +70,20 @@ describe('daily edit approval boundary', () => {
     expect((await GET(media(true))).status).toBe(307)
   })
 
+  it('uses the same private access checks for a draft video poster', async () => {
+    const poster = new NextRequest(`${path}&media=${revision}&poster=1`)
+    expect((await GET(poster)).status).toBe(307)
+    expect(mocks.sign).toHaveBeenCalledWith(
+      'private.mp4.poster.jpg',
+      60,
+      undefined,
+    )
+
+    mocks.cleared.mockResolvedValue(false)
+    expect((await GET(poster)).status).toBe(404)
+    expect(mocks.sign).toHaveBeenCalledTimes(1)
+  })
+
   it('withdraws preview and approved download when the source is no longer cleared', async () => {
     mocks.get.mockResolvedValue({ ...row, status: 'approved' })
     mocks.cleared.mockResolvedValue(false)
@@ -86,7 +100,7 @@ describe('daily edit approval boundary', () => {
       takeaway: 'Dark grout can hold soil.',
       caption: 'Watch the real work.',
       track: 'real-track',
-      shots: [{ asset: 0, start: 20, end: 27.1, keepAudio: true }],
+      shots: [{ asset: 0, start: 20, end: 27.1 }],
       reason: 'Real job footage.',
     }
     mocks.get.mockResolvedValue({

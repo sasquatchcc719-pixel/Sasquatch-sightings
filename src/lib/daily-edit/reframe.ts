@@ -49,7 +49,7 @@ export async function queueReframe(
     artifact: null,
     revision_note: null,
     layout_override: null,
-    remove_music: false,
+    remove_music: input.removeMusic,
     plan: {
       ...row.plan,
       layout: input.layout,

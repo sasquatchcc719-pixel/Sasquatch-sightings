@@ -35,7 +35,6 @@ export const dailyEditPlan = z.object({
         asset: z.number().int().nonnegative(),
         start: z.number().nonnegative(),
         end: z.number().nonnegative(),
-        keepAudio: z.boolean(),
       }),
     )
     .max(8),
@@ -121,7 +120,12 @@ export type DailyEditView = {
     | (Pick<
         EditPlan,
         'decision' | 'layout' | 'hook' | 'takeaway' | 'caption'
-      > & { frames: FrameChange[]; cuts: number[]; duration: number })
+      > & {
+        frames: FrameChange[]
+        cuts: number[]
+        duration: number
+        musicMuted: boolean
+      })
     | null
   message: string | null
   posts: OrganicPosts

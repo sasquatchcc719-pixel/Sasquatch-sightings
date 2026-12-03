@@ -24,7 +24,6 @@ export type LocalAsset = {
   path: string
   kind: 'photo' | 'video'
   duration: number
-  hasAudio: boolean
   portrait: boolean
   hdr: boolean
 }
@@ -80,9 +79,6 @@ export async function inspectAsset(
     duration,
     portrait: rotated ? video.width > video.height : video.height > video.width,
     hdr: ['arib-std-b67', 'smpte2084'].includes(video.color_transfer),
-    hasAudio: info.streams.some(
-      (stream: { codec_type: string }) => stream.codec_type === 'audio',
-    ),
   }
 }
 
@@ -343,23 +339,16 @@ export async function renderEdit(
       return { path, mime: 'image/jpeg', extension: 'jpg' }
     }
     const name = `shot-${index}.mp4`
-    const hasAudio = asset.hasAudio && shot.keepAudio
-    if (!hasAudio)
-      inputs.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')
-    const audioMapping = hasAudio
-      ? ['-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0,apad']
-      : ['-map', `${posters.length + 1}:a:0`]
     await convert(
       [
         ...inputs,
         ...filtersAndMetadata,
-        ...audioMapping,
+        '-an',
         '-t',
         String(spans.at(-1)!.end / EDIT_FPS),
         '-r',
         String(EDIT_FPS),
         ...encode,
-        ...audio,
         name,
       ],
       cwd,
@@ -368,22 +357,17 @@ export async function renderEdit(
   }
   await writeFile(join(cwd, 'shots.txt'), clips.join('\n'))
   const path = join(cwd, 'daily-edit.mp4')
-  const mix = musicPath
+  const duration = framingBounds(plan.shots).duration
+  const soundtrack = musicPath
     ? [
-        '-stream_loop',
-        '-1',
-        ...input(musicPath),
-        '-filter_complex',
-        '[0:a]volume=0.85[work];[1:a]volume=0.16[music];[work][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.93[a]',
         '-map',
-        '0:v:0',
-        '-map',
-        '[a]',
-        '-c:v',
-        'copy',
+        '1:a:0',
+        '-af',
+        `afade=t=in:d=0.12,afade=t=out:st=${Math.max(0, duration - 0.35)}:d=0.35,alimiter=limit=0.93:level=0`,
+        '-shortest',
         ...audio,
       ]
-    : ['-map', '0:v:0', '-map', '0:a:0', '-c', 'copy']
+    : ['-an']
   await convert(
     [
       '-f',
@@ -391,7 +375,12 @@ export async function renderEdit(
       '-safe',
       '1',
       ...input('shots.txt'),
-      ...mix,
+      ...(musicPath ? ['-stream_loop', '-1', ...input(musicPath)] : []),
+      '-map',
+      '0:v:0',
+      '-c:v',
+      'copy',
+      ...soundtrack,
       '-map_metadata',
       '-1',
       '-map_chapters',
@@ -403,6 +392,26 @@ export async function renderEdit(
     cwd,
   )
   return { path, mime: 'video/mp4', extension: 'mp4' }
+}
+
+export async function videoPoster(cwd: string, path: string) {
+  const poster = join(cwd, 'draft-poster.jpg')
+  await convert(
+    [
+      '-ss',
+      '0.2',
+      ...input(path),
+      '-vf',
+      'scale=360:640',
+      '-frames:v',
+      '1',
+      '-q:v',
+      '2',
+      poster,
+    ],
+    cwd,
+  )
+  return readFile(poster)
 }
 
 // One frame from each visible layout or source cut, in playback order.

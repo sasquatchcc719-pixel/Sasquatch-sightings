@@ -618,6 +618,7 @@ const framingOutput = z.object({
       frames: frameChanges,
       cuts: z.array(z.number()),
       duration: z.number(),
+      musicMuted: z.boolean(),
       hook: z.string(),
       takeaway: z.string(),
       caption: z.string(),
@@ -1579,7 +1580,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'set_daily_edit_framing',
     title: 'Change frames for a private daily content draft',
     description:
-      'Queue a new private preview of the exact reviewed cut. Use the revision from get_daily_edit_framing. Set the opening layout and the complete list of changes with seconds from the edited video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). It preserves source trims, ordering, words, and audio unless removeMusic is explicitly true. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a new private preview of the exact reviewed cut. Use the revision from get_daily_edit_framing. Set the opening layout and the complete list of changes with seconds from the edited video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). It preserves source trims, ordering, text, and the music track unless removeMusic is explicitly true. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
     outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
     annotations: stateChangeAnnotations,

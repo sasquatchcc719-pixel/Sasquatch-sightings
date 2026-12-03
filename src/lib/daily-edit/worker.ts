@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, makePlan, validatePlan } from './planner'
-import { framingPreview, inspectAsset, renderEdit } from './render'
+import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
 import {
   DAILY_EDITS_TABLE,
@@ -122,7 +122,9 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
             {
               ...row.plan,
               layout: row.layout_override ?? row.plan.layout,
-              track: row.remove_music ? null : row.plan.track,
+              track: row.remove_music
+                ? null
+                : (row.plan.track ?? tracks[0]?.id ?? null),
             },
             assets,
             tracks,
@@ -163,14 +165,22 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     if (error) throw error
     uploaded.push(path)
     if (plan.decision === 'video') {
-      const previewPath = `${path}.jpg`
-      const preview = await framingPreview(cwd, rendered.path, plan)
-      const { error } = await output.upload(previewPath, preview, {
-        contentType: 'image/jpeg',
-        upsert: false,
-      })
-      if (error) throw error
-      uploaded.push(previewPath)
+      const [preview, poster] = await Promise.all([
+        framingPreview(cwd, rendered.path, plan),
+        videoPoster(cwd, rendered.path),
+      ])
+      for (const [suffix, still] of [
+        ['.jpg', preview],
+        ['.poster.jpg', poster],
+      ] as const) {
+        const stillPath = `${path}${suffix}`
+        const { error } = await output.upload(stillPath, still, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        })
+        if (error) throw error
+        uploaded.push(stillPath)
+      }
     }
 
     const persisted = await finish({

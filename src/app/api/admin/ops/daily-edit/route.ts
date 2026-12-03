@@ -68,10 +68,15 @@ export async function GET(request: NextRequest) {
       return failure('This media is unavailable for review or download.', 404)
     }
     const extension = row.plan?.decision === 'photo' ? 'jpg' : 'mp4'
+    const poster =
+      !download &&
+      extension === 'mp4' &&
+      request.nextUrl.searchParams.has('poster')
+    const artifact = poster ? `${row.artifact}.poster.jpg` : row.artifact
     const { data, error } = await db.storage
       .from(DAILY_EDIT_BUCKET)
       .createSignedUrl(
-        row.artifact,
+        artifact,
         60,
         download ? { download: `sasquatch-${date}.${extension}` } : undefined,
       )

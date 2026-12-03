@@ -11,8 +11,8 @@ const plan: EditPlan = {
   track: null,
   reason: 'Real job',
   shots: [
-    { asset: 0, start: 31, end: 37, keepAudio: true },
-    { asset: 1, start: 1, end: 5, keepAudio: false },
+    { asset: 0, start: 31, end: 37 },
+    { asset: 1, start: 1, end: 5 },
   ],
 }
 

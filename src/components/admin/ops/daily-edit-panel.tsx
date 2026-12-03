@@ -44,7 +44,7 @@ function FramingEditor({
       at: Number(frame.at.toFixed(3)),
     })),
   )
-  const [removeMusic, setRemoveMusic] = useState(false)
+  const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
   const nextKey = useRef(plan.frames.length)
   const control = 'bg-background border-input h-9 rounded-md border px-2'
   const options = Object.entries(dailyEditLayoutLabels).map(
@@ -193,7 +193,7 @@ function FramingEditor({
             checked={removeMusic}
             onChange={(event) => setRemoveMusic(event.target.checked)}
           />
-          Remove music
+          Mute music
         </label>
         <Button type="submit" variant="outline" disabled={busy}>
           Render framing
@@ -360,6 +360,7 @@ export function DailyEditPanel({
                 ref={player}
                 className="aspect-[9/16] w-full"
                 src={mediaUrl}
+                poster={`${mediaUrl}&poster=1`}
                 controls
                 playsInline
                 preload="metadata"
