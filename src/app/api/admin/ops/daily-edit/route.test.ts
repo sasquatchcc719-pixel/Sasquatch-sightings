@@ -92,7 +92,7 @@ describe('daily edit approval boundary', () => {
     expect(mocks.sign).not.toHaveBeenCalled()
   })
 
-  it('queues a frame-only revision and keeps the original shots and words', async () => {
+  it('queues framing and transition changes and keeps the original shots and words', async () => {
     const plan = {
       decision: 'video',
       layout: 'full',
@@ -115,6 +115,7 @@ describe('daily edit approval boundary', () => {
           command('rerender', {
             layout: 'framed',
             frames: [{ at: 2.2, layout: 'caption' }],
+            dissolves: [2.2],
             removeMusic: false,
           }),
         )
@@ -131,6 +132,7 @@ describe('daily edit approval boundary', () => {
           ...plan,
           layout: 'framed',
           frames: [{ at: 2.2, layout: 'caption' }],
+          dissolves: [2.2],
         },
       }),
     )

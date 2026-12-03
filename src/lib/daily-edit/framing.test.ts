@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { framingBounds, normalizeFrameChanges, shotFraming } from './framing'
+import {
+  dissolveWindows,
+  framingBounds,
+  normalizeFrameChanges,
+  shotFraming,
+} from './framing'
 import type { EditPlan } from './shared'
 
 const plan: EditPlan = {
@@ -63,5 +68,35 @@ describe('framing timeline', () => {
         10,
       ),
     ).toThrow()
+  })
+
+  it('centers one dissolve on each selected clip or framing boundary', () => {
+    expect(dissolveWindows(plan)).toEqual([])
+    expect(
+      dissolveWindows({
+        ...plan,
+        frames: [
+          { at: 2.3, layout: 'framed' },
+          { at: 6, layout: 'caption' },
+        ],
+        dissolves: [6, 2.301, 6],
+      }),
+    ).toEqual([
+      { at: 69, half: 4 },
+      { at: 180, half: 4 },
+    ])
+    expect(() => dissolveWindows({ ...plan, dissolves: [5] })).toThrow(
+      'at a clip cut or a frame change',
+    )
+  })
+
+  it('shortens a dissolve when a nearby hard cut leaves less room', () => {
+    expect(
+      dissolveWindows({
+        ...plan,
+        frames: [{ at: 5.9, layout: 'framed' }],
+        dissolves: [6],
+      }),
+    ).toEqual([{ at: 180, half: 1 }])
   })
 })

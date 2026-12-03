@@ -186,6 +186,7 @@ export async function dailyEditView(
             decision: plan.decision,
             layout: plan.layout,
             frames: plan.frames ?? [],
+            dissolves: plan.dissolves ?? [],
             musicMuted: row.remove_music,
             ...framingBounds(plan.shots),
             hook: plan.hook,

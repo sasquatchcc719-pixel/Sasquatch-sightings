@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { framingBounds, normalizeFrameChanges } from './framing'
+import {
+  dissolveWindows,
+  EDIT_FPS,
+  framingBounds,
+  normalizeFrameChanges,
+} from './framing'
 import type { DailyFramingInput } from './shared'
 import {
   sourcesStillCleared,
@@ -28,14 +33,23 @@ export async function queueReframe(
       status: 409,
     } as const
   }
-  const { duration } = framingBounds(row.plan.shots)
+  const { duration, cuts } = framingBounds(row.plan.shots)
   let frames
+  let dissolves
   try {
     frames = normalizeFrameChanges(
       input.layout,
       input.frames ?? row.plan.frames ?? [],
       duration,
     )
+    const boundaries = [...cuts, ...frames.map(({ at }) => at)]
+    dissolves = dissolveWindows({
+      shots: row.plan.shots,
+      frames,
+      dissolves:
+        input.dissolves ??
+        row.plan.dissolves?.filter((at) => boundaries.includes(at)),
+    }).map(({ at }) => at / EDIT_FPS)
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
@@ -54,6 +68,7 @@ export async function queueReframe(
       ...row.plan,
       layout: input.layout,
       frames,
+      dissolves,
       track: input.removeMusic ? null : row.plan.track,
     },
     message: null,

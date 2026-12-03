@@ -1,6 +1,7 @@
 import {
   dailyFramingInput,
   dailyEditLayouts,
+  dissolveTimes,
   frameChanges,
   DAILY_EDIT_BUCKET,
 } from '@/lib/daily-edit/shared'
@@ -616,6 +617,7 @@ const framingOutput = z.object({
       decision: z.enum(['video', 'photo', 'skip', 'hold']),
       layout: dailyEditLayouts,
       frames: frameChanges,
+      dissolves: dissolveTimes,
       cuts: z.array(z.number()),
       duration: z.number(),
       musicMuted: z.boolean(),
@@ -1546,9 +1548,9 @@ const toolDefinitions: ToolDefinition[] = [
   ),
   {
     name: 'get_daily_edit_framing',
-    title: 'Review framing for a private daily content draft',
+    title: 'Review framing and transitions for a private daily content draft',
     description:
-      'Use for the owner’s job videos. Returns the current version, frame-change and source-cut times and a visual of the rendered sections when available. Use the Sightings review link to hear the video. Requires content:edit.',
+      'Use for the owner’s job videos. Returns the current version, frame-change and clip-cut times, selected dissolve times, and a visual of the rendered sections when available. Play the rendered draft in Sightings to check how the transitions and music feel. Requires content:edit.',
     inputSchema: z.object({ date: dateSchema }),
     outputSchema: framingOutput,
     async handler(input, extra) {
@@ -1578,9 +1580,9 @@ const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'set_daily_edit_framing',
-    title: 'Change frames for a private daily content draft',
+    title: 'Change frames and transitions for a private daily content draft',
     description:
-      'Queue a new private preview of the exact reviewed cut. Use the revision from get_daily_edit_framing. Set the opening layout and the complete list of changes with seconds from the edited video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). It preserves source trims, ordering, text, and the music track unless removeMusic is explicitly true. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a new private preview of the exact reviewed cut. Use the revision from get_daily_edit_framing. Set the opening layout and the complete list of changes with seconds from the edited video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). Optionally set dissolves to the clip-cut or frame-change times where you want a short cross dissolve. Omit dissolves to retain existing choices at current boundaries. An empty list makes every change a hard cut. It preserves source trims, ordering, text, and the music track unless removeMusic is explicitly true. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
     outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
     annotations: stateChangeAnnotations,

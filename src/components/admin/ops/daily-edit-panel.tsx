@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Clapperboard, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { EDIT_FPS } from '@/lib/daily-edit/framing'
 import {
   DAILY_EDIT_URL,
   dailyEditLayoutLabels,
@@ -45,6 +46,10 @@ function FramingEditor({
     })),
   )
   const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
+  const [dissolves, setDissolves] = useState(
+    () =>
+      new Set((plan.dissolves ?? []).map((at) => Math.round(at * EDIT_FPS))),
+  )
   const nextKey = useRef(plan.frames.length)
   const control = 'bg-background border-input h-9 rounded-md border px-2'
   const options = Object.entries(dailyEditLayoutLabels).map(
@@ -54,6 +59,36 @@ function FramingEditor({
       </option>
     ),
   )
+  const clipCuts = new Map(
+    plan.cuts.map((at, index) => [
+      Math.round(at * EDIT_FPS),
+      `Clip ${index + 1} → ${index + 2}`,
+    ]),
+  )
+  const transitions = new Map(clipCuts)
+  let previousLayout = layout
+  for (const change of [...changes].sort((a, b) => a.at - b.at)) {
+    const frame = Math.round(change.at * EDIT_FPS)
+    if (
+      frame <= 0 ||
+      frame >= Math.round(plan.duration * EDIT_FPS) ||
+      change.layout === previousLayout
+    )
+      continue
+    const clip = transitions.get(frame)
+    const frameLabel = dailyEditLayoutLabels[change.layout]
+    transitions.set(frame, clip ? `${clip} · ${frameLabel}` : frameLabel)
+    previousLayout = change.layout
+  }
+
+  function moveChange(oldAt: number, nextAt: number) {
+    const previous = Math.round(oldAt * EDIT_FPS)
+    if (!dissolves.has(previous) || clipCuts.has(previous)) return
+    const next = new Set(dissolves)
+    next.delete(previous)
+    if (nextAt > 0) next.add(Math.round(nextAt * EDIT_FPS))
+    setDissolves(next)
+  }
 
   function addChange() {
     const current = getPlayhead()
@@ -80,11 +115,14 @@ function FramingEditor({
           revision,
           layout,
           frames: changes.map(({ at, layout }) => ({ at, layout })),
+          dissolves: [...dissolves]
+            .filter((frame) => transitions.has(frame))
+            .map((frame) => frame / EDIT_FPS),
           removeMusic,
         })
       }}
     >
-      <h4 className="text-sm font-semibold">Framing timeline</h4>
+      <h4 className="text-sm font-semibold">Framing and transitions</h4>
       <label className="grid w-fit gap-1 text-sm">
         Opening frame
         <select
@@ -111,6 +149,7 @@ function FramingEditor({
               disabled={busy}
               onChange={(event) => {
                 const at = Number(event.target.value)
+                moveChange(change.at, at)
                 setChanges(
                   changes.map((entry) =>
                     entry.key === change.key ? { ...entry, at } : entry,
@@ -154,9 +193,10 @@ function FramingEditor({
             variant="ghost"
             disabled={busy}
             aria-label={`Remove change ${index + 1}`}
-            onClick={() =>
+            onClick={() => {
+              moveChange(change.at, 0)
               setChanges(changes.filter((entry) => entry.key !== change.key))
-            }
+            }}
           >
             Remove
           </Button>
@@ -171,19 +211,39 @@ function FramingEditor({
       >
         Add change at playhead
       </Button>
-      {!!plan.cuts.length && (
-        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-          Shot cuts
-          {plan.cuts.map((at) => (
-            <button
-              key={at}
-              className="rounded border px-1.5 py-0.5 underline hover:no-underline"
-              type="button"
-              onClick={() => seek(at)}
-            >
-              {Number(at.toFixed(1))}s
-            </button>
-          ))}
+      {!!transitions.size && (
+        <div className="grid gap-2 border-t pt-3">
+          {[...transitions]
+            .sort(([a], [b]) => a - b)
+            .map(([frame, label]) => (
+              <div key={frame} className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="min-w-12 rounded border px-1.5 py-1 text-xs underline hover:no-underline"
+                  onClick={() => seek(Math.max(0, frame / EDIT_FPS - 0.35))}
+                >
+                  {(frame / EDIT_FPS).toFixed(2)}s
+                </button>
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>{label}</span>
+                  <select
+                    className={control}
+                    aria-label={`Transition at ${(frame / EDIT_FPS).toFixed(2)} seconds, ${label}`}
+                    value={dissolves.has(frame) ? 'dissolve' : 'cut'}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const next = new Set(dissolves)
+                      if (event.target.value === 'dissolve') next.add(frame)
+                      else next.delete(frame)
+                      setDissolves(next)
+                    }}
+                  >
+                    <option value="cut">Hard cut</option>
+                    <option value="dissolve">Short dissolve</option>
+                  </select>
+                </label>
+              </div>
+            ))}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -196,7 +256,7 @@ function FramingEditor({
           Mute music
         </label>
         <Button type="submit" variant="outline" disabled={busy}>
-          Render framing
+          Render preview
         </Button>
       </div>
     </form>

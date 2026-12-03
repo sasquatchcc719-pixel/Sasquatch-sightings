@@ -1,6 +1,7 @@
 import type { DailyEditLayout, EditPlan, FrameChange } from './shared'
 
 export const EDIT_FPS = 30
+const DISSOLVE_HALF_FRAMES = 4
 
 export function shotTimeBounds(shots: EditPlan['shots']) {
   let end = 0
@@ -17,6 +18,36 @@ export function framingBounds(shots: EditPlan['shots']) {
     duration: (bounds.at(-1)?.end ?? 0) / EDIT_FPS,
     cuts: bounds.slice(1).map(({ start }) => start / EDIT_FPS),
   }
+}
+
+type TransitionPlan = Pick<EditPlan, 'shots' | 'frames' | 'dissolves'>
+
+export function dissolveWindows({ shots, frames, dissolves }: TransitionPlan) {
+  if (!dissolves?.length) return []
+  const { duration, cuts } = framingBounds(shots)
+  const boundaries = [
+    ...new Set(
+      [0, ...cuts, ...(frames ?? []).map(({ at }) => at), duration].map((at) =>
+        Math.round(at * EDIT_FPS),
+      ),
+    ),
+  ].sort((a, b) => a - b)
+  const selected = [
+    ...new Set(dissolves.map((at) => Math.round(at * EDIT_FPS))),
+  ].sort((a, b) => a - b)
+  return selected.map((at) => {
+    const index = boundaries.indexOf(at)
+    if (index <= 0 || index === boundaries.length - 1)
+      throw new Error('Place each dissolve at a clip cut or a frame change.')
+    const half = Math.min(
+      DISSOLVE_HALF_FRAMES,
+      Math.floor((at - boundaries[index - 1]) / 2),
+      Math.floor((boundaries[index + 1] - at) / 2),
+    )
+    if (half < 1)
+      throw new Error('Give the dissolve more room between changes.')
+    return { at, half }
+  })
 }
 
 export function normalizeFrameChanges(

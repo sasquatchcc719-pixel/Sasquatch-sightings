@@ -3,7 +3,12 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import { EDIT_FPS, framingBounds, shotFraming } from './framing'
+import {
+  dissolveWindows,
+  EDIT_FPS,
+  framingBounds,
+  shotFraming,
+} from './framing'
 import {
   dailyEditLayoutLabels,
   type DailyEditLayout,
@@ -266,6 +271,31 @@ function videoFrame(
   return 'scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2:reset_sar=1,crop=720:1280'
 }
 
+function dissolveFilter(
+  windows: ReturnType<typeof dissolveWindows>,
+  frameCount: number,
+) {
+  const boundaries = [0, ...windows.map(({ at }) => at), frameCount]
+  const sections = boundaries.slice(1).map((end, index) => {
+    // Extend each side into the blend, keeping the edit's boundaries and length.
+    const start = boundaries[index]
+    const head = windows[index - 1]?.half ?? 0
+    const tail = windows[index]?.half ?? 0
+    return `[part${index}]trim=start_frame=${start}:end_frame=${end},tpad=start=${head}:start_mode=clone:stop=${tail}:stop_mode=clone,settb=1/${EDIT_FPS},setpts=N[span${index}]`
+  })
+  const seconds = (frames: number) => (frames / EDIT_FPS).toFixed(7)
+  const blends = windows.map(({ at, half }, index) => {
+    const prior = index === 0 ? '[span0]' : `[blend${index - 1}]`
+    return `${prior}[span${index + 1}]xfade=transition=fade:duration=${seconds(half * 2)}:offset=${seconds(at - half)}[blend${index}]`
+  })
+  return [
+    `[0:v]fps=${EDIT_FPS},format=yuv444p,split=${sections.length}${sections.map((_, index) => `[part${index}]`).join('')}`,
+    ...sections,
+    ...blends,
+    `[blend${blends.length - 1}]format=yuv420p[v]`,
+  ].join(';')
+}
+
 export async function renderEdit(
   cwd: string,
   plan: EditPlan,
@@ -358,6 +388,21 @@ export async function renderEdit(
   await writeFile(join(cwd, 'shots.txt'), clips.join('\n'))
   const path = join(cwd, 'daily-edit.mp4')
   const duration = framingBounds(plan.shots).duration
+  const windows = dissolveWindows(plan)
+  const frameCount = Math.round(duration * EDIT_FPS)
+  const video = windows.length
+    ? [
+        '-filter_complex_threads',
+        '1',
+        '-filter_complex',
+        dissolveFilter(windows, frameCount),
+        '-map',
+        '[v]',
+        '-frames:v',
+        String(frameCount),
+        ...encode,
+      ]
+    : ['-map', '0:v:0', '-c:v', 'copy']
   const soundtrack = musicPath
     ? [
         '-map',
@@ -376,10 +421,7 @@ export async function renderEdit(
       '1',
       ...input('shots.txt'),
       ...(musicPath ? ['-stream_loop', '-1', ...input(musicPath)] : []),
-      '-map',
-      '0:v:0',
-      '-c:v',
-      'copy',
+      ...video,
       ...soundtrack,
       '-map_metadata',
       '-1',

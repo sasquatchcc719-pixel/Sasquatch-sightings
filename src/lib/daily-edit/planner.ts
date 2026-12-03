@@ -1,4 +1,9 @@
-import { framingBounds, normalizeFrameChanges } from './framing'
+import {
+  dissolveWindows,
+  EDIT_FPS,
+  framingBounds,
+  normalizeFrameChanges,
+} from './framing'
 import { access, readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import OpenAI from 'openai'
@@ -100,7 +105,9 @@ export async function makePlan(
     input: content,
     text: {
       format: zodTextFormat(
-        dailyEditPlan.omit({ track: true }).extend({ frames: frameChanges }),
+        dailyEditPlan
+          .omit({ track: true, dissolves: true })
+          .extend({ frames: frameChanges }),
         'daily_edit_plan',
       ),
     },
@@ -133,6 +140,7 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
       shot.start !== 0 ||
       shot.end !== 0 ||
       plan.track ||
+      !!plan.dissolves?.length ||
       plan.layout !== 'framed' ||
       !!plan.frames?.length
     ) {
@@ -158,5 +166,7 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
     plan.frames ?? [],
     framingBounds(plan.shots).duration,
   )
+  if (plan.dissolves)
+    plan.dissolves = dissolveWindows(plan).map(({ at }) => at / EDIT_FPS)
   return plan
 }

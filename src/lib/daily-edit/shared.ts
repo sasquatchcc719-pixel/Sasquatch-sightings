@@ -20,11 +20,15 @@ export const frameChanges = z
   )
   .max(MAX_FRAME_CHANGES)
 export type FrameChange = z.infer<typeof frameChanges>[number]
+export const dissolveTimes = z
+  .array(z.number().positive().max(40))
+  .max(MAX_FRAME_CHANGES + 7)
 
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
   frames: frameChanges.optional(),
+  dissolves: dissolveTimes.optional(),
   hook: z.string().max(55),
   takeaway: z.string().max(85),
   caption: z.string().max(800),
@@ -54,6 +58,7 @@ export const dailyFramingInput = z.object({
   revision: z.uuid(),
   layout: dailyEditLayouts,
   frames: frameChanges.optional(),
+  dissolves: dissolveTimes.optional(),
   removeMusic: z.boolean(),
 })
 export type DailyFramingInput = z.infer<typeof dailyFramingInput>
@@ -122,6 +127,7 @@ export type DailyEditView = {
         'decision' | 'layout' | 'hook' | 'takeaway' | 'caption'
       > & {
         frames: FrameChange[]
+        dissolves: number[]
         cuts: number[]
         duration: number
         musicMuted: boolean
