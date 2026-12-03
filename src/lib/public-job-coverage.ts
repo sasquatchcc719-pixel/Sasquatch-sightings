@@ -113,6 +113,7 @@ function coordinateKey(lat: number, lng: number): string {
 export function buildHistoricalJobPins(params: {
   addresses: HistoricalServiceAddress[]
   customerIdsWithJobHistory: Set<string>
+  completedAddressIds?: Set<string>
   publishedJobs: PublishedJobLocation[]
 }): HistoricalJobPin[] {
   const addressById = new Map(
@@ -139,7 +140,11 @@ export function buildHistoricalJobPins(params: {
 
   const uniqueAddresses = new Map<string, HistoricalServiceAddress>()
   for (const address of params.addresses) {
-    if (!params.customerIdsWithJobHistory.has(address.customer_id)) continue
+    if (
+      !params.completedAddressIds?.has(address.id) &&
+      !params.customerIdsWithJobHistory.has(address.customer_id)
+    )
+      continue
 
     const lat = Number(address.latitude)
     const lng = Number(address.longitude)
@@ -184,9 +189,12 @@ export function buildHistoricalJobPins(params: {
     )
     if (matchesLegacyPublishedJob) continue
 
-    const fuzzy = deterministicFuzz(exactPoint.lat, exactPoint.lng, addressKey)
+    const seed = params.customerIdsWithJobHistory.has(address.customer_id)
+      ? addressKey
+      : address.id
+    const fuzzy = deterministicFuzz(exactPoint.lat, exactPoint.lng, seed)
     pins.push({
-      id: `historical-${hashString(addressKey).toString(36)}`,
+      id: `historical-${hashString(seed).toString(36)}`,
       gps_fuzzy_lat: fuzzy.lat,
       gps_fuzzy_lng: fuzzy.lng,
     })

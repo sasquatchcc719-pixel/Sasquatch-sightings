@@ -22,6 +22,7 @@ import {
   normalizeLeadSourceForWrite,
 } from '@/lib/server/lead-sources'
 import { isBlacklisted } from '@/lib/blacklist'
+import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 import { loadInvoicePaymentTexts } from '@/lib/ops/load-payment-texts'
 import { settleOptionalInvoiceLookup } from '@/lib/ops/invoice-loading'
 import { syncRecordedInvoiceRevenue } from '@/lib/ops/revenue-from-invoice'
@@ -49,11 +50,14 @@ const INVOICE_SELECT = `
     start_time,
     end_time,
     status,
+    kind,
+    visit_type,
     payment_status,
     gps_lat,
     gps_lng,
     quoted_total,
     internal_notes,
+    ops_job_field_notes(note, updated_at),
     lead_source,
     lead_source_key,
     lead_source_detail,
@@ -67,6 +71,7 @@ const INVOICE_SELECT = `
       full_name,
       first_name,
       last_name,
+      is_internal,
       business_name,
       email,
       phone
@@ -79,6 +84,10 @@ const INVOICE_SELECT = `
       city,
       state,
       zip_code,
+      latitude,
+      longitude,
+      geocoded_at,
+      geocode_source,
       gate_code,
       notes
     ),
@@ -258,6 +267,72 @@ export async function GET(
   }
 }
 
+async function saveJobFieldNote(
+  supabase: ReturnType<typeof createAdminClient>,
+  invoiceId: string,
+  fieldNote: unknown,
+) {
+  const { note, expectedUpdatedAt } = (fieldNote ?? {}) as {
+    note?: unknown
+    expectedUpdatedAt?: unknown
+  }
+  if (
+    typeof note !== 'string' ||
+    note.length > MAX_FIELD_NOTE_LENGTH ||
+    (expectedUpdatedAt !== null &&
+      (typeof expectedUpdatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(expectedUpdatedAt))))
+  ) {
+    return NextResponse.json({ error: 'Invalid job field note' }, { status: 400 })
+  }
+
+  const { data: invoice, error: invoiceError } = await supabase
+    .from('ops_invoices')
+    .select('appointment_id')
+    .eq('id', invoiceId)
+    .maybeSingle()
+  if (invoiceError) throw invoiceError
+  if (!invoice?.appointment_id) {
+    return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
+  }
+
+  const content = note.trim()
+  const versionTime = expectedUpdatedAt ? Date.parse(expectedUpdatedAt) + 1 : 0
+  const table = supabase.from('ops_job_field_notes')
+  const fields = {
+    note: content,
+    updated_at: new Date(Math.max(Date.now(), versionTime)).toISOString(),
+  }
+  const mutation = expectedUpdatedAt
+    ? table
+        .update(fields)
+        .eq('appointment_id', invoice.appointment_id)
+        .eq('updated_at', expectedUpdatedAt)
+    : table.upsert(
+        { appointment_id: invoice.appointment_id, ...fields },
+        { onConflict: 'appointment_id', ignoreDuplicates: true },
+      )
+  const { data, error } = await mutation.select('note, updated_at').maybeSingle()
+  if (error) throw error
+  if (data) return NextResponse.json({ fieldNote: data })
+
+  // A retry can arrive after the first write succeeded but its response was lost.
+  const { data: latest, error: latestError } = await table
+    .select('note, updated_at')
+    .eq('appointment_id', invoice.appointment_id)
+    .maybeSingle()
+  if (latestError) throw latestError
+  if (latest?.note === content) return NextResponse.json({ fieldNote: latest })
+
+  return NextResponse.json(
+    {
+      error:
+        'This note changed elsewhere. Copy your draft and reload the invoice before saving.',
+    },
+    { status: 409 },
+  )
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -273,6 +348,16 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
     await assertTechInvoiceAccess(supabase, access, id)
+
+    if (body?.fieldNote !== undefined) {
+      if (Object.keys(body).length !== 1) {
+        return NextResponse.json(
+          { error: 'Save the job field note separately' },
+          { status: 400 },
+        )
+      }
+      return await saveJobFieldNote(supabase, id, body.fieldNote)
+    }
 
     if (
       access.role === 'tech' &&
@@ -1085,6 +1170,9 @@ export async function PATCH(
       },
     })
   } catch (error) {
+    if (error instanceof Error && error.message === 'Not authorized') {
+      return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
+    }
     console.error('[ops/invoices/:id][PATCH] Error:', error)
     return NextResponse.json(
       { error: 'Failed to update invoice' },

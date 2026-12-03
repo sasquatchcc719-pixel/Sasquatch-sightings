@@ -183,6 +183,88 @@ async function patchInvoice(body: Record<string, unknown>) {
   )
 }
 
+describe('private job field notes', () => {
+  const original = {
+    note: 'Saved observation',
+    updated_at: '2026-12-03T12:00:00.000Z',
+  }
+
+  function mockNoteSave(saved: typeof original | null) {
+    const noteQuery = {
+      update: vi.fn().mockReturnThis(),
+      upsert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi
+        .fn()
+        .mockResolvedValueOnce({ data: saved, error: null })
+        .mockResolvedValue({ data: original, error: null }),
+    }
+    const invoiceQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { appointment_id: 'appointment-a' },
+        error: null,
+      }),
+    }
+    const from = vi.fn((table: string) => {
+      if (table === 'ops_invoices') return invoiceQuery
+      if (table === 'ops_job_field_notes') return noteQuery
+      throw new Error(`Unexpected table: ${table}`)
+    })
+    mocks.db.mockReturnValue({ from })
+    return { from, noteQuery, invoiceQuery }
+  }
+
+  it('saves a technician note on the assigned appointment without editing the invoice', async () => {
+    mocks.access.mockResolvedValue({ id: 'tech-a', role: 'tech' })
+    const { from, noteQuery } = mockNoteSave(original)
+    const response = await patchInvoice({
+      fieldNote: { note: ' Saved observation ', expectedUpdatedAt: null },
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ fieldNote: original })
+    expect(mocks.assertAccess).toHaveBeenCalledWith(
+      expect.anything(),
+      { id: 'tech-a', role: 'tech' },
+      'invoice-a',
+    )
+    expect(from.mock.calls.flat()).toEqual(['ops_invoices', 'ops_job_field_notes'])
+    expect(noteQuery.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appointment_id: 'appointment-a',
+        note: original.note,
+      }),
+      { onConflict: 'appointment_id', ignoreDuplicates: true },
+    )
+  })
+
+  it('does not overwrite a newer note with a stale draft', async () => {
+    const { noteQuery } = mockNoteSave(null)
+    const expectedUpdatedAt = '2026-12-03T11:00:00.000Z'
+    const response = await patchInvoice({
+      fieldNote: { note: 'Stale edit', expectedUpdatedAt },
+    })
+
+    expect(response.status).toBe(409)
+    expect(noteQuery.eq).toHaveBeenCalledWith('updated_at', expectedUpdatedAt)
+  })
+
+  it('does not write a note for an unauthorized invoice', async () => {
+    mocks.access.mockResolvedValue({ id: 'tech-a', role: 'tech' })
+    mocks.assertAccess.mockRejectedValueOnce(new Error('Not authorized'))
+    const { from } = mockNoteSave(original)
+    const response = await patchInvoice({
+      fieldNote: { note: 'An observation', expectedUpdatedAt: null },
+    })
+
+    expect(response.status).toBe(403)
+    expect(from).not.toHaveBeenCalled()
+  })
+})
+
 describe('invoice coupon tracking', () => {
   it('keeps the appointment quote equal to the retained TF35 net invoice', async () => {
     current.appointment_id = 'appointment-a'

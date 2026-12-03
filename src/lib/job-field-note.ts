@@ -1,6 +1,11 @@
 export const MAX_FIELD_NOTE_LENGTH = 8000
 export const MAX_FIELD_NOTE_AUDIO_BYTES = 3 * 1024 * 1024
 
+export type SavedJobFieldNote = {
+  note: string
+  updated_at: string
+}
+
 const audioExtensions: Record<string, string> = {
   'audio/mp4': 'm4a',
   'video/mp4': 'mp4',

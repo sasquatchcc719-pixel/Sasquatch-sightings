@@ -526,6 +526,7 @@ export type CustomerValueEntry = {
 
 export async function loadCustomerValueIndex(
   supabase: SupabaseClient,
+  { includeOpsVisits = true }: { includeOpsVisits?: boolean } = {},
 ): Promise<Map<string, CustomerValueEntry>> {
   const [
     { data: appts },
@@ -594,6 +595,7 @@ export async function loadCustomerValueIndex(
   for (const a of appts || []) {
     if (!a.customer_id || !a.appointment_date) continue
     if (a.appointment_date < opsEraStart) opsEraStart = a.appointment_date
+    if (!includeOpsVisits) continue
     const inv = Array.isArray(a.ops_invoices)
       ? a.ops_invoices[0]
       : a.ops_invoices

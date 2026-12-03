@@ -44,6 +44,37 @@ describe('buildHistoricalJobPins', () => {
     expect(first[0].gps_fuzzy_lng).not.toBe(-104.872)
   })
 
+  it('maps the completed service address without a published post or imported history', () => {
+    const addresses = [
+      address(),
+      address({ id: 'scheduled-address', street_1: '456 Second Street' }),
+    ]
+    const input = {
+      addresses,
+      completedAddressIds: new Set(['address-1']),
+      customerIdsWithJobHistory: new Set<string>(),
+      publishedJobs: [],
+    }
+
+    const pins = buildHistoricalJobPins(input)
+    expect(pins).toHaveLength(1)
+    expect(pins).toEqual(buildHistoricalJobPins(input))
+    expect(pins[0].gps_fuzzy_lat).not.toBe(39.091)
+    expect(pins[0].gps_fuzzy_lng).not.toBe(-104.872)
+    expect(
+      buildHistoricalJobPins({
+        ...input,
+        publishedJobs: [
+          {
+            gps_lat: 39.092,
+            gps_lng: -104.872,
+            represented_address_id: 'address-1',
+          },
+        ],
+      }),
+    ).toEqual([])
+  })
+
   it('removes addresses already represented by a linked published job', () => {
     const pins = buildHistoricalJobPins({
       addresses: [address()],

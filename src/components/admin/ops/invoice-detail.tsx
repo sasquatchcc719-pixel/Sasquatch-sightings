@@ -44,8 +44,10 @@ import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { BeforeAfterCombiner } from '@/components/admin/before-after-combiner'
 import { JobFieldNotes } from '@/components/admin/job-field-notes'
+import type { SavedJobFieldNote } from '@/lib/job-field-note'
 import { invoiceJobEvidence } from '@/lib/invoice-job-evidence.mjs'
-import { getCurrentLocation } from '@/lib/image-utils'
+import { getCurrentLocation, type GpsCoordinates } from '@/lib/image-utils'
+import { dispatchLocation } from '@/lib/ops/daily-dispatch'
 import { formatSquareAmount } from '@/lib/payments/square'
 import {
   CANONICAL_LEAD_SOURCE_OPTIONS,
@@ -177,6 +179,7 @@ type OpsCustomer = {
   full_name: string
   first_name: string | null
   last_name: string | null
+  is_internal?: boolean
   business_name: string | null
   phone: string | null
   email: string | null
@@ -189,6 +192,10 @@ type OpsAddress = {
   city: string
   state: string
   zip_code: string
+  latitude?: number | null
+  longitude?: number | null
+  geocoded_at?: string | null
+  geocode_source?: string | null
   gate_code: string | null
   notes: string | null
 }
@@ -204,6 +211,8 @@ type OpsAppointment = {
   start_time: string
   end_time: string
   status: string
+  kind?: string
+  visit_type?: string | null
   lead_source: string | null
   lead_source_key: string | null
   lead_source_detail: string | null
@@ -215,6 +224,7 @@ type OpsAppointment = {
   ops_customers: OpsCustomer | OpsCustomer[] | null
   ops_service_addresses: OpsAddress | OpsAddress[] | null
   ops_job_photos: JobPhoto[] | null
+  ops_job_field_notes: SavedJobFieldNote | SavedJobFieldNote[] | null
 }
 
 type InvoiceDetail = {
@@ -359,6 +369,23 @@ function formatDriveElapsed(elapsedMs: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+async function saveAppointmentGps(
+  appointmentId: string,
+  coords: GpsCoordinates,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(`/api/admin/ops/appointments/${appointmentId}/gps`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(coords),
+    signal,
+  })
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.error || 'Failed to save GPS')
+  }
+}
+
 export function InvoiceDetail({
   invoiceId,
   mode = 'admin',
@@ -423,16 +450,47 @@ export function InvoiceDetail({
     string | null
   >(null)
   const [aiDescription, setAiDescription] = useState('')
-  const [originalFieldNotes, setOriginalFieldNotes] = useState('')
+  const [fieldNotes, setFieldNotes] = useState<{
+    invoiceId: string
+    draft: string
+    saved: SavedJobFieldNote | null
+  } | null>(null)
+  const currentFieldNotes =
+    fieldNotes?.invoiceId === invoiceId ? fieldNotes : null
+  const originalFieldNotes = currentFieldNotes?.draft ?? ''
+  const fieldNotesDirty =
+    originalFieldNotes.trim() !== (currentFieldNotes?.saved?.note ?? '')
   const [fieldNotesBusy, setFieldNotesBusy] = useState(false)
+  const [fieldNotesSaving, setFieldNotesSaving] = useState(false)
+  const [fieldNoteFeedback, setFieldNoteFeedback] = useState<{
+    message: string
+    error?: boolean
+  } | null>(null)
   const [aiDescLoading, setAiDescLoading] = useState(false)
   const [publishLoading, setPublishLoading] = useState(false)
   const [publishSuccess, setPublishSuccess] = useState(false)
   const [publishMessage, setPublishMessage] = useState<string | null>(null)
   const [statsRecordLoading, setStatsRecordLoading] = useState(false)
+  const closeJobBusy =
+    statsRecordLoading || fieldNotesBusy || fieldNotesSaving || publishLoading
   const [statsRecordMessage, setStatsRecordMessage] = useState<string | null>(
     null,
   )
+  const [closeLocationChoice, setCloseLocationChoice] = useState<
+    'normal' | 'quiet' | null
+  >(null)
+  const [closeLocationError, setCloseLocationError] = useState<string | null>(
+    null,
+  )
+  const [closeGpsPending, setCloseGpsPending] = useState(false)
+  const closeGpsRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      closeGpsRequest.current?.abort()
+      closeGpsRequest.current = null
+    }
+  }, [invoiceId])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [lineItems, setLineItems] = useState<
     Array<{
@@ -556,16 +614,7 @@ export function InvoiceDetail({
         return
       }
 
-      const res = await fetch(`/api/admin/ops/appointments/${apptId}/gps`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat: coords.lat, lng: coords.lng }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to save GPS')
-      }
+      await saveAppointmentGps(apptId, coords)
 
       setGpsCoords(coords)
       setGpsFeedback({
@@ -632,16 +681,7 @@ export function InvoiceDetail({
     setGpsFeedback(null)
 
     try {
-      const res = await fetch(`/api/admin/ops/appointments/${apptId}/gps`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat, lng }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to save GPS')
-      }
+      await saveAppointmentGps(apptId, { lat, lng })
 
       setGpsCoords({ lat, lng })
       setGpsFeedback({
@@ -687,6 +727,24 @@ export function InvoiceDetail({
           ? result.invoice.ops_appointments[0]
           : result.invoice.ops_appointments
 
+        const savedNote = unwrapRelation(appt?.ops_job_field_notes) ?? null
+        setFieldNotes((current) => {
+          if (current?.invoiceId === invoiceId) {
+            if (current.draft.trim() !== (current.saved?.note ?? '')) {
+              return current
+            }
+            if (
+              current.saved &&
+              (!savedNote ||
+                Date.parse(current.saved.updated_at) >
+                  Date.parse(savedNote.updated_at))
+            ) {
+              return current
+            }
+          }
+          return { invoiceId, draft: savedNote?.note ?? '', saved: savedNote }
+        })
+
         const custForPhone = appt
           ? Array.isArray(appt.ops_customers)
             ? appt.ops_customers[0]
@@ -702,6 +760,8 @@ export function InvoiceDetail({
           Number.isFinite(appt.gps_lng)
         ) {
           setGpsCoords({ lat: appt.gps_lat, lng: appt.gps_lng })
+        } else {
+          setGpsCoords(null)
         }
 
         // Photos are now embedded in the invoice response via the appointment join
@@ -1507,6 +1567,50 @@ export function InvoiceDetail({
     }
   }
 
+  const updateFieldNote = (draft: string) => {
+    setFieldNoteFeedback(null)
+    setFieldNotes((current) =>
+      current?.invoiceId === invoiceId ? { ...current, draft } : current,
+    )
+  }
+
+  const persistFieldNotes = async () => {
+    if (!currentFieldNotes || !fieldNotesDirty) return
+    setFieldNotesSaving(true)
+    setFieldNoteFeedback(null)
+    try {
+      const response = await fetch(`/api/admin/ops/invoices/${invoiceId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fieldNote: {
+            note: originalFieldNotes,
+            expectedUpdatedAt: currentFieldNotes.saved?.updated_at ?? null,
+          },
+        }),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        fieldNote?: SavedJobFieldNote
+      }
+      if (!response.ok || !result.fieldNote) {
+        throw new Error(result.error || 'Could not save the job field note')
+      }
+      const saved = result.fieldNote
+      setFieldNotes((current) =>
+        current?.invoiceId === invoiceId ? { ...current, saved } : current,
+      )
+      setFieldNoteFeedback({ message: 'Job field note saved.' })
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Could not save the job field note'
+      setFieldNoteFeedback({ message, error: true })
+      throw error
+    } finally {
+      setFieldNotesSaving(false)
+    }
+  }
+
   const handleGenerateDescription = async () => {
     if (fieldNotesBusy || aiDescLoading || publishLoading || publishSuccess) return
     const addr = unwrapRelation(
@@ -1563,11 +1667,14 @@ export function InvoiceDetail({
 
   const handleFinishAndCloseJob = async (
     skipCustomerCommunications = false,
+    pinPending = false,
   ) => {
+    if (closeJobBusy) return
     setStatsRecordLoading(true)
     setStatsRecordMessage(null)
     setError(null)
     try {
+      await persistFieldNotes()
       const driveMinutes = resolveDriveMinutesForStats()
       const response = await fetch(
         `/api/admin/ops/invoices/${invoiceId}/record-stats`,
@@ -1604,6 +1711,11 @@ export function InvoiceDetail({
             : 'Job closed: revenue, stats, and QuickBooks updated. You can still combine photos below if you want a post later.',
         )
       }
+      if (pinPending) {
+        setStatsRecordMessage((message) =>
+          `${message ?? 'Job closed.'} The map pin is waiting for a verified location.`,
+        )
+      }
       await loadInvoice()
       router.refresh()
     } catch (err) {
@@ -1613,8 +1725,85 @@ export function InvoiceDetail({
     }
   }
 
+  const startCloseJob = (quiet: boolean) => {
+    if (closeJobBusy || closeLocationChoice) return
+    const job = unwrapRelation(invoice?.ops_appointments)
+    const property = unwrapRelation(job?.ops_service_addresses)
+    const customer = unwrapRelation(job?.ops_customers)
+
+    if (
+      job?.kind === 'service' &&
+      job.visit_type !== 'commercial_measurement' &&
+      !customer?.is_internal &&
+      property &&
+      !dispatchLocation(property, gpsCoords?.lat, gpsCoords?.lng)
+    ) {
+      setCloseLocationChoice(quiet ? 'quiet' : 'normal')
+      return
+    }
+
+    void handleFinishAndCloseJob(quiet)
+  }
+
+  const dismissCloseLocation = () => {
+    closeGpsRequest.current?.abort()
+    closeGpsRequest.current = null
+    setCloseGpsPending(false)
+    setCloseLocationError(null)
+    setCloseLocationChoice(null)
+  }
+
+  const closeWithoutLocation = () => {
+    if (!closeLocationChoice || closeJobBusy) return
+    dismissCloseLocation()
+    void handleFinishAndCloseJob(closeLocationChoice === 'quiet', true)
+  }
+
+  const handleCaptureCloseLocation = async () => {
+    const appointmentId = unwrapRelation(invoice?.ops_appointments)?.id
+    if (
+      !appointmentId ||
+      !closeLocationChoice ||
+      closeGpsRequest.current ||
+      closeJobBusy
+    ) {
+      return
+    }
+
+    const request = new AbortController()
+    closeGpsRequest.current = request
+    setCloseGpsPending(true)
+    setCloseLocationError(null)
+    try {
+      const coords = await getCurrentLocation()
+      if (request.signal.aborted) return
+      if (!coords || !dispatchLocation(null, coords.lat, coords.lng)) {
+        setCloseLocationError(
+          'Location is unavailable. Try again or choose Close anyway.',
+        )
+        return
+      }
+      await saveAppointmentGps(appointmentId, coords, request.signal)
+      if (request.signal.aborted) return
+      setGpsCoords(coords)
+      dismissCloseLocation()
+      await handleFinishAndCloseJob(closeLocationChoice === 'quiet')
+    } catch {
+      if (!request.signal.aborted) {
+        setCloseLocationError(
+          'Could not save your location. Try again or choose Close anyway.',
+        )
+      }
+    } finally {
+      if (closeGpsRequest.current === request) {
+        closeGpsRequest.current = null
+        setCloseGpsPending(false)
+      }
+    }
+  }
+
   const handleFinishAndPublish = async () => {
-    if (fieldNotesBusy || aiDescLoading || publishLoading || publishSuccess) {
+    if (closeJobBusy || closeLocationChoice || aiDescLoading || publishSuccess) {
       setError('Finish recording or generating the description before publishing.')
       return
     }
@@ -1631,6 +1820,7 @@ export function InvoiceDetail({
     setPublishMessage(null)
     setError(null)
     try {
+      await persistFieldNotes()
       const res = await fetch(combinedImageDataUrl)
       const blob = await res.blob()
       const imageFile = new File([blob], 'combined.jpg', {
@@ -3282,6 +3472,46 @@ export function InvoiceDetail({
         </div>
       </Card>
 
+      {appointment && (
+        <Card className="border-border/60 bg-card/80 space-y-3 p-5 shadow-sm">
+          <JobFieldNotes
+            value={originalFieldNotes}
+            onChange={updateFieldNote}
+            onBusyChange={setFieldNotesBusy}
+            disabled={
+              fieldNotesSaving ||
+              statsRecordLoading ||
+              publishLoading ||
+              closeLocationChoice !== null
+            }
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !fieldNotesDirty || closeJobBusy || closeLocationChoice !== null
+              }
+              onClick={() => void persistFieldNotes().catch(() => {})}
+            >
+              {fieldNotesSaving ? 'Saving…' : 'Save field note'}
+            </Button>
+            {fieldNoteFeedback && (
+              <p
+                role={fieldNoteFeedback.error ? 'alert' : 'status'}
+                className={
+                  fieldNoteFeedback.error
+                    ? 'text-destructive text-sm'
+                    : 'text-muted-foreground text-sm'
+                }
+              >
+                {fieldNoteFeedback.message}
+              </p>
+            )}
+          </div>
+        </Card>
+      )}
+
       {/* Close out job: revenue, stats, QuickBooks; social post is optional below */}
       <Card className="border-border/60 bg-card/80 p-5 shadow-sm backdrop-blur">
         <h3 className="text-lg font-semibold">Finish &amp; close job</h3>
@@ -3289,8 +3519,8 @@ export function InvoiceDetail({
           Use this when the work is done. It records revenue and hours in your
           stats (including drive time from <strong>On My Way</strong> when
           available), marks the job completed, and sends the invoice to{' '}
-          <strong>QuickBooks</strong> when connected. You do not need a social
-          post—use the section below only if you want a before/after post.
+          <strong>QuickBooks</strong> when connected. Completed jobs with a
+          mapped service location get a plain pin on the Sightings map.
         </p>
         {/* Reminder lives here, not up top: setting it is part of closing out
             the job, and it replaces the duplicate Job-site GPS panel that used
@@ -3304,8 +3534,8 @@ export function InvoiceDetail({
           <Button
             type="button"
             className="h-14 border-green-600 bg-green-600 text-base font-semibold text-white hover:bg-green-700"
-            disabled={statsRecordLoading}
-            onClick={() => void handleFinishAndCloseJob()}
+            disabled={closeJobBusy || closeLocationChoice !== null}
+            onClick={() => startCloseJob(false)}
           >
             {statsRecordLoading ? (
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -3316,8 +3546,8 @@ export function InvoiceDetail({
             type="button"
             variant="outline"
             className="h-14 text-base font-semibold"
-            disabled={statsRecordLoading}
-            onClick={() => void handleFinishAndCloseJob(true)}
+            disabled={closeJobBusy || closeLocationChoice !== null}
+            onClick={() => startCloseJob(true)}
           >
             {statsRecordLoading ? (
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -3325,6 +3555,60 @@ export function InvoiceDetail({
             Quiet close
           </Button>
         </div>
+        {closeLocationChoice && (
+          <section
+            aria-labelledby="close-location-title"
+            className="border-border bg-muted/45 mt-4 space-y-3 rounded-lg border p-4"
+          >
+            <div className="flex items-start gap-2.5">
+              <MapPin
+                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <div>
+                <h4 id="close-location-title" className="font-semibold">
+                  Map pin needs a location
+                </h4>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  Use your phone’s location for the approximate pin if you’re
+                  still at the job.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                disabled={closeGpsPending || closeJobBusy}
+                onClick={() => void handleCaptureCloseLocation()}
+              >
+                {closeGpsPending && <Loader2 className="animate-spin" />}
+                {closeGpsPending
+                  ? 'Getting location…'
+                  : 'Use my location & close'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={closeJobBusy}
+                onClick={closeWithoutLocation}
+              >
+                Close anyway
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={dismissCloseLocation}
+              >
+                Cancel
+              </Button>
+            </div>
+            {closeLocationError && (
+              <p role="alert" className="text-destructive text-sm">
+                {closeLocationError}
+              </p>
+            )}
+          </section>
+        )}
         {statsRecordMessage ? (
           <p className="text-muted-foreground mt-3 text-center text-sm">
             {statsRecordMessage}
@@ -3333,20 +3617,22 @@ export function InvoiceDetail({
       </Card>
 
       {/* ── Sightings Map Post — one tool, three steps ─────── */}
-      <Card className="bg-card/80 relative space-y-5 overflow-hidden border-emerald-500/40 p-5 shadow-sm ring-2 ring-emerald-400/40 backdrop-blur">
-        {/* Header */}
-        <div className="flex items-center gap-2.5">
+      <details className="group bg-card/80 relative space-y-5 overflow-hidden rounded-xl border border-emerald-500/40 p-5 shadow-sm backdrop-blur">
+        <summary className="flex cursor-pointer list-none items-center gap-2.5 [&::-webkit-details-marker]:hidden">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/30">
-            <ImageIcon className="h-5 w-5" />
+            <ImageIcon className="h-5 w-5" aria-hidden="true" />
           </span>
-          <div>
-            <h2 className="text-lg font-bold">Sightings Map Post</h2>
-            <p className="text-muted-foreground text-xs">
-              One tool, three steps — drops a public before/after pin on your
-              map.
-            </p>
-          </div>
-        </div>
+          <span>
+            <span className="block text-lg font-bold">Sightings Map Post</span>
+            <span className="text-muted-foreground block text-xs">
+              Optional public before/after post
+            </span>
+          </span>
+          <ChevronDown
+            className="ml-auto h-5 w-5 shrink-0 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
 
         {/* Progress rings */}
         <div className="grid grid-cols-3 gap-2">
@@ -3401,12 +3687,6 @@ export function InvoiceDetail({
             title="Write the description"
             done={aiDescription.trim().length > 0 || publishSuccess}
           />
-          <JobFieldNotes
-            value={originalFieldNotes}
-            onChange={setOriginalFieldNotes}
-            onBusyChange={setFieldNotesBusy}
-            disabled={aiDescLoading || publishLoading || publishSuccess}
-          />
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="public-job-description">Public description / preview</Label>
             <Button
@@ -3435,8 +3715,8 @@ export function InvoiceDetail({
             onChange={(e) => setAiDescription(e.target.value)}
           />
           <p className="text-muted-foreground text-xs">
-            Review the public description before publishing. Original notes are stored separately.
-            Generate again after changing the notes if you want to update the draft.
+            Review the public description before publishing. Generate again
+            after changing the field note to update the draft.
           </p>
         </section>
 
@@ -3444,7 +3724,7 @@ export function InvoiceDetail({
         <section className="border-border/60 bg-background/40 space-y-3 rounded-xl border p-4">
           <StepSectionHeader
             step={3}
-            title="Drop the map pin & publish"
+            title="Locate & publish featured post"
             done={publishSuccess}
           />
           {!publishSuccess ? (
@@ -3470,7 +3750,7 @@ export function InvoiceDetail({
                     size="sm"
                     variant="outline"
                     onClick={() => void handleCaptureGps()}
-                    disabled={gpsCapturing}
+                    disabled={gpsCapturing || closeGpsPending}
                   >
                     {gpsCapturing ? (
                       <>
@@ -3529,8 +3809,7 @@ export function InvoiceDetail({
                   </p>
                 ) : (
                   <p className="text-muted-foreground mt-2 text-xs">
-                    Publishing is blocked until this is captured, so it cannot
-                    drop another pin in central Colorado Springs.
+                    A job-site location is required for a featured post.
                   </p>
                 )}
               </div>
@@ -3538,6 +3817,8 @@ export function InvoiceDetail({
                 className={`h-14 w-full gap-2 bg-green-600 text-lg font-bold text-white transition-all hover:bg-green-700 ${
                   !publishLoading &&
                   !fieldNotesBusy &&
+                  !fieldNotesSaving &&
+                  !statsRecordLoading &&
                   !aiDescLoading &&
                   combinedImageDataUrl &&
                   aiDescription.trim() &&
@@ -3548,6 +3829,9 @@ export function InvoiceDetail({
                 disabled={
                   publishLoading ||
                   fieldNotesBusy ||
+                  fieldNotesSaving ||
+                  statsRecordLoading ||
+                  closeLocationChoice !== null ||
                   aiDescLoading ||
                   !combinedImageDataUrl ||
                   !aiDescription.trim() ||
@@ -3605,7 +3889,7 @@ export function InvoiceDetail({
             </div>
           )}
         </section>
-      </Card>
+      </details>
 
       {/* Signature Modal */}
       <SignatureModal
