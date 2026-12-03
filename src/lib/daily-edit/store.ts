@@ -188,6 +188,8 @@ export async function dailyEditView(
             frames: plan.frames ?? [],
             dissolves: plan.dissolves ?? [],
             musicMuted: row.remove_music,
+            musicTrack: plan.track,
+            musicStart: plan.musicStart ?? 0,
             ...framingBounds(plan.shots),
             hook: plan.hook,
             takeaway: plan.takeaway,

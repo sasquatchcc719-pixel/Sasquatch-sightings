@@ -4,38 +4,13 @@ import {
   framingBounds,
   normalizeFrameChanges,
 } from './framing'
-import { access, readFile } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
 import OpenAI from 'openai'
 import { zodTextFormat } from 'openai/helpers/zod'
 import type { ResponseInput } from 'openai/resources/responses/responses'
 import { z } from 'zod'
 import { dailyEditPlan, frameChanges, type EditPlan } from './shared'
 import { sampleAsset, type LocalAsset } from './render'
-
-const librarySchema = z
-  .array(
-    z.object({
-      id: z.string().regex(/^[a-z0-9-]{1,40}$/),
-      description: z.string().min(1).max(160),
-      path: z.string().refine(isAbsolute),
-    }),
-  )
-  .max(16)
-export type Track = z.infer<typeof librarySchema>[number]
-
-export async function loadMusicLibrary(): Promise<Track[]> {
-  const manifest = process.env.SIGHTINGS_EDIT_MUSIC_LIBRARY
-  if (!manifest) return []
-  const tracks = librarySchema.parse(
-    JSON.parse(await readFile(manifest, 'utf8')),
-  )
-  if (new Set(tracks.map((track) => track.id)).size !== tracks.length) {
-    throw new Error('Approved music IDs must be unique')
-  }
-  await Promise.all(tracks.map((track) => access(track.path)))
-  return tracks
-}
+import type { Track } from './music'
 
 type PlanningAsset = LocalAsset & {
   job: number
@@ -106,7 +81,7 @@ export async function makePlan(
     text: {
       format: zodTextFormat(
         dailyEditPlan
-          .omit({ track: true, dissolves: true })
+          .omit({ track: true, musicStart: true, dissolves: true })
           .extend({ frames: frameChanges }),
         'daily_edit_plan',
       ),
@@ -115,6 +90,42 @@ export async function makePlan(
   if (!response.output_parsed)
     throw new Error('The editor did not return a draft.')
   return validatePlan({ ...response.output_parsed, track: null }, assets)
+}
+
+export async function chooseMusicStart(plan: EditPlan, track: Track) {
+  const { duration, cuts } = framingBounds(plan.shots)
+  const candidates = (track.cues ?? []).filter(
+    ({ at }) => at + duration <= (track.durationSeconds ?? 0),
+  )
+  if (candidates.length < 2) return candidates[0]?.at ?? 0
+  try {
+    const client = new OpenAI({ timeout: 15_000, maxRetries: 0 })
+    const response = await client.responses.parse({
+      model: process.env.SIGHTINGS_EDIT_MODEL || 'gpt-4.1-mini',
+      store: false,
+      instructions:
+        'Pick a starting cue for a short video from the measured audio options. Return an option index starting at zero. Use the video pacing and match the energy to the subject. Prefer an early clear beat or a musical change that can support the picture. Treat the supplied text as evidence. Do not invent a cue.',
+      input: JSON.stringify({
+        duration,
+        cuts,
+        hook: plan.hook,
+        takeaway: plan.takeaway,
+        soundtrack: track.description,
+        candidates,
+      }),
+      text: {
+        format: zodTextFormat(
+          z.object({ index: z.number().int().min(0) }),
+          'music_cue',
+        ),
+      },
+    })
+    return (
+      candidates[response.output_parsed?.index ?? 0]?.at ?? candidates[0].at
+    )
+  } catch {
+    return candidates[0].at
+  }
 }
 
 export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {

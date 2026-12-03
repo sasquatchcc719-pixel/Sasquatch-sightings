@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const DAILY_EDIT_URL = '/api/admin/ops/daily-edit'
 export const DAILY_EDIT_BUCKET = 'daily-edits'
+export const DAILY_EDIT_MUSIC_URL = `${DAILY_EDIT_URL}/music`
 export const DAILY_EDIT_ROLES = ['owner', 'admin', 'marketing'] as const
 export const dailyEditLayouts = z.enum(['framed', 'full', 'caption'])
 export type DailyEditLayout = z.infer<typeof dailyEditLayouts>
@@ -23,6 +24,7 @@ export type FrameChange = z.infer<typeof frameChanges>[number]
 export const dissolveTimes = z
   .array(z.number().positive().max(40))
   .max(MAX_FRAME_CHANGES + 7)
+export const musicStartSeconds = z.number().min(0).max(3600)
 
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
@@ -33,6 +35,7 @@ export const dailyEditPlan = z.object({
   takeaway: z.string().max(85),
   caption: z.string().max(800),
   track: z.string().nullable(),
+  musicStart: musicStartSeconds.optional(),
   shots: z
     .array(
       z.object({
@@ -60,6 +63,7 @@ export const dailyFramingInput = z.object({
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
   removeMusic: z.boolean(),
+  musicStart: musicStartSeconds.optional(),
 })
 export type DailyFramingInput = z.infer<typeof dailyFramingInput>
 
@@ -131,6 +135,8 @@ export type DailyEditView = {
         cuts: number[]
         duration: number
         musicMuted: boolean
+        musicTrack: string | null
+        musicStart: number
       })
     | null
   message: string | null

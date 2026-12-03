@@ -420,7 +420,15 @@ export async function renderEdit(
       '-safe',
       '1',
       ...input('shots.txt'),
-      ...(musicPath ? ['-stream_loop', '-1', ...input(musicPath)] : []),
+      ...(musicPath
+        ? [
+            '-stream_loop',
+            '-1',
+            '-ss',
+            String(plan.musicStart ?? 0),
+            ...input(musicPath),
+          ]
+        : []),
       ...video,
       ...soundtrack,
       '-map_metadata',

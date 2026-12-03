@@ -7,7 +7,8 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
-import { loadMusicLibrary, makePlan, validatePlan } from './planner'
+import { loadMusicLibrary } from './music'
+import { chooseMusicStart, makePlan, validatePlan } from './planner'
 import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
 import {
@@ -159,9 +160,11 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         if (slot === null) return
         track = tracks[(slot - 1) % tracks.length]
       }
+      if (!reuse || track.id !== plan.track)
+        plan.musicStart = await chooseMusicStart(plan, track)
       plan.track = track.id
       musicPath = track.path
-    } else {
+    } else if (plan.decision !== 'video') {
       plan.track = null
     }
     const rendered = await renderEdit(

@@ -6,6 +6,7 @@ import {
   normalizeFrameChanges,
 } from './framing'
 import type { DailyFramingInput } from './shared'
+import { loadMusicLibrary } from './music'
 import {
   sourcesStillCleared,
   updateDailyEdit,
@@ -53,6 +54,23 @@ export async function queueReframe(
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
+  if (
+    input.musicStart !== undefined &&
+    input.musicStart !== (row.plan.musicStart ?? 0)
+  ) {
+    const music = (await loadMusicLibrary()).find(
+      ({ id }) => id === row.plan?.track,
+    )
+    if (
+      !music?.durationSeconds ||
+      input.musicStart + duration > music.durationSeconds
+    )
+      return {
+        error:
+          'Choose a music start with enough track left to cover the video.',
+        status: 400,
+      } as const
+  }
 
   const queued = await updateDailyEdit(db, row, {
     revision: randomUUID(),
@@ -69,7 +87,9 @@ export async function queueReframe(
       layout: input.layout,
       frames,
       dissolves,
-      track: input.removeMusic ? null : row.plan.track,
+      ...(input.musicStart === undefined
+        ? {}
+        : { musicStart: input.musicStart }),
     },
     message: null,
     approved_at: null,

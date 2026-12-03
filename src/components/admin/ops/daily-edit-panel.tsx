@@ -1,12 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { Clapperboard, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EDIT_FPS } from '@/lib/daily-edit/framing'
 import {
   DAILY_EDIT_URL,
+  DAILY_EDIT_MUSIC_URL,
   dailyEditLayoutLabels,
   MAX_FRAME_CHANGES,
   type DailyEditLayout,
@@ -46,6 +48,10 @@ function FramingEditor({
     })),
   )
   const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
+  const [musicStart, setMusicStart] = useState(plan.musicStart ?? 0)
+  const [lastMusicStart, setLastMusicStart] = useState<number>()
+  const soundtrack = useRef<HTMLAudioElement>(null)
+  const stopAudition = useRef<number | null>(null)
   const [dissolves, setDissolves] = useState(
     () =>
       new Set((plan.dissolves ?? []).map((at) => Math.round(at * EDIT_FPS))),
@@ -119,6 +125,7 @@ function FramingEditor({
             .filter((frame) => transitions.has(frame))
             .map((frame) => frame / EDIT_FPS),
           removeMusic,
+          ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
         })
       }}
     >
@@ -246,7 +253,8 @@ function FramingEditor({
             ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="space-y-3 border-t pt-3">
+        <h5 className="text-sm font-semibold">Soundtrack clip</h5>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -255,10 +263,105 @@ function FramingEditor({
           />
           Mute music
         </label>
-        <Button type="submit" variant="outline" disabled={busy}>
-          Render preview
-        </Button>
+        {!removeMusic && plan.musicTrack && (
+          <>
+            <audio
+              ref={soundtrack}
+              aria-label="Audition soundtrack"
+              src={`${DAILY_EDIT_MUSIC_URL}/${encodeURIComponent(plan.musicTrack)}?trim=1`}
+              className="w-full max-w-md"
+              controls
+              controlsList="nodownload"
+              preload="metadata"
+              onLoadedMetadata={(event) => {
+                const duration = event.currentTarget.duration
+                if (Number.isFinite(duration)) {
+                  setLastMusicStart(
+                    Math.max(
+                      0,
+                      Math.floor((duration - plan.duration) * 100) / 100,
+                    ),
+                  )
+                }
+              }}
+              onTimeUpdate={(event) => {
+                if (
+                  stopAudition.current !== null &&
+                  event.currentTarget.currentTime >= stopAudition.current
+                )
+                  event.currentTarget.pause()
+              }}
+              onPause={() => {
+                stopAudition.current = null
+              }}
+            />
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-sm">
+                Music start (seconds)
+                <input
+                  type="number"
+                  className={`${control} w-28`}
+                  min={0}
+                  max={lastMusicStart}
+                  step="any"
+                  required
+                  value={musicStart}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setMusicStart(Number(event.target.value))
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy || lastMusicStart === undefined}
+                onClick={() => {
+                  const audio = soundtrack.current
+                  if (audio && lastMusicStart !== undefined)
+                    setMusicStart(
+                      Math.min(
+                        lastMusicStart,
+                        Math.round(audio.currentTime * 100) / 100,
+                      ),
+                    )
+                }}
+              >
+                Use audio playhead
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  busy ||
+                  lastMusicStart === undefined ||
+                  musicStart > lastMusicStart
+                }
+                onClick={() => {
+                  const audio = soundtrack.current
+                  if (!audio) return
+                  audio.currentTime = musicStart
+                  stopAudition.current = musicStart + plan.duration
+                  void audio.play().catch(() => {
+                    stopAudition.current = null
+                  })
+                }}
+              >
+                Play selection
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              Uses the next {Number(plan.duration.toFixed(2))} seconds of the
+              song.
+            </p>
+          </>
+        )}
       </div>
+      <Button type="submit" variant="outline" disabled={busy}>
+        Render preview
+      </Button>
     </form>
   )
 }
@@ -370,7 +473,7 @@ export function DailyEditPanel({
         <span className="rounded-lg bg-emerald-600/15 p-2 text-emerald-600 dark:text-emerald-300">
           <Clapperboard className="size-5" aria-hidden="true" />
         </span>
-        <div>
+        <div className="flex-1">
           <h2 id="daily-edit-title" className="font-semibold">
             Content draft
           </h2>
@@ -379,6 +482,11 @@ export function DailyEditPanel({
             editing
           </p>
         </div>
+        <Button asChild size="sm" variant="outline">
+          <Link href={`/admin/operations/invoices/capture/music?date=${date}`}>
+            Music library
+          </Link>
+        </Button>
       </div>
 
       {working && (
