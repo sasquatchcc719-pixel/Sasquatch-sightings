@@ -160,11 +160,12 @@ async function overlay(
   wideFrame: boolean,
   first: boolean,
   last: boolean,
+  storyText?: string,
 ) {
   const framed = layout === 'framed'
   const caption = layout === 'caption'
   const title = first ? plan.hook : ''
-  const lesson = last ? plan.takeaway : ''
+  const lesson = storyText ?? (last ? plan.takeaway : '')
   const labels = [
     {
       value: title,
@@ -313,10 +314,15 @@ export async function renderEdit(
   const clips = []
   for (const [index, shot] of plan.shots.entries()) {
     const asset = assets[shot.asset]
+    const effect = plan.clipEffects?.find(({ clip }) => clip === index + 1)
+    const adjustments = [
+      effect?.zoom ? 'crop=trunc(iw/2.3)*2:trunc(ih/2.3)*2,' : '',
+      effect?.shadows ? 'eq=gamma=1.14:gamma_weight=0.55,' : '',
+    ].join('')
     const spans = framing[index]
     const multiple = spans.length > 1
     const posters = await Promise.all(
-      spans.map(({ layout }, span) =>
+      spans.map(({ layout, text }, span) =>
         overlay(
           join(cwd, `overlay-${index}-${span}.png`),
           logo,
@@ -325,6 +331,7 @@ export async function renderEdit(
           wideFrame,
           index === 0,
           index === plan.shots.length - 1,
+          text,
         ),
       ),
     )
@@ -333,7 +340,7 @@ export async function renderEdit(
         ? `[part${position}]trim=start_frame=${span.start}:end_frame=${span.end},setpts=PTS-STARTPTS,`
         : '[0:v]'
       const output = multiple ? `[piece${position}]` : '[v]'
-      return `${split}${asset.hdr ? hdrToSdr : ''}${videoFrame(span.layout, asset, wideFrame)},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
+      return `${split}${asset.hdr ? hdrToSdr : ''}${adjustments}${videoFrame(span.layout, asset, wideFrame)},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
     })
     const filters = multiple
       ? [

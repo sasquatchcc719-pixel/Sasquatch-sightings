@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   dissolveWindows,
   framingBounds,
+  normalizeClipEffects,
   normalizeFrameChanges,
+  normalizeTimedText,
   shotFraming,
 } from './framing'
 import type { EditPlan } from './shared'
@@ -98,5 +100,37 @@ describe('framing timeline', () => {
         dissolves: [6],
       }),
     ).toEqual([{ at: 180, half: 1 }])
+  })
+
+  it('keeps timed text visible across layout and clip changes without shifting the edit', () => {
+    const text = 'Watch the brush pass.'
+    const cues = normalizeTimedText([{ start: 3, end: 7, text }], 10)
+    expect(
+      shotFraming({
+        ...plan,
+        frames: [{ at: 4.5, layout: 'framed' }],
+        timedText: cues,
+      }),
+    ).toEqual([
+      [
+        { start: 0, end: 90, layout: 'full' },
+        { start: 90, end: 135, layout: 'full', text },
+        { start: 135, end: 180, layout: 'framed', text },
+      ],
+      [
+        { start: 0, end: 30, layout: 'framed', text },
+        { start: 30, end: 120, layout: 'framed' },
+      ],
+    ])
+    expect(() =>
+      normalizeTimedText([...cues, { start: 6.5, end: 8, text }], 10),
+    ).toThrow(/no overlap/)
+  })
+
+  it('only allows effects on distinct clips in the current cut', () => {
+    const effect = { clip: 2, zoom: true, shadows: false }
+    expect(normalizeClipEffects([effect], 2)).toEqual([effect])
+    expect(() => normalizeClipEffects([effect, effect], 2)).toThrow()
+    expect(() => normalizeClipEffects([effect], 1)).toThrow()
   })
 })

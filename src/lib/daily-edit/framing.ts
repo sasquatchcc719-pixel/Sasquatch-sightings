@@ -1,4 +1,10 @@
-import type { DailyEditLayout, EditPlan, FrameChange } from './shared'
+import type {
+  ClipEffect,
+  DailyEditLayout,
+  EditPlan,
+  FrameChange,
+  TimedText,
+} from './shared'
 
 export const EDIT_FPS = 30
 const DISSOLVE_HALF_FRAMES = 4
@@ -75,22 +81,60 @@ export function normalizeFrameChanges(
   return timeline
 }
 
+export function normalizeTimedText(cues: TimedText[], duration: number) {
+  const lastFrame = Math.round(duration * EDIT_FPS)
+  let previous = 0
+  return [...cues]
+    .sort((a, b) => a.start - b.start)
+    .map((cue) => {
+      const start = Math.round(cue.start * EDIT_FPS)
+      const end = Math.round(cue.end * EDIT_FPS)
+      if (start < previous || end > lastFrame || end - start < EDIT_FPS)
+        throw new Error(
+          'Give each text line at least one second inside the video, with no overlap.',
+        )
+      previous = end
+      return { start: start / EDIT_FPS, end: end / EDIT_FPS, text: cue.text }
+    })
+}
+
+export function normalizeClipEffects(effects: ClipEffect[], clipCount: number) {
+  const seen = new Set<number>()
+  for (const { clip } of effects) {
+    if (clip > clipCount || seen.has(clip))
+      throw new Error('Set effects once per clip in the current cut.')
+    seen.add(clip)
+  }
+  return effects.filter(({ zoom, shadows }) => zoom || shadows)
+}
+
 export function shotFraming(plan: EditPlan) {
   const changes = (plan.frames ?? []).map(({ at, layout }) => ({
     at: Math.round(at * EDIT_FPS),
     layout,
   }))
+  const cues = (plan.timedText ?? []).map(({ start, end, text }) => ({
+    start: Math.round(start * EDIT_FPS),
+    end: Math.round(end * EDIT_FPS),
+    text,
+  }))
+  const boundaries = [
+    ...new Set([
+      ...changes.map(({ at }) => at),
+      ...cues.flatMap(({ start, end }) => [start, end]),
+    ]),
+  ].sort((a, b) => a - b)
   return shotTimeBounds(plan.shots).map(({ start, end }) => {
-    const opening =
-      changes.findLast((change) => change.at <= start)?.layout ?? plan.layout
-    const points = [
-      { at: start, layout: opening },
-      ...changes.filter((change) => change.at > start && change.at < end),
-    ]
-    return points.map((point, index) => ({
-      layout: point.layout,
-      start: point.at - start,
-      end: (points[index + 1]?.at ?? end) - start,
-    }))
+    const points = [start, ...boundaries.filter((at) => at > start && at < end)]
+    return points.map((at, index) => {
+      const text = cues.find((cue) => cue.start <= at && cue.end > at)?.text
+      return {
+        layout:
+          changes.findLast((change) => change.at <= at)?.layout ?? plan.layout,
+        start: at - start,
+        end: (points[index + 1] ?? end) - start,
+        ...(text ? { text } : {}),
+      }
+    })
   })
 }

@@ -25,12 +25,41 @@ export const dissolveTimes = z
   .array(z.number().positive().max(40))
   .max(MAX_FRAME_CHANGES + 7)
 export const musicStartSeconds = z.number().min(0).max(3600)
+export const MAX_TIMED_TEXT = 6
+export const MAX_TIMED_TEXT_LENGTH = 64
+export const timedText = z
+  .array(
+    z.object({
+      start: z.number().min(0).max(40),
+      end: z.number().positive().max(40),
+      text: z.string().trim().min(1).max(MAX_TIMED_TEXT_LENGTH),
+    }),
+  )
+  .max(MAX_TIMED_TEXT)
+export type TimedText = z.infer<typeof timedText>[number]
+
+export const clipEffectLabels = {
+  zoom: 'Detail zoom',
+  shadows: 'Lift shadows',
+} as const
+export const clipEffects = z
+  .array(
+    z.object({
+      clip: z.number().int().min(1).max(8),
+      zoom: z.boolean(),
+      shadows: z.boolean(),
+    }),
+  )
+  .max(8)
+export type ClipEffect = z.infer<typeof clipEffects>[number]
 
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
+  timedText: timedText.optional(),
+  clipEffects: clipEffects.optional(),
   hook: z.string().max(55),
   takeaway: z.string().max(85),
   caption: z.string().max(800),
@@ -62,6 +91,8 @@ export const dailyFramingInput = z.object({
   layout: dailyEditLayouts,
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
+  timedText: timedText.optional(),
+  clipEffects: clipEffects.optional(),
   removeMusic: z.boolean(),
   musicStart: musicStartSeconds.optional(),
 })
@@ -132,6 +163,8 @@ export type DailyEditView = {
       > & {
         frames: FrameChange[]
         dissolves: number[]
+        timedText: TimedText[]
+        clipEffects: ClipEffect[]
         cuts: number[]
         duration: number
         musicMuted: boolean

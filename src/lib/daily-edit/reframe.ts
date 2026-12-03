@@ -3,7 +3,9 @@ import {
   dissolveWindows,
   EDIT_FPS,
   framingBounds,
+  normalizeClipEffects,
   normalizeFrameChanges,
+  normalizeTimedText,
 } from './framing'
 import type { DailyFramingInput } from './shared'
 import { loadMusicLibrary } from './music'
@@ -37,6 +39,8 @@ export async function queueReframe(
   const { duration, cuts } = framingBounds(row.plan.shots)
   let frames
   let dissolves
+  let timedText = input.timedText ?? row.plan.timedText
+  let clipEffects = input.clipEffects ?? row.plan.clipEffects
   try {
     frames = normalizeFrameChanges(
       input.layout,
@@ -51,6 +55,9 @@ export async function queueReframe(
         input.dissolves ??
         row.plan.dissolves?.filter((at) => boundaries.includes(at)),
     }).map(({ at }) => at / EDIT_FPS)
+    if (timedText) timedText = normalizeTimedText(timedText, duration)
+    if (clipEffects)
+      clipEffects = normalizeClipEffects(clipEffects, row.plan.shots.length)
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
@@ -87,6 +94,8 @@ export async function queueReframe(
       layout: input.layout,
       frames,
       dissolves,
+      ...(timedText === undefined ? {} : { timedText }),
+      ...(clipEffects === undefined ? {} : { clipEffects }),
       ...(input.musicStart === undefined
         ? {}
         : { musicStart: input.musicStart }),

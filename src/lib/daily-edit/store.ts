@@ -187,6 +187,8 @@ export async function dailyEditView(
             layout: plan.layout,
             frames: plan.frames ?? [],
             dissolves: plan.dissolves ?? [],
+            timedText: plan.timedText ?? [],
+            clipEffects: plan.clipEffects ?? [],
             musicMuted: row.remove_music,
             musicTrack: plan.track,
             musicStart: plan.musicStart ?? 0,

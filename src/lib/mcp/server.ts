@@ -2,6 +2,8 @@ import {
   dailyFramingInput,
   dailyEditLayouts,
   dissolveTimes,
+  timedText,
+  clipEffects,
   frameChanges,
   DAILY_EDIT_BUCKET,
 } from '@/lib/daily-edit/shared'
@@ -618,6 +620,8 @@ const framingOutput = z.object({
       layout: dailyEditLayouts,
       frames: frameChanges,
       dissolves: dissolveTimes,
+      timedText,
+      clipEffects,
       cuts: z.array(z.number()),
       duration: z.number(),
       musicMuted: z.boolean(),
@@ -1552,7 +1556,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'get_daily_edit_framing',
     title: 'Review framing and transitions for a private daily content draft',
     description:
-      'Review the current private draft revision, framing, clip cuts, transitions, and soundtrack start. Play the draft in Sightings to review the rendered picture and audio. Requires content:edit.',
+      'Review the private draft revision, framing, clip cuts, transitions, timed on-screen text, clip effects, and soundtrack start. Play the draft in Sightings to review the rendered picture and audio. Requires content:edit.',
     inputSchema: z.object({ date: dateSchema }),
     outputSchema: framingOutput,
     async handler(input, extra) {
@@ -1584,7 +1588,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'set_daily_edit_framing',
     title: 'Change frames and transitions for a private daily content draft',
     description:
-      'Queue a private preview using the revision from get_daily_edit_framing. Set the opening layout and frame-change times in seconds from the video start. Layouts are full (full-screen action), framed (framed story), and caption (caption panel). Set dissolves to the times of clip cuts or frame changes that should dissolve. Omit dissolves to retain current transitions, or pass an empty list for all hard cuts. Set musicStart in seconds from the beginning of the assigned song. Omit musicStart to keep the current trim. Set removeMusic to mute the soundtrack. Source trims, ordering, and text are preserved. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a private preview using the revision from get_daily_edit_framing. Set the opening layout and frame-change times in seconds from the video start. Layouts are full, framed, or caption. Use dissolves for the clip-cut or frame-change times that should dissolve. Use timedText for short lines with start and end in seconds from the video start. Explain what is visible and keep customer details out. Use clipEffects to apply zoom or shadows to individual clips, starting with clip 1. Omit a list to keep its current values, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Source trims and ordering are preserved. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
     outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
     annotations: stateChangeAnnotations,

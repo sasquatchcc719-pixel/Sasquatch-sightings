@@ -9,12 +9,17 @@ import { EDIT_FPS } from '@/lib/daily-edit/framing'
 import {
   DAILY_EDIT_URL,
   DAILY_EDIT_MUSIC_URL,
+  clipEffectLabels,
   dailyEditLayoutLabels,
   MAX_FRAME_CHANGES,
+  MAX_TIMED_TEXT,
+  MAX_TIMED_TEXT_LENGTH,
+  type ClipEffect,
   type DailyEditLayout,
   type DailyFramingInput,
   type DailyEditView,
   type EditCommand,
+  type TimedText,
 } from '@/lib/daily-edit/shared'
 
 const channels = {
@@ -57,6 +62,11 @@ function FramingEditor({
       new Set((plan.dissolves ?? []).map((at) => Math.round(at * EDIT_FPS))),
   )
   const nextKey = useRef(plan.frames.length)
+  const [storyText, setStoryText] = useState(() =>
+    (plan.timedText ?? []).map((cue, key) => ({ ...cue, key })),
+  )
+  const nextTextKey = useRef(storyText.length)
+  const [effects, setEffects] = useState(plan.clipEffects ?? [])
   const control = 'bg-background border-input h-9 rounded-md border px-2'
   const options = Object.entries(dailyEditLayoutLabels).map(
     ([value, label]) => (
@@ -112,6 +122,54 @@ function FramingEditor({
     ])
   }
 
+  function addText() {
+    const latestStart = plan.duration - 1
+    const atPlayhead = Math.min(
+      latestStart,
+      Math.round(getPlayhead() * 100) / 100,
+    )
+    const start = [atPlayhead, 0, ...storyText.map(({ end }) => end)].find(
+      (at) =>
+        at >= 0 &&
+        at <= latestStart &&
+        storyText.every((cue) => at + 1 <= cue.start || at >= cue.end),
+    )
+    if (start === undefined) return
+    const end = Math.min(
+      start + 3,
+      plan.duration,
+      ...storyText.filter((cue) => cue.start > start).map((cue) => cue.start),
+    )
+    const key = nextTextKey.current++
+    setStoryText([...storyText, { key, start, end, text: '' }])
+  }
+
+  function updateText(key: number, patch: Partial<TimedText>) {
+    setStoryText((cues) =>
+      cues.map((cue) => (cue.key === key ? { ...cue, ...patch } : cue)),
+    )
+  }
+
+  function toggleEffect(
+    clip: number,
+    effect: 'zoom' | 'shadows',
+    enabled: boolean,
+  ) {
+    setEffects((current) => {
+      const existing: ClipEffect = current.find(
+        (item) => item.clip === clip,
+      ) ?? {
+        clip,
+        zoom: false,
+        shadows: false,
+      }
+      return [
+        ...current.filter((item) => item.clip !== clip),
+        { ...existing, [effect]: enabled },
+      ]
+    })
+  }
+
   return (
     <form
       className="space-y-3 rounded-lg border p-3"
@@ -124,6 +182,12 @@ function FramingEditor({
           dissolves: [...dissolves]
             .filter((frame) => transitions.has(frame))
             .map((frame) => frame / EDIT_FPS),
+          timedText: storyText.map(({ start, end, text }) => ({
+            start,
+            end,
+            text,
+          })),
+          clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
           removeMusic,
           ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
         })
@@ -253,6 +317,127 @@ function FramingEditor({
             ))}
         </div>
       )}
+      <fieldset className="space-y-3 border-t pt-3" disabled={busy}>
+        <legend className="pr-2 text-sm font-semibold">On-screen text</legend>
+        {storyText.map(({ key, start, end, text }, index) => (
+          <div key={key} className="space-y-2 rounded-md border p-2">
+            <label className="grid gap-1 text-sm">
+              Line {index + 1}
+              <input
+                type="text"
+                value={text}
+                required
+                maxLength={MAX_TIMED_TEXT_LENGTH}
+                className={control}
+                onChange={(event) =>
+                  updateText(key, { text: event.target.value })
+                }
+              />
+            </label>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-sm">
+                Start (seconds)
+                <input
+                  type="number"
+                  value={start}
+                  min={0}
+                  max={plan.duration - 1}
+                  step="any"
+                  className={`${control} w-24`}
+                  required
+                  onChange={(event) =>
+                    updateText(key, { start: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                End (seconds)
+                <input
+                  type="number"
+                  value={end}
+                  min={start + 1}
+                  max={plan.duration}
+                  step="any"
+                  className={`${control} w-24`}
+                  required
+                  onChange={(event) =>
+                    updateText(key, { end: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => seek(start)}
+              >
+                Go to time
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`Remove text line ${index + 1}`}
+                onClick={() =>
+                  setStoryText((cues) => cues.filter((cue) => cue.key !== key))
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          </div>
+        ))}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={addText}
+          disabled={storyText.length === MAX_TIMED_TEXT}
+        >
+          Add text at playhead
+        </Button>
+      </fieldset>
+      <details className="border-t py-2" open={!!plan.clipEffects?.length}>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Clip effects
+        </summary>
+        <div className="mt-2 grid gap-2">
+          {[0, ...plan.cuts].map((start, index) => {
+            const clip = index + 1
+            const end = plan.cuts[index] ?? plan.duration
+            const selected = effects.find((item) => item.clip === clip)
+            return (
+              <div
+                key={clip}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+              >
+                <button
+                  type="button"
+                  onClick={() => seek(start)}
+                  className="min-w-28 text-left underline hover:no-underline"
+                >
+                  Clip {clip} · {Number(start.toFixed(2))}–
+                  {Number(end.toFixed(2))}s
+                </button>
+                {(['zoom', 'shadows'] as const).map((effect) => (
+                  <label key={effect} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={selected?.[effect] ?? false}
+                      aria-label={`${clipEffectLabels[effect]} for clip ${clip}`}
+                      onChange={(event) =>
+                        toggleEffect(clip, effect, event.target.checked)
+                      }
+                    />
+                    {clipEffectLabels[effect]}
+                  </label>
+                ))}
+              </div>
+            )
+          })}
+        </div>
+      </details>
       <div className="space-y-3 border-t pt-3">
         <h5 className="text-sm font-semibold">Soundtrack clip</h5>
         <label className="flex items-center gap-2 text-sm">
