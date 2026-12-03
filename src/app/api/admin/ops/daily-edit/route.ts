@@ -125,6 +125,7 @@ export async function POST(request: NextRequest) {
         revision_note: command.note || null,
         layout_override: null,
         remove_music: false,
+        music_slot: null,
         plan: null,
         sources: [],
         message: null,

@@ -115,21 +115,16 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       return
     }
 
-    const tracks = await loadMusicLibrary()
     const plan =
       reuse && row.plan
         ? validatePlan(
             {
               ...row.plan,
               layout: row.layout_override ?? row.plan.layout,
-              track: row.remove_music
-                ? null
-                : (row.plan.track ?? tracks[0]?.id ?? null),
             },
             assets,
-            tracks,
           )
-        : await makePlan(cwd, assets, tracks, row.revision_note)
+        : await makePlan(cwd, assets, row.revision_note)
 
     if (plan.decision === 'skip' || plan.decision === 'hold') {
       await finish({
@@ -139,12 +134,42 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       return
     }
 
+    let musicPath: string | undefined
+    if (plan.decision === 'video' && !row.remove_music) {
+      const tracks = await loadMusicLibrary()
+      if (!tracks.length) {
+        await finish({
+          status: 'failed',
+          message:
+            'Configure the approved music library before making a video draft.',
+        })
+        return
+      }
+      let track = tracks.find(({ id }) => id === plan.track)
+      if (!track) {
+        const { data: slot, error } = await db.rpc(
+          'allocate_daily_edit_music',
+          {
+            p_service_date: row.service_date,
+            p_revision: row.revision,
+            p_version: row.version,
+          },
+        )
+        if (error) throw error
+        if (slot === null) return
+        track = tracks[(slot - 1) % tracks.length]
+      }
+      plan.track = track.id
+      musicPath = track.path
+    } else {
+      plan.track = null
+    }
     const rendered = await renderEdit(
       cwd,
       plan,
       assets,
       join(process.cwd(), 'public/sasquatch-website-logo.png'),
-      tracks.find(({ id }) => id === plan.track)?.path,
+      musicPath,
     )
     const used = [...new Set(plan.shots.map(({ asset }) => asset))]
     const selected = used.map((asset) => sources[asset])

@@ -27,6 +27,7 @@ export type EditRow = {
   revision_note: string | null
   layout_override: EditPlan['layout'] | null
   remove_music: boolean
+  music_slot: number | null
   plan: EditPlan | null
   sources: EditSource[]
   artifact: string | null
