@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -61,6 +61,7 @@
     "confirm_commercial_measurement",
     "recover_commercial_measurement",
     "get_daily_edit_framing",
-    "set_daily_edit_framing"
+    "set_daily_edit_framing",
+    "get_content_editing_playbook"
   ]
 }

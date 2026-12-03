@@ -1,4 +1,3 @@
-import { dailyEditingPlaybook } from './playbook'
 import { framingBounds, normalizeFrameChanges } from './framing'
 import { access, readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
@@ -104,7 +103,7 @@ export async function makePlan(
   const response = await client.responses.parse({
     model: process.env.SIGHTINGS_EDIT_MODEL || 'gpt-4.1-mini',
     store: false,
-    instructions: `${instructions}\n\n${dailyEditingPlaybook}`,
+    instructions,
     input: content,
     text: {
       format: zodTextFormat(

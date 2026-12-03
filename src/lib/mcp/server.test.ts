@@ -17,11 +17,24 @@ afterEach(async () => {
   )
 })
 
-async function connectedClient() {
+async function connectedClient(scopes?: string[]) {
   const server = createSasquatchMcpServer()
   const client = new Client({ name: 'test-client', version: '1.0.0' })
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair()
+  if (scopes) {
+    const send = clientTransport.send.bind(clientTransport)
+    clientTransport.send = (message, options) =>
+      send(message, {
+        ...options,
+        authInfo: {
+          token: 'test-token',
+          clientId: 'test-client',
+          scopes,
+          extra: { subject: 'test-owner' },
+        },
+      })
+  }
   openConnections.push(client, server)
   await server.connect(serverTransport)
   await client.connect(clientTransport)
@@ -109,6 +122,43 @@ describe('Sasquatch read-only MCP server', () => {
         'OAuth authorization is required',
       )
     }
+  })
+
+  it('exposes the editing playbook as a separate authorized reference', async () => {
+    const client = await connectedClient()
+    const { tools } = await client.listTools()
+    const preview = tools.find(({ name }) => name === 'get_daily_edit_framing')
+    const playbook = tools.find(
+      ({ name }) => name === 'get_content_editing_playbook',
+    )
+
+    expect(preview?.outputSchema?.properties).toHaveProperty('plan')
+    expect(preview?.outputSchema?.properties).not.toHaveProperty('playbook')
+    expect(preview?.outputSchema?.properties).not.toHaveProperty('references')
+    expect(playbook?.annotations?.readOnlyHint).toBe(true)
+    expect(playbook?.outputSchema?.properties).toHaveProperty('playbook')
+    expect(playbook?.outputSchema?.properties).toHaveProperty('references')
+
+    const readOnly = await connectedClient(['business:read'])
+    const denied = await readOnly.callTool({
+      name: 'get_content_editing_playbook',
+      arguments: {},
+    })
+    expect(denied.isError).toBe(true)
+    expect(JSON.stringify(denied.content)).toContain('content editing grant')
+
+    const owner = await connectedClient(['business:read', 'content:edit'])
+    const result = await owner.callTool({
+      name: 'get_content_editing_playbook',
+      arguments: {},
+    })
+    expect(result.isError).not.toBe(true)
+    expect(result.structuredContent).toMatchObject({
+      playbook: expect.stringContaining('IMG_6063'),
+      references: expect.arrayContaining([
+        expect.objectContaining({ title: expect.stringContaining('MIT') }),
+      ]),
+    })
   })
 
   it('rejects list_appointments without a date or complete range', async () => {

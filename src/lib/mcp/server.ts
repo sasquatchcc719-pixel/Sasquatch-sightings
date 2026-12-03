@@ -623,6 +623,9 @@ const framingOutput = z.object({
       caption: z.string(),
     })
     .nullable(),
+})
+
+const playbookOutput = z.object({
   playbook: z.string(),
   references: z.array(
     z.object({ title: z.string(), url: z.url(), use: z.string() }),
@@ -1544,7 +1547,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'get_daily_edit_framing',
     title: 'Review framing for a private daily content draft',
     description:
-      'Use for the owner’s job videos. Returns the current version, frame-change and source-cut times, the editing playbook, and a visual of the rendered sections when available. Use the Sightings review link to hear the video. Requires content:edit.',
+      'Use for the owner’s job videos. Returns the current version, frame-change and source-cut times and a visual of the rendered sections when available. Use the Sightings review link to hear the video. Requires content:edit.',
     inputSchema: z.object({ date: dateSchema }),
     outputSchema: framingOutput,
     async handler(input, extra) {
@@ -1567,8 +1570,6 @@ const toolDefinitions: ToolDefinition[] = [
           revision: draft?.revision ?? null,
           reviewUrl: `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?date=${date}#daily-edit-title`,
           plan: draft?.plan ?? null,
-          playbook: dailyEditingPlaybook,
-          references: editingReferences,
         }),
         jpeg,
       )
@@ -1591,6 +1592,23 @@ const toolDefinitions: ToolDefinition[] = [
       const queued = await queueReframe(db, row, command, actor.subject)
       if (queued.status !== 202) throw new Error(queued.error)
       return toolResult({ revision: queued.revision, status: 'queued' })
+    },
+  },
+  {
+    name: 'get_content_editing_playbook',
+    title: 'Open the Sasquatch editing playbook',
+    description:
+      'Optional reference for editing and storytelling. Open it when the owner asks for the guide or when you want help with a specific editorial decision. Includes examples and source links. Requires content:edit.',
+    inputSchema: z.object({}),
+    outputSchema: playbookOutput,
+    async handler(_input, extra) {
+      contentActor(extra)
+      return toolResult(
+        playbookOutput.parse({
+          playbook: dailyEditingPlaybook,
+          references: editingReferences,
+        }),
+      )
     },
   },
 ]
