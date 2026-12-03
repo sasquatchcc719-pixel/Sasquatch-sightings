@@ -91,6 +91,7 @@ export async function queueReframe(
     remove_music: input.removeMusic,
     plan: {
       ...row.plan,
+      ...input.story,
       layout: input.layout,
       frames,
       dissolves,

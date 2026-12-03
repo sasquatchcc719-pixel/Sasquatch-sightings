@@ -133,6 +133,7 @@ describe('Sasquatch read-only MCP server', () => {
     )
 
     expect(preview?.outputSchema?.properties).toHaveProperty('plan')
+    expect(preview?.outputSchema?.properties).toHaveProperty('fieldNotes')
     expect(preview?.outputSchema?.properties).not.toHaveProperty('playbook')
     expect(preview?.outputSchema?.properties).not.toHaveProperty('references')
     expect(playbook?.annotations?.readOnlyHint).toBe(true)

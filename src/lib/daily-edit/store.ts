@@ -153,6 +153,40 @@ export async function sourcesStillCleared(
   )
 }
 
+// Read the notes for the jobs used by this cut, plus the clip numbers they describe.
+export async function draftFieldNotes(
+  db: EditDb,
+  row: Pick<EditRow, 'service_date' | 'plan' | 'sources'>,
+) {
+  if (!row.plan || !row.sources.length) return []
+  const permissions = new Map(
+    row.sources.map(({ appointmentId, permissionAt }) => [
+      appointmentId,
+      permissionAt,
+    ]),
+  )
+  const { data, error } = await db
+    .from('ops_appointments')
+    .select(
+      'id, ops_job_field_notes(note), ops_job_capture_permissions!inner(confirmed_at)',
+    )
+    .eq('appointment_date', row.service_date)
+    .eq('kind', 'service')
+    .in('id', [...permissions.keys()])
+  if (error) throw error
+  const { shots } = row.plan
+  return data.flatMap((job) => {
+    const permissionAt = first(job.ops_job_capture_permissions)?.confirmed_at
+    const note = first(job.ops_job_field_notes)?.note?.trim().slice(0, 1600)
+    if (!note || !permissionAt || permissions.get(job.id) !== permissionAt)
+      return []
+    const clips = shots.flatMap(({ asset }, index) =>
+      row.sources[asset]?.appointmentId === job.id ? [index + 1] : [],
+    )
+    return clips.length ? [{ note, clips }] : []
+  })
+}
+
 export async function dailyEditView(
   db: EditDb,
   row: EditRow | null,

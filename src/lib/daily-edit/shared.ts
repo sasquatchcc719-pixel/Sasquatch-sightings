@@ -27,6 +27,9 @@ export const dissolveTimes = z
 export const musicStartSeconds = z.number().min(0).max(3600)
 export const MAX_TIMED_TEXT = 6
 export const MAX_TIMED_TEXT_LENGTH = 64
+export const MAX_EDIT_HOOK_LENGTH = 55
+export const MAX_EDIT_TAKEAWAY_LENGTH = 85
+const MAX_POST_CAPTION_LENGTH = 800
 export const timedText = z
   .array(
     z.object({
@@ -60,9 +63,9 @@ export const dailyEditPlan = z.object({
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
-  hook: z.string().max(55),
-  takeaway: z.string().max(85),
-  caption: z.string().max(800),
+  hook: z.string().max(MAX_EDIT_HOOK_LENGTH),
+  takeaway: z.string().max(MAX_EDIT_TAKEAWAY_LENGTH),
+  caption: z.string().max(MAX_POST_CAPTION_LENGTH),
   track: z.string().nullable(),
   musicStart: musicStartSeconds.optional(),
   shots: z
@@ -93,6 +96,14 @@ export const dailyFramingInput = z.object({
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
+  story: z
+    .object({
+      hook: z.string().trim().min(1).max(MAX_EDIT_HOOK_LENGTH),
+      takeaway: z.string().trim().min(1).max(MAX_EDIT_TAKEAWAY_LENGTH),
+      caption: z.string().trim().min(1).max(MAX_POST_CAPTION_LENGTH),
+    })
+    .partial()
+    .optional(),
   removeMusic: z.boolean(),
   musicStart: musicStartSeconds.optional(),
 })

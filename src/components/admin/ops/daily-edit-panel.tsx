@@ -14,6 +14,8 @@ import {
   MAX_FRAME_CHANGES,
   MAX_TIMED_TEXT,
   MAX_TIMED_TEXT_LENGTH,
+  MAX_EDIT_HOOK_LENGTH,
+  MAX_EDIT_TAKEAWAY_LENGTH,
   type ClipEffect,
   type DailyEditLayout,
   type DailyFramingInput,
@@ -66,6 +68,8 @@ function FramingEditor({
     (plan.timedText ?? []).map((cue, key) => ({ ...cue, key })),
   )
   const nextTextKey = useRef(storyText.length)
+  const [hook, setHook] = useState(plan.hook)
+  const [takeaway, setTakeaway] = useState(plan.takeaway)
   const [effects, setEffects] = useState(plan.clipEffects ?? [])
   const control = 'bg-background border-input h-9 rounded-md border px-2'
   const options = Object.entries(dailyEditLayoutLabels).map(
@@ -187,6 +191,7 @@ function FramingEditor({
             end,
             text,
           })),
+          story: { hook, takeaway },
           clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
           removeMusic,
           ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
@@ -319,6 +324,17 @@ function FramingEditor({
       )}
       <fieldset className="space-y-3 border-t pt-3" disabled={busy}>
         <legend className="pr-2 text-sm font-semibold">On-screen text</legend>
+        <label className="grid gap-1 text-sm">
+          Opening
+          <input
+            type="text"
+            value={hook}
+            onChange={(event) => setHook(event.target.value)}
+            className={control}
+            maxLength={MAX_EDIT_HOOK_LENGTH}
+            required
+          />
+        </label>
         {storyText.map(({ key, start, end, text }, index) => (
           <div key={key} className="space-y-2 rounded-md border p-2">
             <label className="grid gap-1 text-sm">
@@ -387,6 +403,17 @@ function FramingEditor({
             </div>
           </div>
         ))}
+        <label className="grid gap-1 text-sm">
+          Closing
+          <input
+            type="text"
+            value={takeaway}
+            onChange={(event) => setTakeaway(event.target.value)}
+            className={control}
+            maxLength={MAX_EDIT_TAKEAWAY_LENGTH}
+            required
+          />
+        </label>
         <Button
           type="button"
           size="sm"

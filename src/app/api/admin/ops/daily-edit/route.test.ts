@@ -147,6 +147,26 @@ describe('daily edit approval boundary', () => {
         )
       ).status,
     ).toBe(400)
+
+    const story = { hook: 'An old cabin, one last clean.' }
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            layout: plan.layout,
+            removeMusic: false,
+            story,
+          }),
+        )
+      ).status,
+    ).toBe(202)
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        plan: { ...plan, ...story, frames: [], dissolves: [] },
+      }),
+    )
   })
 
   it('lets an editor hold an unapproved draft with identifying details', async () => {
