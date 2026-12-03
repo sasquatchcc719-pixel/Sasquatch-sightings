@@ -1,0 +1,13 @@
+**
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!scripts
+!scripts/run-daily-edit.ts
+!src
+!src/lib
+!src/lib/**
+!src/supabase
+!src/supabase/**
+!public
+!public/sasquatch-website-logo.png

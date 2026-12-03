@@ -1,0 +1,25 @@
+FROM node:24-trixie-slim AS dependencies
+
+WORKDIR /worker
+COPY package.json pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+
+# FFmpeg 8 supports the scale options used for HDR and portrait framing.
+FROM ubuntu:26.04
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
+
+ENV NODE_ENV=production
+WORKDIR /worker
+COPY --from=dependencies /worker/node_modules ./node_modules
+COPY tsconfig.json ./
+COPY scripts/run-daily-edit.ts ./scripts/
+COPY src/lib ./src/lib
+COPY src/supabase ./src/supabase
+COPY public/sasquatch-website-logo.png ./public/
+
+USER 10001:10001
+CMD ["node", "--import", "tsx", "scripts/run-daily-edit.ts", "--watch"]
