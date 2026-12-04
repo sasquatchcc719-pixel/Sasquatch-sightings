@@ -9,22 +9,49 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  let access
   try {
-    await requireAnyRole(['admin', 'owner', 'tech'])
+    access = await requireAnyRole(['admin', 'owner', 'tech'])
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  let vehicle: { id: string; name: string } | null = null
+  const assignedOnly = request.nextUrl.searchParams.get('scope') === 'assigned'
+  if (assignedOnly) {
+    if (!access.staff?.id)
+      return NextResponse.json({ assets: [], vehicle: null })
+    const assigned = await supabase
+      .from('fleet_dispatch_tracking')
+      .select('tracker_id,fleet_trackers!inner(id,name,enabled)')
+      .eq('staff_user_id', access.staff.id)
+      .eq('fleet_trackers.enabled', true)
+      .maybeSingle()
+    if (assigned.error)
+      return NextResponse.json(
+        { error: 'Unable to load assigned vehicle' },
+        { status: 503 },
+      )
+    const tracker = Array.isArray(assigned.data?.fleet_trackers)
+      ? assigned.data.fleet_trackers[0]
+      : assigned.data?.fleet_trackers
+    if (!tracker) return NextResponse.json({ assets: [], vehicle: null })
+    vehicle = { id: tracker.id, name: tracker.name }
+  }
+  let assets = supabase
     .from('fleet_assets')
     .select('id, name, asset_type, meter_type, current_meter, image_url')
     .eq('active', true)
-    .order('name', { ascending: true })
+  if (assignedOnly) assets = assets.eq('vehicle_tracker_id', vehicle!.id)
+  const { data, error } = await assets.order('name', { ascending: true })
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
-  return NextResponse.json({ assets: data ?? [] })
+  return NextResponse.json(
+    { assets: data ?? [], ...(assignedOnly ? { vehicle } : {}) },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  )
 }
 
 export async function POST(request: NextRequest) {
@@ -43,6 +70,35 @@ export async function POST(request: NextRequest) {
       { error: 'assetId and a valid reading are required' },
       { status: 400 },
     )
+  }
+
+  if (body.context === 'clock_in') {
+    if (!access.staff?.id || typeof body.vehicleTrackerId !== 'string')
+      return NextResponse.json(
+        {
+          error:
+            'Your vehicle assignment changed. Refresh before logging hours.',
+        },
+        { status: 409 },
+      )
+    const result = await supabase.rpc('log_assigned_vehicle_meter', {
+      p_asset_id: assetId,
+      p_reading: reading,
+      p_staff_user_id: access.staff.id,
+      p_actor_user_id: access.id,
+      p_tracker_id: body.vehicleTrackerId,
+    })
+    if (result.error)
+      return NextResponse.json(
+        {
+          error:
+            result.error.code === '22023'
+              ? 'Check the reading and your current vehicle assignment, then refresh.'
+              : 'Unable to save vehicle reading.',
+        },
+        { status: result.error.code === '22023' ? 409 : 503 },
+      )
+    return NextResponse.json({ ok: true })
   }
 
   const { data: asset } = await supabase

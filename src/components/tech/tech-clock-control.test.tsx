@@ -188,3 +188,120 @@ describe('TechClockControl truck reminder', () => {
     },
   )
 })
+
+describe('vehicle-specific clock-in meters', () => {
+  function setup(vehicle: string, assets: unknown[]) {
+    const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (url === '/api/field/fleet?scope=assigned')
+        return Response.json({
+          vehicle: { id: vehicle, name: vehicle },
+          assets,
+        })
+      if (url === '/api/field/fleet' && init?.method === 'POST')
+        return Response.json({ ok: true })
+      return Response.json(
+        init?.method === 'POST'
+          ? clockStatus('active')
+          : { entry: null, recentClockOut: null },
+      )
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(<TechClockControl />)
+    return fetch
+  }
+  it('shows the van assignment and skips box-truck machine hours', async () => {
+    const fetch = setup('Van', [])
+    expect(await screen.findByText('Vehicle: Van')).toBeVisible()
+    fireEvent.click(await screen.findByRole('button', { name: 'Clock In' }))
+    await screen.findByRole('button', { name: 'Start Break' })
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.filter(
+          ([url]) => url === '/api/field/fleet?scope=assigned',
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    )
+    expect(screen.queryByText(/machine hours/)).not.toBeInTheDocument()
+    expect(
+      fetch.mock.calls.some(
+        ([url, init]) => url === '/api/field/fleet' && !init?.method,
+      ),
+    ).toBe(false)
+  })
+  it('labels box-truck hours and submits the captured vehicle with the meter', async () => {
+    const fetch = setup('Box Truck', [
+      {
+        id: 'machine',
+        name: 'Sapphire Scientific 370SS',
+        meter_type: 'hours',
+        current_meter: 1500,
+      },
+    ])
+    fireEvent.click(await screen.findByRole('button', { name: 'Clock In' }))
+    expect(await screen.findByText('Box Truck · machine hours')).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/Sapphire Scientific 370SS/), {
+      target: { value: '1501' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }))
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/field/fleet',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            context: 'clock_in',
+            vehicleTrackerId: 'Box Truck',
+            assetId: 'machine',
+            reading: 1501,
+          }),
+        }),
+      ),
+    )
+  })
+})
+
+it('records a van counter independently without copying the box-truck reading', async () => {
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (url === '/api/field/fleet?scope=assigned')
+      return Response.json({
+        vehicle: { id: 'van', name: 'Van' },
+        assets: [
+          {
+            id: 'van-machine',
+            name: 'Van Truckmount',
+            meter_type: 'hours',
+            current_meter: null,
+          },
+        ],
+      })
+    if (url === '/api/field/fleet' && init?.method === 'POST')
+      return Response.json({ ok: true })
+    return Response.json(
+      init?.method === 'POST'
+        ? clockStatus('active')
+        : { entry: null, recentClockOut: null },
+    )
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<TechClockControl />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clock In' }))
+  expect(await screen.findByText('Van · machine hours')).toBeVisible()
+  const input = screen.getByLabelText(/Van Truckmount/)
+  expect(input).toHaveValue(null)
+  fireEvent.change(input, { target: { value: '2500' } })
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }))
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/field/fleet',
+      expect.objectContaining({
+        body: JSON.stringify({
+          context: 'clock_in',
+          vehicleTrackerId: 'van',
+          assetId: 'van-machine',
+          reading: 2500,
+        }),
+      }),
+    ),
+  )
+  expect(screen.queryByText(/Sapphire/)).not.toBeInTheDocument()
+})

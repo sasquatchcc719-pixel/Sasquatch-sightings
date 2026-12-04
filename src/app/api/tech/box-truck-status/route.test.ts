@@ -90,6 +90,7 @@ it('limits the live arrival window to David and his assigned truck and job', asy
     'fleet_dispatch_tracking.staff_user_id',
     'david-staff-id',
   )
+  expect(trackers.eq).not.toHaveBeenCalledWith('name', expect.anything())
   expect(links.eq).toHaveBeenCalledWith('tracker_id', truck.id)
   expect(links.in).toHaveBeenCalledWith(
     'ops_appointments.assigned_staff_user_id',

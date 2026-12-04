@@ -45,7 +45,7 @@ const request = () =>
 
 const tracker = (temperatureF: number, previous: 'low' | 'high' | null) => ({
   id: 'truck',
-  name: "David's Box Truck",
+  name: 'Box Truck',
   probe_temperature_c: (temperatureF - 32) / 1.8,
   probe_received_at: '2026-11-17T18:00:00Z',
   temperature_low_f: 31,

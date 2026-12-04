@@ -27,8 +27,9 @@
 #include "tls_root.h"
 #include "temperature_probe.h"
 
-// Waveshare V2 schematic; these differ from older board revisions.
-constexpr int MODEM_RX = 17, MODEM_TX = 18, MODEM_POWER = 21, STATUS_LED = 38;
+#include "board_profile.h"
+constexpr int MODEM_RX = TrackerBoard::MODEM_RX, MODEM_TX = TrackerBoard::MODEM_TX;
+constexpr int MODEM_POWER = 21, STATUS_LED = 38; // Waveshare-only below.
 constexpr size_t QUEUE_SIZE = 5000, BATCH_SIZE = 32;
 constexpr size_t TEMPERATURE_QUEUE_SIZE = 576, TEMPERATURE_BATCH_SIZE = 32;
 constexpr uint32_t RECORD_MAGIC = 0x53515431;
@@ -359,6 +360,11 @@ void pollGps() {
   if (!modemReady) {
     if (command("AT").indexOf("OK") < 0) return;
     command("ATE0");
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+    // These are MODEM GPIO commands, not ESP32 GPIO1.
+    if (command("AT+CGDRT=1,1").indexOf("OK") < 0 ||
+        command("AT+CGSETV=1,1").indexOf("OK") < 0) return;
+#endif
     command("AT+CGNSSTST=0"); // Keep AT polling free of unsolicited NMEA output.
     // The modem can stay powered across an ESP32 reset: do not assume GNSS is off.
     String power = command("AT+CGNSSPWR?");
@@ -399,15 +405,23 @@ void pollGps() {
   }
 }
 float readBattery() {
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+  // Manufacturer's 2:1 divider. USB power may make this unavailable.
+  float volts = analogReadMilliVolts(8) * 0.002f;
+  return volts >= 2 && volts <= 4.35f ? volts : NAN;
+#else
   Wire.beginTransmission(0x36); Wire.write(0x02);
   if (Wire.endTransmission(false) || Wire.requestFrom(0x36, 2) != 2) return NAN;
   uint16_t raw = (Wire.read() << 8) | Wire.read();
   float volts = raw * 0.000078125f;
   return volts >= 2 && volts <= 5 ? volts : NAN;
+#endif
 }
 bool freshFix() { return gpsFix && millis() - lastFixMs < 5000; }
 void printStatus(const char *event = "status") {
   JsonDocument doc;
+  doc["board"] = TrackerBoard::NAME;
+  doc["psramBytes"] = ESP.getPsramSize();
   doc["event"] = event; doc["firmware"] = FIRMWARE; doc["bootId"] = bootId;
   doc["uptimeMs"] = millis(); doc["resetReason"] = int(esp_reset_reason());
   doc["otaState"] = TrackerOta::status; doc["otaSequence"] = FIRMWARE_SEQUENCE;
@@ -455,7 +469,7 @@ void printStatus(const char *event = "status") {
   }
 }
 void connectWifi() {
-  if (!configured) return;
+  if (!configured || ssid.isEmpty()) return;
   wifiSuspendedForCellular = false;
   WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true);
   WiFi.disconnect();
@@ -552,6 +566,16 @@ void processSerial() {
       }
       Serial.println("{\"event\":\"diagnostics_end\"}"); continue;
     }
+    if (action == "modemDiagnostic") {
+      JsonDocument report;
+      report["event"] = "modem_diagnostic";
+      report["model"] = command("AT+CGMM");
+      report["sim"] = command("AT+CPIN?");
+      report["registration"] = command("AT+CEREG?");
+      report["signal"] = command("AT+CSQ");
+      report["gnssPower"] = command("AT+CGNSSPWR?");
+      serializeJson(report, Serial); Serial.println(); continue;
+    }
     if (action == "gpsDiagnostic") {
       String response = command("AT+CGPSINFO", 5000);
       GpsFix fix;
@@ -582,7 +606,7 @@ void processSerial() {
     if (action == "configure") {
       String newSsid = doc["ssid"] | "", newPassword = doc["password"] | "";
       String newEndpoint = doc["endpoint"] | DEFAULT_ENDPOINT, newToken = doc["token"] | "";
-      if (!doc["password"].is<const char *>() || newSsid.isEmpty() || newSsid.length() > 32 ||
+      if (!doc["password"].is<const char *>() || newSsid.length() > 32 ||
           newPassword.length() > 63 || !validToken(newToken) ||
           newToken.indexOf('\r') >= 0 || newToken.indexOf('\n') >= 0 || !validEndpoint(newEndpoint)) {
         Serial.println("{\"event\":\"error\",\"error\":\"invalid_configuration\"}"); continue;
@@ -747,10 +771,35 @@ void setup() {
   Serial.setRxBufferSize(2048);
   Serial.begin(4000000);
   makeBootId();
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+  pinMode(42, OUTPUT); digitalWrite(42, HIGH); // Maximum supply capability.
+  pinMode(7, OUTPUT); digitalWrite(7, LOW); // Modem DTR awake.
+  pinMode(46, OUTPUT); digitalWrite(46, LOW);
+#else
   pinMode(MODEM_POWER, OUTPUT); digitalWrite(MODEM_POWER, HIGH);
+#endif
   modem.setRxBufferSize(2048); modem.begin(115200, SERIAL_8N1, MODEM_RX, MODEM_TX);
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+  // Do not toggle PWRKEY on an already-running modem after an ESP-only reset.
+  if (command("AT", 1000).indexOf("OK") < 0) {
+    // The modem may still be in CMUX after an ESP-only reset. Try leaving
+    // that mode before pulsing the key, which could otherwise turn it off.
+    const uint8_t closeChannels[][6] = {
+      {0xf9, 0x07, 0x53, 0x01, 0x3f, 0xf9}, {0xf9, 0x0b, 0x53, 0x01, 0xb8, 0xf9}
+    };
+    for (const auto &frame : closeChannels) { modem.write(frame, sizeof(frame)); modem.flush(); delay(150); }
+    const uint8_t closeMux[] = {0xf9, 0x03, 0xef, 0x05, 0xc3, 0x01, 0xf2, 0xf9};
+    modem.write(closeMux, sizeof(closeMux)); modem.flush(); delay(300);
+    if (command("AT", 1000).indexOf("OK") < 0) {
+      delay(100); digitalWrite(46, HIGH); delay(100); digitalWrite(46, LOW);
+      delay(3000);
+    }
+  }
+  analogSetPinAttenuation(8, ADC_11db);
+#else
   Wire.begin(15, 16); Wire.setTimeOut(50);
-  TemperatureProbe::bus.begin(TemperatureProbe::PIN);
+#endif
+  TemperatureProbe::begin();
   preferences.begin("sq-tracker", false);
   diagnosticsEnabled = preferences.getBool("diagnostics", false);
   diagnosticsUntil = millis() + 1800000;
@@ -758,7 +807,7 @@ void setup() {
   if (!deserializeJson(stored, preferences.getString("config", ""))) {
     ssid = stored["ssid"] | ""; password = stored["password"] | "";
     endpoint = stored["endpoint"] | DEFAULT_ENDPOINT; token = stored["token"] | "";
-    configured = !ssid.isEmpty() && validToken(token) && validEndpoint(endpoint);
+    configured = validToken(token) && validEndpoint(endpoint);
   }
   initQueue();
   initTemperatureQueue();
@@ -822,6 +871,7 @@ void loop() {
   hadInternet = internetReady();
   if (internetReady() && int32_t(millis() - nextPostMs) >= 0) postTelemetry();
   if (millis() - lastStatusMs >= 10000) { lastStatusMs = millis(); printStatus(); }
+#ifndef SASQUATCH_LILYGO_SIM7670G_S3
   // Low-brightness status: purple needs setup; blue waiting Internet; yellow waiting GPS;
   // green has a fresh fix; red signals persistent upload/storage failure.
   static uint32_t ledAt = 0;
@@ -833,5 +883,6 @@ void loop() {
     else if (!freshFix()) rgbLedWrite(STATUS_LED, 12, 8, 0);
     else rgbLedWrite(STATUS_LED, 0, 12, 0);
   }
+#endif
   delay(5);
 }

@@ -96,6 +96,14 @@ export function TechClockControl() {
   const [truckWeather, setTruckWeather] = useState<TruckWeather | null>(null)
   const [weatherLoading, setWeatherLoading] = useState(false)
 
+  const [assignedVehicle, setAssignedVehicle] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const [meterVehicle, setMeterVehicle] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const [meterAssets, setMeterAssets] = useState<MeterAsset[] | null>(null)
   const [meterValues, setMeterValues] = useState<Record<string, string>>({})
   const [meterSaving, setMeterSaving] = useState(false)
@@ -142,6 +150,29 @@ export function TechClockControl() {
     setRecentClockOut(status.recentClockOut ?? null)
   }, [])
 
+  const loadMeterAssets = useCallback(async (showPrompt = true) => {
+    try {
+      const res = await fetchWithTimeout('/api/field/fleet?scope=assigned', {
+        cache: 'no-store',
+      })
+      if (!res.ok) throw new Error('Vehicle unavailable')
+      const payload = await res.json()
+      setAssignedVehicle(payload.vehicle ?? null)
+      const assets = ((payload.assets ?? []) as MeterAsset[]).filter(
+        (a) => a.meter_type !== 'none',
+      )
+      if (showPrompt) {
+        setMeterVehicle(payload.vehicle ?? null)
+        setMeterAssets(assets.length ? assets : null)
+        setMeterValues({})
+        setMeterError(null)
+      }
+    } catch {
+      setAssignedVehicle(null)
+      if (showPrompt) setMeterAssets(null)
+    }
+  }, [])
+
   const loadStatus = useCallback(
     async (options?: { quiet?: boolean }) => {
       try {
@@ -151,6 +182,7 @@ export function TechClockControl() {
         const payload = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(payload.error || 'Unable to load clock')
         applyStatus(payload)
+        void loadMeterAssets(false)
         if (!options?.quiet) setError(null)
       } catch (loadError) {
         if (options?.quiet) return
@@ -163,7 +195,7 @@ export function TechClockControl() {
         setLoading((current) => (current === 'status' ? null : current))
       }
     },
-    [applyStatus],
+    [applyStatus, loadMeterAssets],
   )
 
   // Initial load, then keep the phone honest: re-check whenever the tab comes
@@ -225,23 +257,6 @@ export function TechClockControl() {
     recentClockOut !== null &&
     nowMs < new Date(recentClockOut.clockInAllowedAt).getTime()
 
-  async function loadMeterAssets() {
-    try {
-      const res = await fetch('/api/field/fleet', { cache: 'no-store' })
-      const payload = await res.json().catch(() => ({}))
-      const assets = ((payload.assets ?? []) as MeterAsset[]).filter(
-        (a) => a.meter_type !== 'none',
-      )
-      if (assets.length > 0) {
-        setMeterAssets(assets)
-        setMeterValues({})
-        setMeterError(null)
-      }
-    } catch {
-      // Non-critical — the tech can still log hours later from Gears/Admin.
-    }
-  }
-
   async function submitMeters() {
     if (!meterAssets) return
     setMeterSaving(true)
@@ -255,6 +270,8 @@ export function TechClockControl() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            context: 'clock_in',
+            vehicleTrackerId: meterVehicle?.id,
             assetId: e.asset.id,
             reading: Number(e.value),
           }),
@@ -411,6 +428,11 @@ export function TechClockControl() {
                     ? 'Clocked Out'
                     : 'Time Clock'}
             </p>
+            {assignedVehicle && (
+              <p className="truncate text-xs text-emerald-300">
+                Vehicle: {assignedVehicle.name}
+              </p>
+            )}
             <p className="font-mono text-sm font-semibold text-white">
               {isLoadingStatus
                 ? 'Loading...'
@@ -589,15 +611,19 @@ export function TechClockControl() {
         <div className="fixed inset-0 z-[230] flex items-end justify-center bg-black/70 p-4 sm:items-center">
           <div className="w-full max-w-sm space-y-3 rounded-2xl border border-white/10 bg-slate-900 p-4">
             <p className="text-sm font-semibold text-white">
-              Log today&apos;s machine hours
+              {meterVehicle?.name ?? 'Vehicle'} · machine hours
             </p>
             {meterAssets.map((a) => (
               <div key={a.id} className="space-y-1">
-                <label className="text-xs text-slate-400">
+                <label
+                  htmlFor={`meter-${a.id}`}
+                  className="text-xs text-slate-400"
+                >
                   {a.name} —{' '}
                   {a.meter_type === 'hours' ? 'engine hours' : 'odometer miles'}
                 </label>
                 <input
+                  id={`meter-${a.id}`}
                   type="number"
                   inputMode="decimal"
                   value={meterValues[a.id] ?? ''}

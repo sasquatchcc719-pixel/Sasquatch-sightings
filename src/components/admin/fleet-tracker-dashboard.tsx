@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import FleetDriverAssignments from './fleet-driver-assignments'
 import { useQuery } from '@tanstack/react-query'
 import {
   ChevronLeft,
@@ -320,6 +321,9 @@ export default function FleetTrackerDashboard({
             </button>
           ))}
         </div>
+      )}
+      {isToday && trackers.length > 0 && (
+        <FleetDriverAssignments trackers={trackers} />
       )}
       {unmapped.length > 0 && (
         <div

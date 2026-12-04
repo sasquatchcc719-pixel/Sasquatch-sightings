@@ -40,7 +40,7 @@ describe('calendar dispatch panel', () => {
         Response.json({
           trackers: [
             {
-              name: "David's Box Truck",
+              name: 'Box Truck',
               enabled: true,
               gps_fix: true,
               last_seen_at: now,
@@ -70,7 +70,7 @@ describe('calendar dispatch panel', () => {
         Response.json({
           trackers: [
             {
-              name: "David's Box Truck",
+              name: 'Box Truck',
               enabled: true,
               gps_fix: true,
               last_seen_at: now,

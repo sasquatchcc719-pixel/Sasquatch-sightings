@@ -75,7 +75,7 @@ describe('box truck display temperature', () => {
       createHash('sha256').update(token).digest('hex'),
     )
     expect(await response.json()).toMatchObject({
-      vehicle: "David's Box Truck",
+      vehicle: 'Box Truck',
       temperatureF: 50,
       lowF: 35,
       highF: 90,

@@ -30,7 +30,7 @@ beforeEach(() => {
 it('adds active trip details without exposing the private arrival token', async () => {
   const tracker = {
     id: 'tracker-1',
-    name: "David's Box Truck",
+    name: 'Box Truck',
     enabled: true,
   }
   mocks.order.mockResolvedValue({ data: [tracker], error: null })
@@ -48,7 +48,7 @@ it('adds active trip details without exposing the private arrival token', async 
   expect(body.travelProgress).toMatchObject({ progressPercent: 80 })
   expect(mocks.progress).toHaveBeenCalledWith(
     expect.objectContaining({ from: mocks.from }),
-    tracker,
+    expect.objectContaining(tracker),
   )
   expect(JSON.stringify(body)).not.toContain('token_hash')
 })
@@ -62,4 +62,43 @@ it('never exposes token hashes through the dashboard API', async () => {
   expect(mocks.guard).toHaveBeenCalledWith(['admin', 'owner', 'dispatcher'])
   expect(mocks.select.mock.calls[0][0]).not.toContain('token_hash')
   expect(mocks.select.mock.calls[0][0]).not.toBe('*')
+})
+it('follows David to the van and returns the driver separately from the vehicle name', async () => {
+  mocks.order.mockResolvedValue({
+    data: [
+      {
+        id: 'box',
+        name: 'Box Truck',
+        enabled: true,
+        fleet_dispatch_tracking: [],
+      },
+      {
+        id: 'van',
+        name: 'Van',
+        enabled: true,
+        fleet_dispatch_tracking: [
+          {
+            staff_user_id: 'david',
+            staff_users: { display_name: 'David Gonzalez' },
+          },
+        ],
+      },
+    ],
+    error: null,
+  })
+  const response = await GET(
+    new NextRequest('https://example.test/api/admin/fleet/trackers?activity=1'),
+  )
+  const body = await response.json()
+  expect(body.travelTrackerId).toBe('van')
+  expect(body.trackers[1]).toMatchObject({
+    name: 'Van',
+    driverId: 'david',
+    driverName: 'David Gonzalez',
+  })
+  expect(body.trackers[1]).not.toHaveProperty('fleet_dispatch_tracking')
+  expect(mocks.progress).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ id: 'van' }),
+  )
 })

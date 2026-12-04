@@ -1,4 +1,4 @@
-export const BOX_TRUCK_NAME = "David's Box Truck"
+export const BOX_TRUCK_NAME = 'Box Truck'
 export const PROBE_STALE_MS = 5 * 60_000
 export const TEMPERATURE_ALARM_HYSTERESIS_F = 2
 

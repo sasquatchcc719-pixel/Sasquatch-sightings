@@ -35,6 +35,8 @@ export const trackerTelemetrySchema = z.object({
 })
 
 export type FleetTracker = {
+  driverId?: string | null
+  driverName?: string | null
   id: string
   name: string
   enabled: boolean

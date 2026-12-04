@@ -10,7 +10,7 @@
 extern "C" bool verifyRollbackLater() { return true; }
 
 namespace TrackerOta {
-constexpr char BOARD[] = "ESP32-S3-SIM7670G-4G-V2";
+constexpr const char *BOARD = TrackerBoard::NAME;
 constexpr char URL[] = "https://sightings.sasquatchcarpet.com/api/devices/trackers/firmware";
 Preferences state;
 bool pending = false, controlHealthy = false, confirmed = false;

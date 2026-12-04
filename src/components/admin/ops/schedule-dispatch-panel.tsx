@@ -26,6 +26,7 @@ function BoxTruckTravelStatus() {
     queryKey: ['fleet-travel-status'],
     queryFn: async (): Promise<{
       trackers: FleetTracker[]
+      travelTrackerId?: string | null
       hangingDoors?: boolean
       travelProgress?: BoxTruckTravelProgress
     }> => {
@@ -38,7 +39,9 @@ function BoxTruckTravelStatus() {
     refetchInterval: 10_000,
     retry: false,
   })
-  const tracker = data?.trackers?.find((item) => item.name === BOX_TRUCK_NAME)
+  const tracker =
+    data?.trackers?.find((item) => item.id === data.travelTrackerId) ??
+    data?.trackers?.find((item) => item.name === BOX_TRUCK_NAME)
   if (!tracker) return null
   const status = isError
     ? 'Status unavailable'
@@ -57,7 +60,9 @@ function BoxTruckTravelStatus() {
         <span className="truncate">
           {data?.hangingDoors && !isError
             ? 'David · Hanging door flyers'
-            : 'David’s box truck'}
+            : tracker.driverName
+              ? `${tracker.name} · ${tracker.driverName}`
+              : tracker.name}
         </span>
         <span className="text-muted-foreground shrink-0">· {status}</span>
       </div>

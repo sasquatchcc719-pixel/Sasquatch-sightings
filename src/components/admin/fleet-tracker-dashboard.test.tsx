@@ -8,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import FleetTrackerDashboard from './fleet-tracker-dashboard'
+vi.mock('./fleet-driver-assignments', () => ({ default: () => null }))
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('next/dynamic', () => ({
   default: () =>

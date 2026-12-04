@@ -169,7 +169,7 @@ Release procedure (run from the repository; Arduino CLI and pinned core/librarie
 ```bash
 node hardware/waveshare-tracker/tools/firmware-release.mjs \
   --version sasquatch-waveshare-v2/0.4.2 --sequence 4 \
-  --tracker "David's Box Truck" \
+  --tracker "Box Truck" \
   --key /absolute/private/path/ota-signing.pem \
   --env /absolute/private/path/service.env
 ```

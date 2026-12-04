@@ -11,6 +11,9 @@ inline void error(const char *message, esp_err_t code = ESP_FAIL) {
   serializeJson(reply, Serial); Serial.println();
 }
 inline bool start() {
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+  error("camera_not_configured_for_this_board"); return false;
+#else
   if (ready) return true;
   if (!psramFound()) { error("psram_unavailable"); return false; }
   camera_config_t config = {};
@@ -31,6 +34,7 @@ inline bool start() {
   ready = true;
   delay(300); // Allow automatic exposure to begin settling.
   return true;
+#endif
 }
 inline void stop() {
   if (ready) esp_camera_deinit();

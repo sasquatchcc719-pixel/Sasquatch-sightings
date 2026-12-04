@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Truck } from 'lucide-react'
 import type { BoxTruckStatus } from '@/app/api/tech/box-truck-status/route'
-import { BOX_TRUCK_NAME } from '@/lib/truck-temperature'
 
 const mountainTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Denver',
@@ -34,7 +33,7 @@ export function BoxTruckStatusCard() {
 
   return (
     <section
-      aria-label={BOX_TRUCK_NAME}
+      aria-label={data?.vehicleName ?? 'Assigned vehicle'}
       className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border border-emerald-300/25 bg-slate-900 px-4 py-3"
     >
       <div className="flex items-center gap-3">
@@ -42,7 +41,9 @@ export function BoxTruckStatusCard() {
           <Truck aria-hidden="true" className="size-5 text-emerald-300" />
         </div>
         <div>
-          <h2 className="text-sm font-semibold">{BOX_TRUCK_NAME}</h2>
+          <h2 className="text-sm font-semibold">
+            {data?.vehicleName ?? 'Assigned vehicle'}
+          </h2>
           <p className="mt-0.5 text-xs text-slate-300">{status}</p>
         </div>
       </div>

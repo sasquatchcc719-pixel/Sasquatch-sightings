@@ -337,3 +337,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - When Scout quotes below the $175 minimum, first suggest relevant additional cleaning and verify combined catalog pricing; offer the minimum charge alone after the customer declines extra work.
 
 - Serial flashing: wait for esptool to exit successfully and verify the flash hash before opening any serial monitor; concurrent port access can interrupt the transfer.
+
+- Fleet tracker names identify only the vehicle (Box Truck, Van); show the currently assigned technician separately and preserve historical trip operators.

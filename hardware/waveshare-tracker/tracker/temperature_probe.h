@@ -10,7 +10,17 @@ float celsius = NAN;
 uint32_t phaseStartedMs = 0;
 bool converting = false;
 
+void begin() {
+#ifndef SASQUATCH_LILYGO_SIM7670G_S3
+  bus.begin(PIN);
+#else
+  status = "not_configured";
+#endif
+}
 void poll(uint32_t now) {
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+  return; // No probe wired on H802; do not drive its camera SCCB pin.
+#endif
   if (now - phaseStartedMs < (converting ? 750u : 1000u)) return;
   phaseStartedMs = now;
 

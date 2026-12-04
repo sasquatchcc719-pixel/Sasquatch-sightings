@@ -7,7 +7,7 @@ const now = new Date('2026-11-13T16:00:00Z').getTime()
 const startedAt = '2026-11-13T15:30:00.000Z'
 const tracker: FleetTracker = {
   id: 'tracker-1',
-  name: "David's Box Truck",
+  name: 'Box Truck',
   enabled: true,
   firmware: null,
   battery_v: null,
