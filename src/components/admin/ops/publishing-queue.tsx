@@ -783,7 +783,7 @@ function AccountSettings({
       {target.credentialsReady &&
         (channel === 'google_business' || channel === 'youtube') && (
           <AuthorizedAccountPicker
-            key={channel}
+            key={`authorized:${channel}`}
             channel={channel}
             pending={pending}
             onSelect={({ accountId, label }) =>
