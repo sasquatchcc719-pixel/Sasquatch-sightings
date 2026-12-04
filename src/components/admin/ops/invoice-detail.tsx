@@ -332,6 +332,9 @@ const LINE_ITEM_INPUT_TONES = [
   'border-cyan-200 bg-cyan-50 text-cyan-950 focus-visible:ring-cyan-500/40',
 ]
 
+const SQUARE_SECONDARY_BUTTON_CLASS =
+  'h-auto min-h-11 min-w-0 gap-1.5 px-2 py-2 text-center text-xs leading-tight whitespace-normal sm:text-sm'
+
 function SquareLogoMark({ className = '' }: { className?: string }) {
   return (
     <span
@@ -1924,9 +1927,28 @@ export function InvoiceDetail({
   const lastSquareText = lastPaymentText(paymentTexts, 'square_payment_link')
   const lastVenmoText = lastPaymentText(paymentTexts, 'venmo_payment_link')
   const receiptEmail = customer?.email?.trim() ?? ''
+  const canEmailSquareLink =
+    status !== 'void' && invoice.payment_status === 'unpaid'
   const publishNeedsAttention = /needs? attention/i.test(publishMessage ?? '')
   const selectedLeadSource = leadSourceOptions.find(
     (option) => option.key === appointmentForm.lead_source_key,
+  )
+  const paymentLinkPhoneField = (
+    <div className="min-w-0">
+      <Label htmlFor="payment-link-phone" className="text-xs font-semibold">
+        Text payment link to
+      </Label>
+      <Input
+        id="payment-link-phone"
+        type="tel"
+        inputMode="tel"
+        placeholder="(719) 555-0123"
+        value={paymentLinkPhone}
+        onChange={(e) => setPaymentLinkPhone(e.target.value)}
+        aria-describedby={squareAmount ? 'payment-link-phone-help' : undefined}
+        className="mt-1 min-h-11 border-neutral-500/60"
+      />
+    </div>
   )
 
   return (
@@ -2614,72 +2636,78 @@ export function InvoiceDetail({
               ))}
             </div>
 
-            <div className="mt-4">
-              <Label
-                htmlFor="payment-link-phone"
-                className="text-xs font-semibold"
-              >
-                Text payment links to
-              </Label>
-              <Input
-                id="payment-link-phone"
-                type="tel"
-                inputMode="tel"
-                placeholder="(719) 555-0123"
-                value={paymentLinkPhone}
-                onChange={(e) => setPaymentLinkPhone(e.target.value)}
-                className="mt-1"
-              />
-              <p className="text-muted-foreground mt-1 text-xs">
-                Prefilled from the customer&apos;s number on file — edit it to
-                send the Square, Venmo, or QuickBooks link somewhere else.
-              </p>
-            </div>
-
             {squareAmount ? (
               <div className="mt-4 rounded-xl border border-black bg-neutral-950 p-3">
                 <p className="flex items-center gap-2 text-sm font-semibold text-white">
                   <SquareLogoMark className="h-4 w-4" />
                   Square Pay
                 </p>
-                <p className="mt-1 text-xs text-neutral-300">
-                  Tap the customer&apos;s card or send a secure checkout link.
-                </p>
-                <div className="mt-3 flex gap-2">
-                  <Button
-                    className="flex-1 gap-2 bg-emerald-500 text-white hover:bg-emerald-600"
-                    disabled={startingTap || paymentLinkLoading !== null}
-                    onClick={() => void chargeWithSquare()}
-                  >
-                    {startingTap ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <SquareLogoMark className="h-4 w-4" />
-                    )}
-                    {startingTap ? 'Opening…' : `Tap Card · $${squareAmount}`}
-                  </Button>
-                  <Button
-                    className="flex-1 gap-2 bg-white text-black hover:bg-neutral-200"
-                    disabled={startingTap || paymentLinkLoading !== null}
-                    onClick={() => void handleSendPaymentLink('square')}
-                  >
-                    {paymentLinkLoading === 'square' ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <SquareLogoMark className="h-4 w-4" />
-                    )}
-                    {paymentLinkLoading === 'square'
-                      ? 'Sending…'
-                      : lastSquareText
-                        ? 'Text Again'
-                        : 'Text Link'}
-                  </Button>
-                </div>
-                {status !== 'void' && invoice.payment_status === 'unpaid' ? (
-                  <div className="mt-3">
+                <div className="mt-3 rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-neutral-100">
+                  <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    {paymentLinkPhoneField}
                     <Button
                       type="button"
-                      className="w-full gap-2 bg-white text-black hover:bg-neutral-200"
+                      className="h-auto min-h-11 bg-white px-3 whitespace-normal text-black hover:bg-neutral-200"
+                      disabled={startingTap || paymentLinkLoading !== null}
+                      onClick={() => void handleSendPaymentLink('square')}
+                    >
+                      {paymentLinkLoading === 'square' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <MessageSquare className="h-4 w-4" />
+                      )}
+                      {paymentLinkLoading === 'square'
+                        ? 'Sending…'
+                        : lastSquareText
+                          ? 'Text Square Link Again'
+                          : 'Text Square Link'}
+                    </Button>
+                  </div>
+                  <p
+                    id="payment-link-phone-help"
+                    className="mt-2 text-xs text-neutral-400"
+                  >
+                    Square and Venmo payment texts use this number.
+                  </p>
+                  <PaymentTextLastSent send={lastSquareText} tone="dark" />
+                  {paymentLinkFeedback?.type === 'square' ? (
+                    <p
+                      role={paymentLinkFeedback.ok ? 'status' : 'alert'}
+                      className={`mt-2 text-sm ${paymentLinkFeedback.ok ? 'text-green-300' : 'text-red-300'}`}
+                    >
+                      {paymentLinkFeedback.message}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  className="mt-5 h-auto min-h-14 w-full bg-emerald-700 px-3 py-3 text-base font-semibold whitespace-normal text-white hover:bg-emerald-800"
+                  disabled={startingTap || paymentLinkLoading !== null}
+                  onClick={() => void chargeWithSquare()}
+                >
+                  {startingTap ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <SquareLogoMark className="h-4 w-4 shrink-0" />
+                  )}
+                  {startingTap ? 'Opening…' : `Tap Card · $${squareAmount}`}
+                </Button>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={`${SQUARE_SECONDARY_BUTTON_CLASS} border-neutral-600 bg-transparent text-neutral-200 hover:bg-neutral-800 hover:text-white`}
+                    disabled={startingTap || paymentLinkLoading !== null}
+                    onClick={() => void chargeWithSquare()}
+                    aria-describedby="square-manual-entry-help"
+                  >
+                    <Phone className="h-4 w-4" />
+                    <span>Manual Entry</span>
+                  </Button>
+                  {canEmailSquareLink ? (
+                    <Button
+                      type="button"
+                      className={`${SQUARE_SECONDARY_BUTTON_CLASS} bg-white text-black hover:bg-neutral-200`}
                       disabled={squareEmailBusy || !receiptEmail || saving}
                       onClick={() => void handleSquareEmail()}
                     >
@@ -2688,8 +2716,18 @@ export function InvoiceDetail({
                       ) : (
                         <Mail className="h-4 w-4" />
                       )}
-                      Email Square Link
+                      Email Link
                     </Button>
+                  ) : null}
+                </div>
+                <p
+                  id="square-manual-entry-help"
+                  className="mt-2 text-xs text-neutral-400"
+                >
+                  For phone payments, choose Manual Card Entry in Square.
+                </p>
+                {canEmailSquareLink ? (
+                  <>
                     {!receiptEmail ? (
                       <p className="mt-1 text-xs text-neutral-300">
                         Save a customer email to use this option.
@@ -2739,36 +2777,12 @@ export function InvoiceDetail({
                         {squareEmailFeedback.message}
                       </p>
                     ) : null}
-                  </div>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="mt-3 gap-1.5 border-neutral-600 bg-transparent text-neutral-200 hover:bg-neutral-800 hover:text-white"
-                  disabled={startingTap || paymentLinkLoading !== null}
-                  onClick={() => void chargeWithSquare()}
-                  aria-describedby="square-manual-entry-help"
-                >
-                  <Phone className="h-3.5 w-3.5" />
-                  Manual Card Entry
-                </Button>
-                <p
-                  id="square-manual-entry-help"
-                  className="mt-1 text-xs text-neutral-400"
-                >
-                  For phone payments, choose Manual Card Entry in Square.
-                </p>
-                <PaymentTextLastSent send={lastSquareText} tone="dark" />
-                {paymentLinkFeedback?.type === 'square' ? (
-                  <p
-                    className={`mt-2 text-sm ${paymentLinkFeedback.ok ? 'text-green-300' : 'text-red-300'}`}
-                  >
-                    {paymentLinkFeedback.message}
-                  </p>
+                  </>
                 ) : null}
               </div>
-            ) : null}
+            ) : (
+              <div className="mt-4">{paymentLinkPhoneField}</div>
+            )}
 
             <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
               <p className="flex items-center gap-2 text-sm font-semibold text-blue-950">
