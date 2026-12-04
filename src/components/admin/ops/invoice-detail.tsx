@@ -425,7 +425,11 @@ export function InvoiceDetail({
     ok: boolean
     message: string
   } | null>(null)
-  const [paymentLinkPhone, setPaymentLinkPhone] = useState('')
+  const [paymentLinkPhones, setPaymentLinkPhones] = useState<{
+    invoiceId: string
+    square?: string
+    venmo?: string
+  }>({ invoiceId })
   const [squareEmailPreview, setSquareEmailPreview] =
     useState<SquareEmailPreview | null>(null)
   const [squareEmailBusy, setSquareEmailBusy] = useState(false)
@@ -748,13 +752,6 @@ export function InvoiceDetail({
           }
           return { invoiceId, draft: savedNote?.note ?? '', saved: savedNote }
         })
-
-        const custForPhone = appt
-          ? Array.isArray(appt.ops_customers)
-            ? appt.ops_customers[0]
-            : appt.ops_customers
-          : null
-        setPaymentLinkPhone((prev) => prev || custForPhone?.phone || '')
 
         // Load GPS coordinates if they exist
         if (
@@ -1461,6 +1458,7 @@ export function InvoiceDetail({
 
   const handleSendPaymentLink = async (
     type: 'quickbooks' | 'square' | 'venmo',
+    phone?: string,
   ) => {
     setPaymentLinkLoading(type)
     setPaymentLinkFeedback(null)
@@ -1478,7 +1476,7 @@ export function InvoiceDetail({
                 : type === 'square'
                   ? 'square_payment_link'
                   : 'venmo_payment_link',
-            send_to_phone: paymentLinkPhone.trim() || undefined,
+            send_to_phone: phone?.trim() || undefined,
           }),
         },
       )
@@ -1933,23 +1931,36 @@ export function InvoiceDetail({
   const selectedLeadSource = leadSourceOptions.find(
     (option) => option.key === appointmentForm.lead_source_key,
   )
-  const paymentLinkPhoneField = (
-    <div className="min-w-0">
-      <Label htmlFor="payment-link-phone" className="text-xs font-semibold">
-        Text payment link to
-      </Label>
-      <Input
-        id="payment-link-phone"
-        type="tel"
-        inputMode="tel"
-        placeholder="(719) 555-0123"
-        value={paymentLinkPhone}
-        onChange={(e) => setPaymentLinkPhone(e.target.value)}
-        aria-describedby={squareAmount ? 'payment-link-phone-help' : undefined}
-        className="mt-1 min-h-11 border-neutral-500/60"
-      />
-    </div>
-  )
+  const currentPaymentPhones =
+    paymentLinkPhones.invoiceId === invoiceId ? paymentLinkPhones : null
+  const squareLinkPhone = currentPaymentPhones?.square ?? customer?.phone ?? ''
+  const venmoLinkPhone = currentPaymentPhones?.venmo ?? customer?.phone ?? ''
+  const paymentLinkPhoneField = (provider: 'square' | 'venmo', phone: string) => {
+    const id = `${provider}-payment-link-phone`
+    const name = provider === 'square' ? 'Square' : 'Venmo'
+    return (
+      <div className="min-w-0">
+        <Label htmlFor={id} className="text-xs font-semibold">
+          Text {name} link to
+        </Label>
+        <Input
+          id={id}
+          type="tel"
+          inputMode="tel"
+          placeholder="(719) 555-0123"
+          value={phone}
+          onChange={(e) => {
+            const value = e.target.value
+            setPaymentLinkPhones((current) => ({
+              ...(current.invoiceId === invoiceId ? current : { invoiceId }),
+              [provider]: value,
+            }))
+          }}
+          className="mt-1 min-h-11 border-neutral-500/60 px-2"
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -2644,12 +2655,14 @@ export function InvoiceDetail({
                 </p>
                 <div className="mt-3 rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-neutral-100">
                   <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                    {paymentLinkPhoneField}
+                    {paymentLinkPhoneField('square', squareLinkPhone)}
                     <Button
                       type="button"
                       className="h-auto min-h-11 bg-white px-3 whitespace-normal text-black hover:bg-neutral-200"
                       disabled={startingTap || paymentLinkLoading !== null}
-                      onClick={() => void handleSendPaymentLink('square')}
+                      onClick={() =>
+                        void handleSendPaymentLink('square', squareLinkPhone)
+                      }
                     >
                       {paymentLinkLoading === 'square' ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -2663,12 +2676,6 @@ export function InvoiceDetail({
                           : 'Text Square Link'}
                     </Button>
                   </div>
-                  <p
-                    id="payment-link-phone-help"
-                    className="mt-2 text-xs text-neutral-400"
-                  >
-                    Square and Venmo payment texts use this number.
-                  </p>
                   <PaymentTextLastSent send={lastSquareText} tone="dark" />
                   {paymentLinkFeedback?.type === 'square' ? (
                     <p
@@ -2699,7 +2706,6 @@ export function InvoiceDetail({
                     className={`${SQUARE_SECONDARY_BUTTON_CLASS} border-neutral-600 bg-transparent text-neutral-200 hover:bg-neutral-800 hover:text-white`}
                     disabled={startingTap || paymentLinkLoading !== null}
                     onClick={() => void chargeWithSquare()}
-                    aria-describedby="square-manual-entry-help"
                   >
                     <Phone className="h-4 w-4" />
                     <span>Manual Entry</span>
@@ -2720,12 +2726,6 @@ export function InvoiceDetail({
                     </Button>
                   ) : null}
                 </div>
-                <p
-                  id="square-manual-entry-help"
-                  className="mt-2 text-xs text-neutral-400"
-                >
-                  For phone payments, choose Manual Card Entry in Square.
-                </p>
                 {canEmailSquareLink ? (
                   <>
                     {!receiptEmail ? (
@@ -2780,38 +2780,36 @@ export function InvoiceDetail({
                   </>
                 ) : null}
               </div>
-            ) : (
-              <div className="mt-4">{paymentLinkPhoneField}</div>
-            )}
+            ) : null}
 
-            <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
+            <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-950">
               <p className="flex items-center gap-2 text-sm font-semibold text-blue-950">
                 <VenmoLogoMark className="h-4 w-4 text-[15px] text-[#008CFF]" />
                 Venmo Pay
               </p>
-              <p className="mt-1 text-xs text-blue-800">
-                Text the Venmo payment link with the exact invoice amount.
-              </p>
-              <Button
-                size="default"
-                className="mt-3 w-full gap-2 bg-blue-600 text-white hover:bg-blue-500"
-                disabled={paymentLinkLoading !== null}
-                onClick={() => void handleSendPaymentLink('venmo')}
-              >
-                {paymentLinkLoading === 'venmo' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <VenmoLogoMark className="h-3.5 w-3.5 text-[13px]" />
-                )}
-                {paymentLinkLoading === 'venmo'
-                  ? 'Sending Venmo Link...'
-                  : lastVenmoText
-                    ? 'Text Venmo Pay Link Again'
-                    : 'Text Venmo Pay Link'}
-              </Button>
-              <PaymentTextLastSent send={lastVenmoText} tone="light" />
+              <div className="mt-2 grid items-end gap-2 min-[375px]:grid-cols-[minmax(0,1fr)_auto]">
+                {paymentLinkPhoneField('venmo', venmoLinkPhone)}
+                <Button
+                  type="button"
+                  className="min-h-11 bg-blue-600 px-3 text-sm text-white hover:bg-blue-500"
+                  disabled={paymentLinkLoading !== null}
+                  onClick={() =>
+                    void handleSendPaymentLink('venmo', venmoLinkPhone)
+                  }
+                >
+                  {paymentLinkLoading === 'venmo'
+                    ? 'Sending…'
+                    : lastVenmoText
+                      ? 'Text Again'
+                      : 'Text Link'}
+                </Button>
+              </div>
+              {lastVenmoText ? (
+                <PaymentTextLastSent send={lastVenmoText} tone="light" />
+              ) : null}
               {paymentLinkFeedback?.type === 'venmo' ? (
                 <p
+                  role={paymentLinkFeedback.ok ? 'status' : 'alert'}
                   className={`mt-2 text-sm ${paymentLinkFeedback.ok ? 'text-green-600' : 'text-red-500'}`}
                 >
                   {paymentLinkFeedback.message}
