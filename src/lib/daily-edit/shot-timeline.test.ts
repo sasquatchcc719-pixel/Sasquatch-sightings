@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { framingBounds, normalizeTimedText } from './framing'
 import type { EditPlan } from './shared'
-import { reviseShots } from './shot-timeline'
+import {
+  cutPlaybackRanges,
+  describeShotEdit,
+  mapShotSpans,
+  reviseShots,
+} from './shot-timeline'
 
 const plan: EditPlan = {
   decision: 'video',
@@ -77,7 +82,7 @@ describe('daily edit shot revisions', () => {
 
   it('rejects invalid lengths, duplicates and extending beyond the current footage', () => {
     const second = { clip: 2, start: 20, end: 24 }
-    expect(() => reviseShots(plan, [second, second])).toThrow('exactly once')
+    expect(() => reviseShots(plan, [second, second])).toThrow('overlapping')
     expect(() =>
       reviseShots(plan, [{ clip: 1, start: 3, end: 10 }, second]),
     ).toThrow('inside its current shot')
@@ -90,5 +95,37 @@ describe('daily edit shot revisions', () => {
         { ...second, end: 21 },
       ]),
     ).toThrow('four seconds')
+  })
+
+  it('splits a shot, skips the removed middle and auditions the new join', () => {
+    const edits = [
+      { clip: 1, start: 4, end: 6 },
+      { clip: 1, start: 7, end: 10 },
+      { clip: 2, start: 20, end: 24 },
+    ]
+    const revised = reviseShots(plan, edits)
+    expect(framingBounds(revised.shots)).toEqual({ cuts: [2, 5], duration: 9 })
+    expect(revised.timedText).toEqual([
+      { start: 6, end: 8, text: 'Look at the brush.' },
+    ])
+    const change = describeShotEdit(plan.shots, edits)
+    expect(change).toEqual({ at: 2, summary: 'Split footage · Cut 1.00s' })
+    expect(
+      cutPlaybackRanges(mapShotSpans(plan.shots, edits), change.at),
+    ).toEqual([
+      { start: 0, end: 2 },
+      { start: 3, end: 5.5 },
+    ])
+  })
+
+  it('allows removing a full shot and merges contiguous old ranges for playback', () => {
+    const edits = [
+      { clip: 1, start: 4, end: 7 },
+      { clip: 1, start: 7, end: 10 },
+    ]
+    expect(reviseShots(plan, edits).clipEffects).toEqual([])
+    expect(cutPlaybackRanges(mapShotSpans(plan.shots, edits), 3)).toEqual([
+      { start: 0.5, end: 5.5 },
+    ])
   })
 })

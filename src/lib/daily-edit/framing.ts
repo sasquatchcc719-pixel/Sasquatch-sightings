@@ -9,7 +9,9 @@ import type {
 export const EDIT_FPS = 30
 const DISSOLVE_HALF_FRAMES = 4
 
-export function shotTimeBounds(shots: EditPlan['shots']) {
+export function shotTimeBounds(
+  shots: Pick<EditPlan['shots'][number], 'start' | 'end'>[],
+) {
   let end = 0
   return shots.map((shot) => {
     const start = end

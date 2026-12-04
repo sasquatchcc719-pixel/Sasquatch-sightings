@@ -12,7 +12,13 @@ import { resolveCutaway } from './cutaways'
 import { framingBounds } from './framing'
 import { stageLibraryAsset } from './library-storage'
 import { chooseMusicStart, makePlan, validatePlan } from './planner'
-import { framingPreview, inspectAsset, renderEdit, videoPoster } from './render'
+import {
+  framingPreview,
+  inspectAsset,
+  renderEdit,
+  shotThumbnails,
+  videoPoster,
+} from './render'
 import { DAILY_EDIT_BUCKET } from './shared'
 import {
   DAILY_EDITS_TABLE,
@@ -214,10 +220,12 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     })
     if (error) throw error
     uploaded.push(path)
+    let hasThumbnails = false
     if (plan.decision === 'video') {
-      const [preview, poster] = await Promise.all([
+      const [preview, poster, thumbnails] = await Promise.all([
         framingPreview(cwd, rendered.path, plan),
         videoPoster(cwd, rendered.path),
+        shotThumbnails(cwd, plan).catch(() => null),
       ])
       for (const [suffix, still] of [
         ['.jpg', preview],
@@ -231,6 +239,21 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         if (error) throw error
         uploaded.push(stillPath)
       }
+      if (thumbnails) {
+        const stripPath = `${path}.shots.jpg`
+        const { error: stripError } = await output.upload(
+          stripPath,
+          thumbnails,
+          {
+            contentType: 'image/jpeg',
+            upsert: false,
+          },
+        )
+        if (!stripError) {
+          uploaded.push(stripPath)
+          hasThumbnails = true
+        }
+      }
     }
 
     const persisted = await finish({
@@ -240,6 +263,9 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       message: null,
       plan: {
         ...plan,
+        hasThumbnails,
+        ...(reuse && row.plan?.change && { change: row.plan.change }),
+        ...(reuse && row.plan?.undo && { undo: row.plan.undo }),
         shots: plan.shots.map((shot) => ({
           ...shot,
           asset: used.indexOf(shot.asset),

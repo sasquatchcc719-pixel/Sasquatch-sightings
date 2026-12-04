@@ -18,6 +18,7 @@ import {
   timedText,
   clipEffects,
   editCutaway,
+  editChange,
   editableShot,
   frameChanges,
   DAILY_EDIT_BUCKET,
@@ -28,7 +29,7 @@ import {
   draftFieldNotes,
 } from '@/lib/daily-edit/store'
 import { startDailyEdit } from '@/lib/daily-edit/queue'
-import { queueReframe } from '@/lib/daily-edit/reframe'
+import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
 import { cutawayCatalogItem, listCutaways } from '@/lib/daily-edit/cutaways'
 import {
   dailyEditingPlaybook,
@@ -652,13 +653,24 @@ const channelView = z.object({
 const publishingResult = z.object({ draft: draftViewSchema })
 const publicDraftKey = z.object({ id: z.uuid() })
 
-const dailyEditReviewUrl = (date: string) =>
-  `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?date=${date}#daily-edit-title`
+function dailyEditReviewUrl(
+  date: string,
+  moment?: { revision: string; at: number },
+) {
+  const query = new URLSearchParams({ date })
+  if (moment) {
+    query.set('revision', moment.revision)
+    query.set('at', moment.at.toFixed(3))
+  }
+  return `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?${query}#daily-edit-title`
+}
 
 const framingOutput = z.object({
   status: z.string().nullable(),
   revision: z.uuid().nullable(),
   reviewUrl: z.url(),
+  change: editChange.optional(),
+  canUndo: z.boolean(),
   fieldNotes: z.array(
     z.object({
       note: z.string().max(1600),
@@ -1669,7 +1681,12 @@ const toolDefinitions: ToolDefinition[] = [
         framingOutput.parse({
           status: draft?.status ?? null,
           revision: draft?.revision ?? null,
-          reviewUrl: dailyEditReviewUrl(date),
+          reviewUrl: dailyEditReviewUrl(
+            date,
+            draft?.change && { revision: draft.revision, at: draft.change.at },
+          ),
+          change: draft?.change,
+          canUndo: draft?.canUndo ?? false,
           plan: draft?.plan ?? null,
           fieldNotes,
           ...(input.includeCutaways === true
@@ -1684,9 +1701,14 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'set_daily_edit_framing',
     title: 'Edit shots, framing, and transitions in a private daily draft',
     description:
-      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. To trim or reorder shots, send every item from plan.shots exactly once in the desired order. Each clip identifies its position in the current revision. Shorten its start/end within the current source range, or leave the original numbers to keep its full length. Other timed fields use the current, pre-edit draft timeline and follow the retained footage. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. To trim, split, remove, or reorder shots, send the complete list of retained source ranges in playback order. Each clip identifies its position in the current revision. Split by including multiple non-overlapping ranges with the same clip number. Omit a clip to remove it. Stay within each current source range, keep at least half a second per piece, four seconds total, and at most eight pieces. Other timed fields refer to the current draft and follow retained footage. Return the change summary and timestamped review link to the owner. Use undo_daily_edit if the owner asks to restore the previous cut. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
-    outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
+    outputSchema: z.object({
+      revision: z.uuid(),
+      status: z.literal('queued'),
+      change: editChange,
+      reviewUrl: z.url(),
+    }),
     annotations: stateChangeAnnotations,
     async handler(input, extra) {
       const actor = contentActor(extra)
@@ -1696,7 +1718,48 @@ const toolDefinitions: ToolDefinition[] = [
       const row = await getDailyEdit(db, date)
       const queued = await queueReframe(db, row, command, actor.subject)
       if (queued.status !== 202) throw new Error(queued.error)
-      return toolResult({ revision: queued.revision, status: 'queued' })
+      return toolResult({
+        revision: queued.revision,
+        status: 'queued',
+        change: queued.change,
+        reviewUrl: dailyEditReviewUrl(date, {
+          revision: queued.revision,
+          at: queued.change.at,
+        }),
+      })
+    },
+  },
+  {
+    name: 'undo_daily_edit',
+    title: 'Undo the last change to a private daily draft',
+    description:
+      'Restore the prior rendered cut when get_daily_edit_framing reports canUndo. Use the currently reported revision. This keeps the draft private and returns a review link to the restored edit. Requires content:edit.',
+    inputSchema: z.object({ date: dateSchema, revision: z.uuid() }),
+    outputSchema: z.object({
+      revision: z.uuid(),
+      status: z.literal('review'),
+      change: editChange,
+      reviewUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = contentActor(extra)
+      const { date, revision } = z
+        .object({ date: dateSchema, revision: z.uuid() })
+        .parse(input)
+      const db = createAdminClient()
+      const row = await getDailyEdit(db, date)
+      const restored = await undoDailyEdit(db, row, revision, actor.subject)
+      if (restored.status !== 200) throw new Error(restored.error)
+      return toolResult({
+        revision: restored.revision,
+        status: 'review',
+        change: restored.change,
+        reviewUrl: dailyEditReviewUrl(date, {
+          revision: restored.revision,
+          at: restored.change.at,
+        }),
+      })
     },
   },
   {

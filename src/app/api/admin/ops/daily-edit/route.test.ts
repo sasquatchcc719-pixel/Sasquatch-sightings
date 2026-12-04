@@ -84,6 +84,24 @@ describe('daily edit approval boundary', () => {
     expect(mocks.sign).toHaveBeenCalledTimes(1)
   })
 
+  it('only signs thumbnails for the cleared current cut that produced them', async () => {
+    const strip = new NextRequest(`${path}&media=${revision}&strip=1`)
+    expect((await GET(strip)).status).toBe(404)
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan: { decision: 'video', hasThumbnails: true },
+    })
+    expect((await GET(strip)).status).toBe(307)
+    expect(mocks.sign).toHaveBeenLastCalledWith(
+      'private.mp4.shots.jpg',
+      60,
+      undefined,
+    )
+    mocks.cleared.mockResolvedValue(false)
+    expect((await GET(strip)).status).toBe(404)
+    expect(mocks.sign).toHaveBeenCalledTimes(1)
+  })
+
   it('withdraws preview and approved download when the source is no longer cleared', async () => {
     mocks.get.mockResolvedValue({ ...row, status: 'approved' })
     mocks.cleared.mockResolvedValue(false)
@@ -128,12 +146,13 @@ describe('daily edit approval boundary', () => {
         status: 'queued',
         artifact: null,
         revision: expect.not.stringMatching(revision),
-        plan: {
+        plan: expect.objectContaining({
           ...plan,
           layout: 'framed',
           frames: [{ at: 2.2, layout: 'caption' }],
           dissolves: [2.2],
-        },
+          undo: expect.objectContaining({ artifact: row.artifact, plan }),
+        }),
       }),
     )
     expect(
@@ -164,7 +183,12 @@ describe('daily edit approval boundary', () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({
-        plan: { ...plan, ...story, frames: [], dissolves: [] },
+        plan: expect.objectContaining({
+          ...plan,
+          ...story,
+          frames: [],
+          dissolves: [],
+        }),
       }),
     )
   })
@@ -277,6 +301,77 @@ describe('daily edit approval boundary', () => {
       expect.objectContaining({
         status: 'approved',
         approved_by: 'owner-id',
+      }),
+    )
+  })
+
+  it('restores a failed or saved edit with its original source order and private artifact', async () => {
+    const previous = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Hook',
+      takeaway: 'Takeaway',
+      caption: 'Caption',
+      track: null,
+      reason: 'Real footage',
+      shots: [{ asset: 1, start: 1, end: 7 }],
+    }
+    const sources = ['earlier.mp4', 'selected.mp4'].map((file) => ({
+      file,
+      kind: 'video',
+      appointmentId: 'previous-appointment',
+      permissionAt: '2026-12-03T17:00:00Z',
+    }))
+    const draft = {
+      ...row,
+      status: 'failed',
+      posts: {},
+      service_date: '2026-12-03',
+      plan: {
+        ...previous,
+        change: { summary: 'Split footage', at: 2 },
+        undo: {
+          plan: previous,
+          sources,
+          artifact: 'original.mp4',
+          removeMusic: true,
+          musicSlot: 3,
+          hasThumbnails: true,
+        },
+      },
+    }
+    mocks.get.mockResolvedValueOnce({ ...draft, status: 'approved' })
+    expect((await POST(command('undo'))).status).toBe(409)
+    mocks.get.mockResolvedValue(draft)
+    mocks.cleared.mockResolvedValueOnce(false)
+    expect((await POST(command('undo'))).status).toBe(409)
+    expect(mocks.update).not.toHaveBeenCalled()
+    mocks.update.mockImplementation(async (_db, _row, patch) => patch)
+    const response = await POST(command('undo'))
+    expect(response.status).toBe(200)
+    const restored = await response.json()
+    expect(restored.revision).not.toBe(revision)
+    expect(restored.change).toEqual({
+      summary: 'Restored the previous cut',
+      at: 2,
+    })
+    expect(mocks.cleared).toHaveBeenLastCalledWith(
+      expect.anything(),
+      draft.service_date,
+      sources,
+    )
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.anything(),
+      draft,
+      expect.objectContaining({
+        artifact: 'original.mp4',
+        sources,
+        remove_music: true,
+        music_slot: 3,
+        approved_at: null,
+        approved_by: null,
+        status: 'review',
+        plan: { ...previous, change: restored.change, hasThumbnails: true },
       }),
     )
   })

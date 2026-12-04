@@ -5,16 +5,12 @@ import type {
   DailyEditStatus,
   DailyEditView,
   EditPlan,
+  EditSource,
   OrganicPosts,
 } from './shared'
 
 export type EditDb = ReturnType<typeof createAdminClient>
-export type EditSource = {
-  appointmentId: string
-  permissionAt: string
-  file: string
-  kind: 'photo' | 'video'
-}
+export type { EditSource } from './shared'
 
 export type EditRow = {
   service_date: string
@@ -214,6 +210,8 @@ export async function dailyEditView(
     message,
     posts,
     retryable: status === 'processing' && !isWorking(row),
+    canUndo: !!plan?.undo && (status === 'review' || status === 'failed'),
+    ...(preview && plan?.change && { change: plan.change }),
     plan:
       preview && plan
         ? {
@@ -224,6 +222,7 @@ export async function dailyEditView(
             timedText: plan.timedText ?? [],
             clipEffects: plan.clipEffects ?? [],
             cutaway: plan.cutaway ?? null,
+            hasThumbnails: plan.hasThumbnails ?? false,
             shots:
               plan.decision === 'video'
                 ? plan.shots.map(({ start, end }, index) => ({

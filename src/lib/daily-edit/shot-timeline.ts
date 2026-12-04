@@ -1,17 +1,103 @@
 import { EDIT_FPS, normalizeFrameChanges, shotTimeBounds } from './framing'
-import { MAX_FRAME_CHANGES, type EditableShot, type EditPlan } from './shared'
+import {
+  MAX_FRAME_CHANGES,
+  type EditChange,
+  type EditableShot,
+  type EditPlan,
+} from './shared'
 
 const toFrame = (seconds: number) => Math.round(seconds * EDIT_FPS)
 const toSeconds = (frame: number) => frame / EDIT_FPS
 
+export function mapShotSpans(
+  original: Pick<EditableShot, 'start' | 'end'>[],
+  edits: EditableShot[],
+) {
+  const oldBounds = shotTimeBounds(original)
+  const newBounds = shotTimeBounds(edits)
+  return edits.map(({ clip, start }, index) => {
+    const old = oldBounds[clip - 1]!
+    const next = newBounds[index]!
+    const from = Math.min(
+      old.end - (next.end - next.start),
+      old.start + toFrame(start - original[clip - 1]!.start),
+    )
+    return { from, to: from + next.end - next.start, at: next.start }
+  })
+}
+
+export function cutPlaybackRanges(
+  spans: ReturnType<typeof mapShotSpans>,
+  at: number,
+) {
+  const center = toFrame(at)
+  const start = center - EDIT_FPS * 2.5
+  const end = center + EDIT_FPS * 2.5
+  const ranges: { start: number; end: number }[] = []
+  for (const span of spans) {
+    const first = Math.max(span.at, start)
+    const last = Math.min(span.at + span.to - span.from, end)
+    if (last <= first) continue
+    const range = {
+      start: toSeconds(span.from + first - span.at),
+      end: toSeconds(span.from + last - span.at),
+    }
+    const previous = ranges.at(-1)
+    if (previous?.end === range.start) previous.end = range.end
+    else ranges.push(range)
+  }
+  return ranges
+}
+
+export function describeShotEdit(
+  original: Pick<EditableShot, 'start' | 'end'>[],
+  edits: EditableShot[],
+): EditChange {
+  const counts = original.map(
+    (_, index) => edits.filter(({ clip }) => clip === index + 1).length,
+  )
+  const parts = [
+    counts.some((count) => count > 1) && 'Split footage',
+    counts.some((count) => count === 0) && 'Removed footage',
+    edits.some(
+      ({ clip }, index) => index > 0 && clip < edits[index - 1]!.clip,
+    ) && 'Reordered shots',
+  ].filter(Boolean)
+  const bounds = shotTimeBounds(edits)
+  const before = shotTimeBounds(original).at(-1)?.end ?? 0
+  const removed = before - (bounds.at(-1)?.end ?? 0)
+  if (removed > 0) parts.push(`Cut ${toSeconds(removed).toFixed(2)}s`)
+
+  const changed = edits.findIndex(
+    ({ clip, start, end }, index) =>
+      clip !== index + 1 ||
+      start !== original[index]?.start ||
+      end !== original[index]?.end,
+  )
+  const shot = edits[changed]
+  const range = bounds[changed]
+  const at =
+    !shot || !range
+      ? edits.length < original.length
+        ? toSeconds(bounds.at(-1)?.end ?? 0)
+        : 0
+      : toSeconds(
+          shot.clip === changed + 1 &&
+            shot.start === original[changed]?.start &&
+            shot.end < original[changed]!.end
+            ? range.end
+            : range.start,
+        )
+  return {
+    summary: parts.length ? parts.join(' · ') : 'Updated edit settings',
+    at,
+  }
+}
+
 export function reviseShots(plan: EditPlan, edits: EditableShot[]): EditPlan {
   const original = plan.shots
-  if (
-    edits.length !== original.length ||
-    new Set(edits.map(({ clip }) => clip)).size !== original.length
-  ) {
-    throw new Error('Include each shot in the current cut exactly once.')
-  }
+  if (!edits.length || edits.length > 8)
+    throw new Error('Keep between one and eight shots in the cut.')
 
   const shots = edits.map(({ clip, start, end }) => {
     const previous = original[clip - 1]
@@ -30,17 +116,19 @@ export function reviseShots(plan: EditPlan, edits: EditableShot[]): EditPlan {
   if (shots.reduce((total, { start, end }) => total + end - start, 0) < 4)
     throw new Error('Keep at least four seconds of footage in the cut.')
 
-  const oldBounds = shotTimeBounds(original)
   const newBounds = shotTimeBounds(shots)
-  const spans = edits.map(({ clip, start }, index) => {
-    const old = oldBounds[clip - 1]!
-    const next = newBounds[index]!
-    const from = Math.min(
-      old.end - (next.end - next.start),
-      old.start + toFrame(start - original[clip - 1]!.start),
-    )
-    return { from, to: from + next.end - next.start, at: next.start }
-  })
+  const bySource = [...edits].sort(
+    (a, b) => a.clip - b.clip || a.start - b.start,
+  )
+  if (
+    bySource.some(({ clip, start }, index) => {
+      const previous = bySource[index - 1]
+      return previous?.clip === clip && previous.end > start
+    })
+  )
+    throw new Error('Keep split sections of the same shot from overlapping.')
+
+  const spans = mapShotSpans(original, edits)
 
   // Keep timed edits on their original footage, including cues over an intact cut.
   // If a range is split by reordering, keep its longest continuous piece.

@@ -492,6 +492,40 @@ export async function videoPoster(cwd: string, path: string) {
   return readFile(poster)
 }
 
+export async function shotThumbnails(cwd: string, plan: EditPlan) {
+  const width = 144
+  const height = 72
+  const tiles = []
+  for (const [index, shot] of plan.shots.entries()) {
+    const file = join(cwd, `shot-thumbnail-${index}.jpg`)
+    await convert(
+      [
+        '-ss',
+        String(Math.min(0.5, (shot.end - shot.start) / 2)),
+        ...input(`shot-${index}.mp4`),
+        '-vf',
+        `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+        '-frames:v',
+        '1',
+        file,
+      ],
+      cwd,
+    )
+    tiles.push({ input: file, left: index * width, top: 0 })
+  }
+  return sharp({
+    create: {
+      width: tiles.length * width,
+      height,
+      channels: 3,
+      background: '#101b1a',
+    },
+  })
+    .composite(tiles)
+    .jpeg()
+    .toBuffer()
+}
+
 // One frame from each visible layout or source cut, in playback order.
 export async function framingPreview(
   cwd: string,

@@ -7,8 +7,8 @@ import {
   normalizeFrameChanges,
   normalizeTimedText,
 } from './framing'
-import type { DailyFramingInput, EditPlan } from './shared'
-import { reviseShots } from './shot-timeline'
+import { dailyEditPlan, type DailyFramingInput, type EditPlan } from './shared'
+import { describeShotEdit, reviseShots } from './shot-timeline'
 import { loadMusicLibrary } from './music'
 import { resolveCutaway } from './cutaways'
 import {
@@ -74,6 +74,22 @@ export async function queueReframe(
         : { musicStart: input.musicStart }),
     }
     if (input.shots) plan = reviseShots(plan, input.shots)
+    plan.change = input.shots
+      ? describeShotEdit(row.plan.shots, input.shots)
+      : {
+          summary: 'Updated edit settings',
+          at: input.frames?.[0]?.at ?? input.timedText?.[0]?.start ?? 0,
+        }
+    if (row.artifact) {
+      plan.undo = {
+        plan: dailyEditPlan.parse(row.plan),
+        sources: row.sources,
+        artifact: row.artifact,
+        removeMusic: row.remove_music,
+        musicSlot: row.music_slot,
+        hasThumbnails: row.plan.hasThumbnails,
+      }
+    }
     const revisedDuration = framingBounds(plan.shots).duration
     plan.dissolves = dissolveWindows(plan).map(({ at }) => at / EDIT_FPS)
     if (plan.timedText)
@@ -120,9 +136,70 @@ export async function queueReframe(
     approved_by: null,
   })
   return queued
-    ? ({ revision: queued.revision, status: 202 } as const)
+    ? ({
+        revision: queued.revision,
+        change: plan.change!,
+        status: 202,
+      } as const)
     : ({
         error: 'This draft changed. Refresh and try again.',
         status: 409,
+      } as const)
+}
+
+export async function undoDailyEdit(
+  db: EditDb,
+  row: EditRow | null,
+  revision: string,
+  requestedBy: string,
+) {
+  const previous = row?.plan?.undo
+  if (
+    !row ||
+    !previous ||
+    row.revision !== revision ||
+    (row.status !== 'review' && row.status !== 'failed') ||
+    Object.keys(row.posts).length ||
+    !(await sourcesStillCleared(db, row.service_date, previous.sources))
+  ) {
+    return {
+      status: 409,
+      error: 'The previous cut is unavailable or no longer cleared for review.',
+    } as const
+  }
+
+  const change = {
+    summary: 'Restored the previous cut',
+    at: Math.min(
+      row.plan?.change?.at ?? 0,
+      framingBounds(previous.plan.shots).duration,
+    ),
+  }
+  const restored = await updateDailyEdit(db, row, {
+    revision: randomUUID(),
+    status: 'review',
+    requested_by: requestedBy,
+    requested_at: new Date().toISOString(),
+    claim_expires_at: null,
+    revision_note: null,
+    layout_override: null,
+    plan: {
+      ...previous.plan,
+      change,
+      hasThumbnails: previous.hasThumbnails ?? false,
+    },
+    sources: previous.sources,
+    artifact: previous.artifact,
+    remove_music: previous.removeMusic,
+    music_slot: previous.musicSlot,
+    approved_at: null,
+    approved_by: null,
+    message: null,
+  })
+  return restored
+    ? ({ status: 200, revision: restored.revision, change } as const)
+    : ({
+        status: 409,
+        error: 'This draft changed. Refresh and try again.',
       } as const)
 }

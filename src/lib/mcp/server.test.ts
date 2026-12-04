@@ -128,7 +128,18 @@ describe('Sasquatch read-only MCP server', () => {
         removeMusic: false,
       },
     })
-    for (const response of [started, preview, edited]) {
+    const undo = tools.find(({ name }) => name === 'undo_daily_edit')
+    expect(undo?.outputSchema?.properties).toHaveProperty('reviewUrl')
+    expect(undo?.annotations?.readOnlyHint).toBe(false)
+    const undoRequest = {
+      name: 'undo_daily_edit',
+      arguments: {
+        date: '2026-12-03',
+        revision: '0f07cadf-c6d7-467c-a7dd-16be49e91b8d',
+      },
+    }
+    const undone = await client.callTool(undoRequest)
+    for (const response of [started, preview, edited, undone]) {
       expect(response.isError).toBe(true)
       expect(JSON.stringify(response.content)).toContain(
         'OAuth authorization is required',
@@ -139,6 +150,11 @@ describe('Sasquatch read-only MCP server', () => {
     const denied = await readOnly.callTool(startRequest)
     expect(denied.isError).toBe(true)
     expect(JSON.stringify(denied.content)).toContain('content editing grant')
+    const deniedUndo = await readOnly.callTool(undoRequest)
+    expect(deniedUndo.isError).toBe(true)
+    expect(JSON.stringify(deniedUndo.content)).toContain(
+      'content editing grant',
+    )
 
     const owner = await connectedClient(['business:read', 'content:edit'])
     const invalid = await owner.callTool({
@@ -146,7 +162,9 @@ describe('Sasquatch read-only MCP server', () => {
       arguments: { date: '2026-02-30' },
     })
     expect(invalid.isError).toBe(true)
-    expect(JSON.stringify(invalid.content)).toContain('Use a valid calendar date')
+    expect(JSON.stringify(invalid.content)).toContain(
+      'Use a valid calendar date',
+    )
   })
 
   it('exposes the editing playbook as a separate authorized reference', async () => {

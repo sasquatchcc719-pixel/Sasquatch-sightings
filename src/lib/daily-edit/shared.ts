@@ -70,6 +70,12 @@ export const editableShot = z.object({
 })
 export type EditableShot = z.infer<typeof editableShot>
 
+export const editChange = z.object({
+  summary: z.string().max(240),
+  at: z.number().min(0).max(40),
+})
+export type EditChange = z.infer<typeof editChange>
+
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
@@ -95,7 +101,25 @@ export const dailyEditPlan = z.object({
   reason: z.string().max(240),
 })
 
-export type EditPlan = z.infer<typeof dailyEditPlan>
+type EditPlanContent = z.infer<typeof dailyEditPlan>
+export type EditSource = {
+  appointmentId: string
+  permissionAt: string
+  file: string
+  kind: 'photo' | 'video'
+}
+export type EditPlan = EditPlanContent & {
+  change?: EditChange
+  hasThumbnails?: boolean
+  undo?: {
+    plan: EditPlanContent
+    sources: EditSource[]
+    artifact: string
+    removeMusic: boolean
+    musicSlot: number | null
+    hasThumbnails?: boolean
+  }
+}
 
 export const dailyEditChannels = z.enum(['facebook', 'youtube', 'nextdoor'])
 const channelHosts = {
@@ -133,6 +157,7 @@ export const dailyEditCommand = z.discriminatedUnion('action', [
     note: z.string().trim().max(350),
   }),
   dailyFramingInput.extend({ action: z.literal('rerender') }),
+  z.object({ action: z.literal('undo'), revision: z.uuid() }),
   z.object({ action: z.literal('hold'), revision: z.uuid() }),
   z.object({
     action: z.literal('approve'),
@@ -184,6 +209,8 @@ export type DailyEditView = {
   revision: string
   status: DailyEditStatus
   retryable: boolean
+  canUndo?: boolean
+  change?: EditChange
   plan:
     | (Pick<
         EditPlan,
@@ -194,6 +221,7 @@ export type DailyEditView = {
         timedText: TimedText[]
         clipEffects: ClipEffect[]
         cutaway: EditCutaway | null
+        hasThumbnails?: boolean
         shots: EditableShot[]
         cuts: number[]
         duration: number

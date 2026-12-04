@@ -10,14 +10,27 @@ import {
   Maximize,
   Pause,
   Play,
+  Scissors,
+  Trash2,
+  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EDIT_FPS } from '@/lib/daily-edit/framing'
-import { reviseShots } from '@/lib/daily-edit/shot-timeline'
-import { DailyEditTimeline, formatEditTime } from './daily-edit-timeline'
+import {
+  cutPlaybackRanges,
+  describeShotEdit,
+  mapShotSpans,
+  reviseShots,
+} from '@/lib/daily-edit/shot-timeline'
+import {
+  DailyEditTimeline,
+  formatEditTime,
+  type TimelineShot,
+} from './daily-edit-timeline'
+import { useCutAudition } from './daily-edit-audition'
 import {
   DAILY_EDIT_URL,
   DAILY_EDIT_MUSIC_URL,
@@ -33,7 +46,7 @@ import {
   type DailyFramingInput,
   type DailyEditView,
   type EditCommand,
-  type EditableShot,
+  type EditChange,
   type TimedText,
 } from '@/lib/daily-edit/shared'
 
@@ -49,6 +62,9 @@ function FramingEditor({
   revision,
   busy,
   mediaUrl,
+  change,
+  canUndo,
+  undo,
   save,
   reportPending,
 }: {
@@ -56,10 +72,17 @@ function FramingEditor({
   revision: string
   busy: boolean
   mediaUrl: string
+  change?: EditChange
+  canUndo: boolean
+  undo: () => void
   save: (input: DailyFramingInput) => void
   reportPending: (revision: string | null) => void
 }) {
   const player = useRef<HTMLVideoElement>(null)
+  function setPlayerTime(time: number) {
+    if (player.current) player.current.currentTime = time
+  }
+  const audition = useCutAudition(player, setPlayerTime)
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -67,8 +90,11 @@ function FramingEditor({
   const [section, setSection] = useState<
     'shots' | 'framing' | 'text' | 'audio'
   >('shots')
-  const [shots, setShots] = useState(plan.shots)
-  const [selectedClip, setSelectedClip] = useState(1)
+  const [shots, setShots] = useState<TimelineShot[]>(() =>
+    plan.shots.map((shot) => ({ ...shot, id: shot.clip })),
+  )
+  const nextShotId = useRef(plan.shots.length + 1)
+  const [selectedId, setSelectedId] = useState(1)
   const [trimError, setTrimError] = useState('')
   const [layout, setLayout] = useState(plan.layout)
   const [changes, setChanges] = useState(() =>
@@ -95,19 +121,22 @@ function FramingEditor({
   const [hook, setHook] = useState(plan.hook)
   const [takeaway, setTakeaway] = useState(plan.takeaway)
   const [effects, setEffects] = useState(plan.clipEffects ?? [])
-  const selectedIndex = shots.findIndex(({ clip }) => clip === selectedClip)
+  const selectedIndex = shots.findIndex(({ id }) => id === selectedId)
   const selected = shots[selectedIndex]!
+  const selectedClip = selected.clip
   const originalShot = plan.shots[selectedClip - 1]!
   const selectedEffect = effects.find(({ clip }) => clip === selectedClip)
-  const shotsChanged = shots.some(({ clip, start, end }, index) => {
-    const saved = plan.shots[index]
-    return (
-      !saved ||
-      saved.clip !== clip ||
-      saved.start !== start ||
-      saved.end !== end
-    )
-  })
+  const shotsChanged =
+    shots.length !== plan.shots.length ||
+    shots.some(({ clip, start, end }, index) => {
+      const saved = plan.shots[index]
+      return (
+        !saved ||
+        saved.clip !== clip ||
+        saved.start !== start ||
+        saved.end !== end
+      )
+    })
   const pending =
     shotsChanged ||
     layout !== plan.layout ||
@@ -142,10 +171,23 @@ function FramingEditor({
     reportPending(pending ? revision : null)
   }, [pending, reportPending, revision])
 
-  const duration = shots.reduce(
+  const spans = mapShotSpans(plan.shots, shots)
+  const lastSpan = spans.at(-1)!
+  const duration = (lastSpan.at + lastSpan.to - lastSpan.from) / EDIT_FPS
+  const rawDuration = shots.reduce(
     (total, { start, end }) => total + end - start,
     0,
   )
+  const shownChange = shotsChanged
+    ? describeShotEdit(plan.shots, shots)
+    : change
+  const currentFrame = Math.round(playhead * EDIT_FPS)
+  const visibleSpan = spans.find(
+    ({ from, to }) => currentFrame >= from && currentFrame < to,
+  )
+  const timelinePlayhead = visibleSpan
+    ? (visibleSpan.at + currentFrame - visibleSpan.from) / EDIT_FPS
+    : null
   const visibleText = storyText.filter(({ text }) => text.trim())
   let timelineFrames: typeof plan.frames = changes
   let timelineText: TimedText[] = visibleText
@@ -283,27 +325,44 @@ function FramingEditor({
   function seek(at: number) {
     const video = player.current
     if (!video || !Number.isFinite(at)) return
-    video.currentTime = at
-    setPlayhead(at)
+    audition.stop()
+    const time = Math.min(plan.duration, Math.max(0, at))
+    video.currentTime = time
+    setPlayhead(time)
+  }
+
+  function seekTimeline(time: number) {
+    const frame = Math.min(
+      Math.round(duration * EDIT_FPS) - 1,
+      Math.round(time * EDIT_FPS),
+    )
+    const index = spans.findIndex(
+      ({ at, from, to }) => frame >= at && frame < at + to - from,
+    )
+    const span = spans[index]
+    if (span) {
+      setSelectedId(shots[index]!.id)
+      seek((span.from + frame - span.at) / EDIT_FPS)
+    }
   }
 
   function getPlayhead() {
     return player.current?.currentTime ?? 0
   }
 
-  function selectShot(clip: number) {
-    const shot = shots.find((item) => item.clip === clip)
-    const saved = plan.shots[clip - 1]
-    if (!shot || !saved) return
-    setSelectedClip(clip)
+  function selectShot(id: number, inspect = true) {
+    const index = shots.findIndex((item) => item.id === id)
+    if (index < 0) return
+    setSelectedId(id)
     setSection('shots')
     setTrimError('')
-    seek((plan.cuts[clip - 2] ?? 0) + shot.start - saved.start)
+    if (inspect) seek(spans[index]!.from / EDIT_FPS)
   }
 
-  function moveShot(clip: number, target: number) {
+  function moveShot(id: number, target: number) {
+    audition.stop()
     setShots((current) => {
-      const from = current.findIndex((shot) => shot.clip === clip)
+      const from = current.findIndex((shot) => shot.id === id)
       if (from < 0 || target === from || target < 0 || target >= current.length)
         return current
       const next = [...current]
@@ -311,33 +370,57 @@ function FramingEditor({
       next.splice(target, 0, moved!)
       return next
     })
-    setSelectedClip(clip)
-    setSection('shots')
-    setTrimError('')
+    selectShot(id, false)
   }
 
-  function updateTrim(edge: 'start' | 'end', value: number) {
-    if (value === selected[edge]) return true
-    const updated = { ...selected, [edge]: value }
-    if (
-      !Number.isFinite(value) ||
-      updated.start < originalShot.start ||
-      updated.end > originalShot.end ||
-      updated.end - updated.start < 0.5
-    ) {
+  function trimShot(
+    id: number,
+    edge: 'start' | 'end',
+    value: number,
+    clamp = false,
+  ) {
+    const current = shots.find((shot) => shot.id === id)
+    if (!current) return false
+    const saved = plan.shots[current.clip - 1]!
+    const siblings = shots.filter(
+      (shot) => shot.id !== id && shot.clip === current.clip,
+    )
+    const min =
+      edge === 'end'
+        ? current.start + 0.5
+        : Math.max(
+            saved.start,
+            ...siblings
+              .filter(({ end }) => end <= current.start)
+              .map(({ end }) => end),
+          )
+    const max =
+      edge === 'start'
+        ? current.end - 0.5
+        : Math.min(
+            saved.end,
+            ...siblings
+              .filter(({ start }) => start >= current.end)
+              .map(({ start }) => start),
+          )
+    const seconds = clamp ? Math.min(max, Math.max(min, value)) : value
+    if (seconds === current[edge]) return true
+    if (!Number.isFinite(seconds) || seconds < min || seconds > max) {
       setTrimError(
-        'Use the current source range and leave at least half a second.',
+        'Leave at least half a second in each shot and keep the retained sections separate.',
       )
       return false
     }
     setTrimError('')
-    setShots((current) =>
-      current.map((shot) => (shot.clip === updated.clip ? updated : shot)),
+    setShots((items) =>
+      items.map((shot) =>
+        shot.id === id ? { ...shot, [edge]: seconds } : shot,
+      ),
     )
     seek(
-      (plan.cuts[updated.clip - 2] ?? 0) +
-        updated[edge] -
-        originalShot.start -
+      (plan.cuts[current.clip - 2] ?? 0) +
+        seconds -
+        saved.start -
         (edge === 'end' ? 1 / EDIT_FPS : 0),
     )
     return true
@@ -345,6 +428,50 @@ function FramingEditor({
 
   const sourcePlayhead =
     originalShot.start + playhead - (plan.cuts[selectedClip - 2] ?? 0)
+  const splitAt =
+    originalShot.start +
+    Math.round((sourcePlayhead - originalShot.start) * EDIT_FPS) / EDIT_FPS
+  const canSplit =
+    shots.length < 8 &&
+    splitAt >= selected.start + 0.5 &&
+    splitAt <= selected.end - 0.5
+
+  function splitShot() {
+    if (!canSplit) return
+    audition.stop()
+    const id = nextShotId.current++
+    setShots((items) =>
+      items.flatMap((shot) =>
+        shot.id === selectedId
+          ? [
+              { ...shot, end: splitAt },
+              { ...shot, id, start: splitAt },
+            ]
+          : [shot],
+      ),
+    )
+    setSelectedId(id)
+    setTrimError('')
+  }
+
+  function removeShot() {
+    if (shots.length < 2) return
+    audition.stop()
+    setShots(shots.filter(({ id }) => id !== selectedId))
+    setSelectedId((shots[selectedIndex + 1] ?? shots[selectedIndex - 1])!.id)
+    setTrimError('')
+  }
+
+  function playCutPreview() {
+    if (audition.active) {
+      audition.stop()
+      return
+    }
+    const at = timelinePlayhead ?? 0
+    const joins = spans.slice(1).map((span) => span.at / EDIT_FPS)
+    const closest = joins.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0]
+    audition.start(cutPlaybackRanges(spans, shownChange?.at ?? closest ?? at))
+  }
 
   return (
     <form
@@ -354,7 +481,15 @@ function FramingEditor({
         save({
           revision,
           layout,
-          ...(shotsChanged ? { shots } : {}),
+          ...(shotsChanged
+            ? {
+                shots: shots.map(({ clip, start, end }) => ({
+                  clip,
+                  start,
+                  end,
+                })),
+              }
+            : {}),
           frames: changes.map(({ at, layout }) => ({ at, layout })),
           dissolves: [...dissolves]
             .filter((frame) => transitions.has(frame))
@@ -391,19 +526,39 @@ function FramingEditor({
         </div>
         <Button
           type="submit"
-          disabled={busy || duration < 4}
+          disabled={busy || !pending || rawDuration < 4}
           className="bg-emerald-800 text-white hover:bg-emerald-900 dark:bg-emerald-300 dark:text-emerald-950 dark:hover:bg-emerald-200"
         >
           Render preview
         </Button>
       </div>
+      {(shownChange || canUndo) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
+          <span>{shownChange?.summary ?? 'Last saved change'}</span>
+          {canUndo && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || pending}
+              onClick={undo}
+            >
+              <Undo2 aria-hidden="true" /> Undo last saved edit
+            </Button>
+          )}
+        </div>
+      )}
       <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(245px,0.44fr)]">
         <div className="grid min-w-0 gap-2">
           <div className="overflow-hidden rounded-xl border border-[#344744] bg-[#101b1a] text-[#eaf4ee]">
             <div className="flex items-center justify-between gap-2 border-b border-[#273936] px-3 py-2 text-xs">
               <h4 className="font-semibold">Video preview</h4>
               <span className="text-[#b6c8c2]">
-                {pending ? 'Last render' : '9:16'}
+                {audition.active
+                  ? 'Cut timing preview'
+                  : pending
+                    ? 'Last render'
+                    : '9:16'}
               </span>
             </div>
             <div className="flex min-h-60 justify-center bg-[radial-gradient(ellipse_at_top,#263b34,#111b1a_74%)] p-3 sm:p-4">
@@ -415,11 +570,21 @@ function FramingEditor({
                 playsInline
                 preload="metadata"
                 aria-label="Private content draft"
-                onTimeUpdate={(event) =>
-                  setPlayhead(event.currentTarget.currentTime)
-                }
+                onLoadedMetadata={() => {
+                  const query = new URLSearchParams(window.location.search)
+                  const at = query.get('at')
+                  if (at !== null && query.get('revision') === revision)
+                    seek(Number(at))
+                }}
+                onTimeUpdate={(event) => {
+                  const video = event.currentTarget
+                  setPlayhead(video.currentTime)
+                  if (typeof video.requestVideoFrameCallback !== 'function')
+                    audition.advance(video.currentTime)
+                }}
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}
+                onEnded={() => audition.stop()}
                 onError={() => setPlayerError(true)}
               />
             </div>
@@ -433,7 +598,8 @@ function FramingEditor({
                 onClick={() => {
                   const video = player.current
                   if (!video) return
-                  if (video.paused)
+                  if (audition.active) audition.stop()
+                  else if (video.paused)
                     void video.play().catch(() => setPlayerError(true))
                   else video.pause()
                 }}
@@ -500,6 +666,22 @@ function FramingEditor({
                 <Maximize aria-hidden="true" />
               </Button>
             </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#273936] px-3 py-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="text-[#eaf4ee] hover:bg-white/10 hover:text-white"
+                onClick={playCutPreview}
+              >
+                {audition.active ? 'Stop cut preview' : 'Play around the cut'}
+              </Button>
+              {pending && (
+                <span className="text-xs text-[#b6c8c2]">
+                  Quick playback uses the last render’s picture and sound.
+                </span>
+              )}
+            </div>
             {playerError && (
               <p role="alert" className="px-3 pb-2 text-xs text-[#ffe1bd]">
                 Preview could not play. Reload the page to try again.
@@ -508,25 +690,32 @@ function FramingEditor({
           </div>
           <DailyEditTimeline
             shots={shots}
-            selectedClip={selectedClip}
+            selectedId={selectedId}
             duration={duration}
-            playhead={playhead}
+            extent={Math.max(duration, plan.duration)}
+            playhead={timelinePlayhead}
             frames={timelineFrames}
             text={timelineText}
             music={
               removeMusic || !plan.musicTrack ? null : 'Approved soundtrack'
             }
-            editingShots={shotsChanged}
+            editAt={shownChange?.at}
+            thumbnails={
+              plan.hasThumbnails
+                ? { url: `${mediaUrl}&strip=1`, count: plan.shots.length }
+                : undefined
+            }
             busy={busy}
             selectShot={selectShot}
             moveShot={moveShot}
-            seek={seek}
+            trimShot={trimShot}
+            seek={seekTimeline}
           />
           {shotsChanged && (
             <p role="status" className="text-muted-foreground px-1 text-xs">
-              {duration < 4
+              {rawDuration < 4
                 ? 'Keep at least four seconds of footage to render.'
-                : 'Shot changes are ready to render. The player still shows the previous cut.'}
+                : 'Render preview to check the new cut with updated text, transitions, and music.'}
             </p>
           )}
         </div>
@@ -568,8 +757,7 @@ function FramingEditor({
               </span>
             </div>
             <p className="text-muted-foreground text-xs">
-              Trim within the footage used in this draft. Drag a shot or use the
-              buttons below to move it.
+              Drag the shot edges to trim, or split the shot at the playhead.
             </p>
             <div className="grid grid-cols-2 gap-2">
               {(['start', 'end'] as const).map((edge) => (
@@ -579,7 +767,7 @@ function FramingEditor({
                 >
                   {edge === 'start' ? 'Source in' : 'Source out'}
                   <input
-                    key={`${selectedClip}-${selected[edge]}`}
+                    key={`${selectedId}-${selected[edge]}`}
                     type="number"
                     step="any"
                     inputMode="decimal"
@@ -588,7 +776,7 @@ function FramingEditor({
                     disabled={busy}
                     onBlur={(event) => {
                       const input = event.currentTarget
-                      if (!updateTrim(edge, input.valueAsNumber))
+                      if (!trimShot(selectedId, edge, input.valueAsNumber))
                         input.value = String(selected[edge])
                     }}
                     onKeyDown={(event) => {
@@ -611,7 +799,7 @@ function FramingEditor({
                   sourcePlayhead <= selected.start ||
                   sourcePlayhead > selected.end - 0.5
                 }
-                onClick={() => updateTrim('start', sourcePlayhead)}
+                onClick={() => trimShot(selectedId, 'start', sourcePlayhead)}
               >
                 Set in at playhead
               </Button>
@@ -624,9 +812,29 @@ function FramingEditor({
                   sourcePlayhead < selected.start + 0.5 ||
                   sourcePlayhead >= selected.end
                 }
-                onClick={() => updateTrim('end', sourcePlayhead)}
+                onClick={() => trimShot(selectedId, 'end', sourcePlayhead)}
               >
                 Set out at playhead
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy || !canSplit}
+                onClick={splitShot}
+              >
+                <Scissors aria-hidden="true" /> Split at playhead
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy || shots.length < 2}
+                onClick={removeShot}
+              >
+                <Trash2 aria-hidden="true" /> Remove shot
               </Button>
             </div>
             {trimError && (
@@ -641,7 +849,7 @@ function FramingEditor({
                 variant="outline"
                 aria-label="Move shot earlier"
                 disabled={busy || selectedIndex === 0}
-                onClick={() => moveShot(selectedClip, selectedIndex - 1)}
+                onClick={() => moveShot(selectedId, selectedIndex - 1)}
               >
                 <ArrowUp aria-hidden="true" /> Earlier
               </Button>
@@ -651,7 +859,7 @@ function FramingEditor({
                 variant="outline"
                 aria-label="Move shot later"
                 disabled={busy || selectedIndex === shots.length - 1}
-                onClick={() => moveShot(selectedClip, selectedIndex + 1)}
+                onClick={() => moveShot(selectedId, selectedIndex + 1)}
               >
                 <ArrowDown aria-hidden="true" /> Later
               </Button>
@@ -686,7 +894,11 @@ function FramingEditor({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
-                  setShots(plan.shots)
+                  audition.stop()
+                  setShots(
+                    plan.shots.map((shot) => ({ ...shot, id: shot.clip })),
+                  )
+                  setSelectedId(1)
                   setTrimError('')
                 }}
               >
@@ -1203,6 +1415,19 @@ export function DailyEditPanel({
       {draft?.message && (
         <p className="text-muted-foreground text-sm">{draft.message}</p>
       )}
+      {draft?.status === 'failed' && draft.canUndo && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() =>
+            void send({ action: 'undo', revision: draft.revision })
+          }
+        >
+          <Undo2 aria-hidden="true" /> Restore the previous cut
+        </Button>
+      )}
       {fault && (
         <p role="alert" className="text-destructive text-sm">
           {fault}
@@ -1217,6 +1442,11 @@ export function DailyEditPanel({
               revision={draft.revision}
               busy={busy}
               mediaUrl={mediaUrl}
+              change={draft.change}
+              canUndo={draft.canUndo ?? false}
+              undo={() =>
+                void send({ action: 'undo', revision: draft.revision })
+              }
               save={(input) => void send({ action: 'rerender', ...input })}
               reportPending={setPendingRevision}
             />

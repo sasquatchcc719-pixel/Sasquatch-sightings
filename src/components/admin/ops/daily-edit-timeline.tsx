@@ -2,11 +2,14 @@
 
 import { Film, Frame, Music2, Type } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
+import { EDIT_FPS } from '@/lib/daily-edit/framing'
 import type {
   EditableShot,
   FrameChange,
   TimedText,
 } from '@/lib/daily-edit/shared'
+
+export type TimelineShot = EditableShot & { id: number }
 
 export function formatEditTime(seconds: number) {
   const rounded = Math.floor(seconds)
@@ -15,39 +18,57 @@ export function formatEditTime(seconds: number) {
 
 export function DailyEditTimeline({
   shots,
-  selectedClip,
+  selectedId,
   duration,
+  extent,
   playhead,
   frames,
   text,
   music,
-  editingShots,
+  editAt,
+  thumbnails,
   busy,
   selectShot,
   moveShot,
+  trimShot,
   seek,
 }: {
-  shots: EditableShot[]
-  selectedClip: number
+  shots: TimelineShot[]
+  selectedId: number
   duration: number
-  playhead: number
+  extent: number
+  playhead: number | null
   frames: FrameChange[]
   text: TimedText[]
   music: string | null
-  editingShots: boolean
+  editAt?: number
+  thumbnails?: { url: string; count: number }
   busy: boolean
-  selectShot: (clip: number) => void
-  moveShot: (clip: number, target: number) => void
+  selectShot: (id: number, inspect?: boolean) => void
+  moveShot: (id: number, target: number) => void
+  trimShot: (
+    id: number,
+    edge: 'start' | 'end',
+    seconds: number,
+    clamp?: boolean,
+  ) => boolean
   seek: (time: number) => void
 }) {
   const dragClip = useRef<number | null>(null)
+  const shotTrack = useRef<HTMLDivElement>(null)
+  const trim = useRef<{
+    pointer: number
+    x: number
+    seconds: number
+    scale: number
+  } | null>(null)
   const durationStep =
-    [2, 3, 5, 10].find((seconds) => duration / seconds <= 7) ?? 10
+    [2, 3, 5, 10].find((seconds) => extent / seconds <= 7) ?? 10
   const ticks = Array.from(
-    { length: Math.ceil(duration / durationStep) },
+    { length: Math.ceil(extent / durationStep) },
     (_, index) => index * durationStep,
   )
-  const percent = (seconds: number) => `${(seconds / duration) * 100}%`
+  const percent = (seconds: number) => `${(seconds / extent) * 100}%`
   const labels = [
     { text: 'Shots', Icon: Film },
     { text: 'Framing', Icon: Frame },
@@ -87,61 +108,157 @@ export function DailyEditTimeline({
             ))}
           </div>
           <div className="relative grid gap-1">
-            <div className="relative h-7 border-b border-[#344744] text-[11px] text-[#b6c8c2] tabular-nums">
+            <div className="relative h-7 rounded-sm border-b border-[#344744] text-[11px] text-[#b6c8c2] tabular-nums focus-within:ring-1 focus-within:ring-[#adf4ca]">
               {ticks.map((seconds) => (
-                <button
+                <span
                   key={seconds}
-                  type="button"
-                  disabled={editingShots}
-                  className="absolute bottom-0 border-l border-[#49605b] px-1 pb-1 hover:text-white disabled:cursor-default"
+                  aria-hidden="true"
+                  className="absolute bottom-0 border-l border-[#49605b] px-1 pb-1"
                   style={{ left: percent(seconds) }}
-                  onClick={() => seek(seconds)}
-                  aria-label={`Seek to ${formatEditTime(seconds)}`}
                 >
                   {formatEditTime(seconds)}
-                </button>
+                </span>
               ))}
+              <input
+                type="range"
+                aria-label="Timeline playhead"
+                min={0}
+                max={extent}
+                step={1 / EDIT_FPS}
+                value={playhead ?? 0}
+                className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+                onChange={(event) => seek(event.target.valueAsNumber)}
+              />
             </div>
-            <div className="flex h-[3.75rem] gap-0.5">
-              {shots.map(({ clip, start, end }, index) => (
-                <button
-                  key={clip}
-                  type="button"
-                  draggable={!busy && shots.length > 1}
-                  disabled={busy}
-                  aria-label={`Select shot ${index + 1}`}
-                  aria-pressed={selectedClip === clip}
-                  title={`Shot ${index + 1} · ${(end - start).toFixed(2)}s`}
+            <div ref={shotTrack} className="flex h-[3.75rem] gap-0.5">
+              {shots.map(({ id, clip, start, end }, index) => (
+                <div
+                  key={id}
                   style={{ flex: `${end - start} 1 0` }}
-                  className="min-w-7 overflow-hidden rounded-md border border-[#48665c] bg-[#26433a] px-1.5 text-left text-xs hover:bg-[#34574a] aria-pressed:border-[#adf4ca] aria-pressed:bg-[#bce9cf] aria-pressed:text-[#152f24] sm:px-2"
-                  onClick={() => selectShot(clip)}
-                  onDragStart={(event) => {
-                    dragClip.current = clip
-                    event.dataTransfer.effectAllowed = 'move'
-                    event.dataTransfer.setData('text/plain', String(clip))
-                  }}
-                  onDragOver={(event) => {
-                    if (dragClip.current !== null && dragClip.current !== clip)
-                      event.preventDefault()
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault()
-                    if (dragClip.current !== null)
-                      moveShot(dragClip.current, index)
-                    dragClip.current = null
-                  }}
-                  onDragEnd={() => {
-                    dragClip.current = null
-                  }}
+                  className="relative min-w-9"
                 >
-                  <span className="block truncate font-semibold">
-                    Shot {index + 1}
-                  </span>
-                  <span className="mt-0.5 block truncate tabular-nums opacity-90">
-                    {(end - start).toFixed(1)}s
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    draggable={!busy && shots.length > 1}
+                    disabled={busy}
+                    aria-label={`Select shot ${index + 1}`}
+                    aria-pressed={selectedId === id}
+                    title={`Shot ${index + 1} · ${(end - start).toFixed(2)}s`}
+                    className="relative flex size-full min-w-0 flex-col justify-end overflow-hidden rounded-md border border-[#48665c] bg-[#26433a] px-2 pb-1 text-left text-xs hover:bg-[#34574a] aria-pressed:border-[#adf4ca] aria-pressed:bg-[#bce9cf] aria-pressed:text-[#152f24]"
+                    onClick={() => selectShot(id)}
+                    onDragStart={(event) => {
+                      dragClip.current = id
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', String(id))
+                    }}
+                    onDragOver={(event) => {
+                      if (dragClip.current !== null && dragClip.current !== id)
+                        event.preventDefault()
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault()
+                      if (dragClip.current !== null)
+                        moveShot(dragClip.current, index)
+                      dragClip.current = null
+                    }}
+                    onDragEnd={() => {
+                      dragClip.current = null
+                    }}
+                  >
+                    {thumbnails && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-6 opacity-80"
+                        style={{
+                          backgroundImage: `url("${thumbnails.url}")`,
+                          backgroundSize: `${thumbnails.count * 100}% 100%`,
+                          backgroundPosition: `${((clip - 1) * 100) / Math.max(1, thumbnails.count - 1)}% 0`,
+                        }}
+                      />
+                    )}
+                    <span className="block w-full truncate font-semibold">
+                      Shot {index + 1}
+                    </span>
+                    <span className="block w-full truncate tabular-nums opacity-90">
+                      {(end - start).toFixed(1)}s
+                    </span>
+                  </button>
+                  {selectedId === id &&
+                    (['start', 'end'] as const).map((edge) => (
+                      <button
+                        key={edge}
+                        type="button"
+                        disabled={busy}
+                        aria-label={
+                          edge === 'start'
+                            ? 'Drag shot start to trim'
+                            : 'Drag shot end to trim'
+                        }
+                        title={edge === 'start' ? 'Trim start' : 'Trim end'}
+                        className={`absolute inset-y-0 z-20 w-3.5 cursor-ew-resize touch-none rounded border border-[#a8deb9] bg-[#356b52]/90 text-white focus-visible:outline-2 focus-visible:outline-white ${edge === 'start' ? 'left-0' : 'right-0'}`}
+                        onPointerDown={(event) => {
+                          const width =
+                            shotTrack.current?.getBoundingClientRect().width
+                          if (event.button !== 0 || !width) return
+                          event.preventDefault()
+                          event.currentTarget.focus()
+                          event.currentTarget.setPointerCapture(event.pointerId)
+                          trim.current = {
+                            pointer: event.pointerId,
+                            x: event.clientX,
+                            seconds: edge === 'start' ? start : end,
+                            scale: extent / width,
+                          }
+                        }}
+                        onPointerMove={(event) => {
+                          const current = trim.current
+                          if (current?.pointer !== event.pointerId) return
+                          const delta =
+                            (event.clientX - current.x) * current.scale
+                          trimShot(
+                            id,
+                            edge,
+                            current.seconds +
+                              Math.round(delta * EDIT_FPS) / EDIT_FPS,
+                            true,
+                          )
+                        }}
+                        onLostPointerCapture={() => {
+                          trim.current = null
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== 'ArrowLeft' &&
+                            event.key !== 'ArrowRight'
+                          )
+                            return
+                          event.preventDefault()
+                          const direction = event.key === 'ArrowLeft' ? -1 : 1
+                          trimShot(
+                            id,
+                            edge,
+                            (edge === 'start' ? start : end) +
+                              (direction * (event.shiftKey ? 6 : 1)) / EDIT_FPS,
+                            true,
+                          )
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="block font-mono text-[10px]"
+                        >
+                          ‖
+                        </span>
+                      </button>
+                    ))}
+                </div>
               ))}
+              {extent > duration + 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{ flex: `${extent - duration} 1 0` }}
+                />
+              )}
             </div>
             {lane(
               'Framing changes',
@@ -149,7 +266,6 @@ export function DailyEditTimeline({
                 <button
                   key={at}
                   type="button"
-                  disabled={editingShots}
                   aria-label={`Seek to ${layout} framing at ${at.toFixed(2)} seconds`}
                   title={`${layout} · ${at.toFixed(2)}s`}
                   className="absolute top-2 size-3 -translate-x-1/2 rotate-45 rounded-[2px] bg-[#dfb47e] hover:bg-[#f9ca93]"
@@ -164,7 +280,6 @@ export function DailyEditTimeline({
                 <button
                   key={index}
                   type="button"
-                  disabled={editingShots}
                   title={line || 'New text'}
                   className="absolute inset-y-1 min-w-1 truncate rounded bg-[#334a65] px-1 text-left text-[11px] text-[#e3eeff] hover:bg-[#405d7d]"
                   style={{ left: percent(start), width: percent(end - start) }}
@@ -177,12 +292,22 @@ export function DailyEditTimeline({
             {lane(
               'Soundtrack',
               music && (
-                <div className="absolute inset-1 truncate rounded bg-[#384b3c] px-2 text-xs leading-6 text-[#dce9d9]">
+                <div
+                  className="absolute inset-y-1 left-0.5 truncate rounded bg-[#384b3c] px-2 text-xs leading-6 text-[#dce9d9]"
+                  style={{ width: `calc(${percent(duration)} - 0.25rem)` }}
+                >
                   {music}
                 </div>
               ),
             )}
-            {!editingShots && (
+            {editAt !== undefined && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-7 z-10 border-l border-dashed border-[#f5aa70]"
+                style={{ left: percent(Math.min(editAt, duration)) }}
+              />
+            )}
+            {playhead !== null && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-y-1 z-10 w-px bg-[#f1ce9c]/85"

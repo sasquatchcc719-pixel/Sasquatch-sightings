@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { queueDailyEdit } from '@/lib/daily-edit/queue'
-import { queueReframe } from '@/lib/daily-edit/reframe'
+import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
 import { createAdminClient } from '@/supabase/server'
 import {
@@ -85,7 +85,17 @@ export async function GET(request: NextRequest) {
       !download &&
       extension === 'mp4' &&
       request.nextUrl.searchParams.has('poster')
-    const artifact = poster ? `${row.artifact}.poster.jpg` : row.artifact
+    const strip =
+      !download &&
+      extension === 'mp4' &&
+      request.nextUrl.searchParams.has('strip')
+    if (strip && !row.plan?.hasThumbnails)
+      return failure('Shot thumbnails are unavailable for this version.', 404)
+    const artifact = poster
+      ? `${row.artifact}.poster.jpg`
+      : strip
+        ? `${row.artifact}.shots.jpg`
+        : row.artifact
     const { data, error } = await db.storage
       .from(DAILY_EDIT_BUCKET)
       .createSignedUrl(
@@ -118,7 +128,17 @@ export async function POST(request: NextRequest) {
       const queued = await queueReframe(db, row, command, access.id)
       return queued.status !== 202
         ? failure(queued.error, queued.status)
-        : json({ queued: true, revision: queued.revision }, 202)
+        : json(
+            { queued: true, revision: queued.revision, change: queued.change },
+            202,
+          )
+    }
+
+    if (command.action === 'undo') {
+      const result = await undoDailyEdit(db, row, command.revision, access.id)
+      return result.status !== 200
+        ? failure(result.error, result.status)
+        : json({ revision: result.revision, change: result.change })
     }
 
     if (command.action === 'generate') {
