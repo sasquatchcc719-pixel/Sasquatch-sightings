@@ -102,16 +102,16 @@ export function TruckTemperatureButton({
           dialog.current?.showModal()
           setOpen(true)
         }}
-        className={`flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition hover:bg-white/10 sm:w-auto ${alarm ? 'border-amber-400/60 bg-amber-900/30' : 'border-cyan-300/25 bg-white/5'}`}
+        className={`flex min-h-16 w-full min-w-0 items-start gap-1 rounded-xl border px-2 py-2 text-left transition hover:bg-white/10 ${alarm ? 'border-amber-400/60 bg-amber-900/30' : 'border-cyan-300/25 bg-white/5'}`}
       >
-        <Thermometer
-          aria-hidden="true"
-          className="h-5 w-5 shrink-0 text-cyan-200"
-        />
-        <span className="flex-1">
-          <span className="block text-xs font-medium">{BOX_TRUCK_NAME}</span>
-          <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-            <span className="font-mono text-xl font-bold tabular-nums">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
+            <Thermometer aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-cyan-200" />
+            <span className="min-w-0">{BOX_TRUCK_NAME}</span>
+            <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 shrink-0 text-slate-300" />
+          </span>
+          <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+            <span className="font-mono text-lg font-bold tabular-nums">
               {reading?.temperatureF != null
                 ? `${reading.temperatureF.toFixed(1)}°F`
                 : '—'}
@@ -133,17 +133,13 @@ export function TruckTemperatureButton({
             </span>
           </span>
           {spread != null && (
-            <span className="mt-1 block text-xs text-slate-300">
+            <span className="mt-1 block text-[11px] leading-tight text-slate-300">
               {spread === 0
                 ? 'Same as outdoors'
                 : `${Math.abs(spread)}°F ${spread > 0 ? 'warmer' : 'cooler'} than outdoors`}
             </span>
           )}
         </span>
-        <ChevronRight
-          aria-hidden="true"
-          className="h-4 w-4 shrink-0 text-slate-300"
-        />
       </button>
       <dialog
         ref={dialog}

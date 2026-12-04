@@ -8,7 +8,7 @@ export default function OperationsPage() {
     <div className="space-y-5">
       <TruckWeatherCard
         temperature={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="grid w-full min-w-0 grid-cols-2 items-stretch gap-2">
             <TruckTemperatureButton />
             <CellularDataUsage />
           </div>

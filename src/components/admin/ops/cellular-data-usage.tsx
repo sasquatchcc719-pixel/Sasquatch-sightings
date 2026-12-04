@@ -63,19 +63,19 @@ export function CellularDataUsage() {
   const barWidth = percent == null ? 0 : Math.max(1, Math.min(100, percent))
 
   return (
-    <section className="min-h-16 w-full min-w-64 rounded-xl border border-cyan-300/25 bg-white/5 px-3 py-2 sm:w-auto">
-      <div className="flex items-center gap-2">
-        <Radio aria-hidden="true" className="h-4 w-4 text-cyan-200" />
-        <h3 className="text-xs font-medium">Cellular data</h3>
+    <section className="min-h-16 w-full min-w-0 rounded-xl border border-cyan-300/25 bg-white/5 px-2 py-2">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+        <Radio aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-cyan-200" />
+        <h3 className="text-[11px] font-medium leading-tight">Cellular data</h3>
         {percent != null && (
-          <span className="ml-auto text-xs text-slate-300 tabular-nums">
+          <span className="ml-auto text-[11px] text-slate-300 tabular-nums">
             {percent.toFixed(1)}%
           </span>
         )}
       </div>
       {usage ? (
         <>
-          <p className="mt-1 font-mono text-sm font-bold tabular-nums">
+          <p className="mt-1 font-mono text-xs font-bold leading-tight tabular-nums">
             {used} MB{limit ? ` / ${limit} MB` : ''}
           </p>
           <div
@@ -91,7 +91,7 @@ export function CellularDataUsage() {
               style={{ width: `${barWidth}%` }}
             />
           </div>
-          <p className="mt-1 text-[11px] text-slate-300">
+          <p className="mt-1 text-[10px] leading-tight text-slate-300">
             {remaining ? `${remaining} MB left` : 'No data cap'}
             {reset ? ` · Resets ${reset}` : ''}
           </p>

@@ -538,6 +538,7 @@ export function OperationsSchedule() {
   // day already on screen, so a card is ARMED by tapping it and then placed by
   // tapping a slot — which works across days, weeks, and month view.
   const [queuedVisits, setQueuedVisits] = useState<QueuedVisit[]>([])
+  const [unscheduledOpen, setUnscheduledOpen] = useState(false)
   const [armedVisit, setArmedVisit] = useState<QueuedVisit | null>(null)
   const [deletingQueuedVisitId, setDeletingQueuedVisitId] = useState<
     string | null
@@ -2473,16 +2474,21 @@ export function OperationsSchedule() {
         </div>
 
         {queuedVisits.length > 0 ? (
-          <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold tracking-wide text-sky-900 uppercase">
-                Unscheduled
-                {(() => {
-                  const losses = new Set(queuedVisits.map((v) => v.projectId))
-                    .size
-                  return losses > 1 ? ` · ${losses} losses` : ''
-                })()}
-              </p>
+          <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-1">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={unscheduledOpen}
+                aria-controls="unscheduled-work-content"
+                onClick={() => setUnscheduledOpen((current) => !current)}
+                className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left text-xs font-semibold uppercase tracking-wide text-sky-900"
+              >
+                <span>Unscheduled · {queuedVisits.length}</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-4 w-4 shrink-0 transition-transform ${unscheduledOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
               {armedVisit ? (
                 <button
                   type="button"
@@ -2493,238 +2499,245 @@ export function OperationsSchedule() {
                 </button>
               ) : null}
             </div>
-            {!armedVisit ? (
-              <p className="mb-2 text-xs text-sky-900/70">
-                Tap a customer to contact them or choose a new date. You can
-                also drag a card onto the calendar.
+            {!unscheduledOpen && armedVisit ? (
+              <p className="pb-2 text-xs font-medium text-sky-900">
+                Placing: {armedVisit.label} — tap a calendar slot
               </p>
             ) : null}
-            {armedVisit ? (
-              <p className="mb-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white">
-                Placing: {armedVisit.label}
-                {armedVisit.place ? ` (${armedVisit.place})` : ''} ·{' '}
-                {armedVisit.visitType}
-                {armedVisit.sequence ? ` ${armedVisit.sequence}` : ''} — tap a
-                slot
-              </p>
-            ) : null}
-            {contactVisit ? (
-              <section
-                aria-label={`Contact ${contactVisit.label}`}
-                className="mb-3 rounded-xl border border-cyan-400/30 bg-slate-950 p-4 text-slate-100"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold">{contactVisit.label}</p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      {contactVisit.place}
-                    </p>
-                    <p className="mt-2 text-sm break-all">
-                      {contactVisit.contact?.phone || 'No phone saved'}
-                    </p>
-                    <p className="text-sm break-all">
-                      {contactVisit.contact?.email || 'No email saved'}
-                    </p>
+            <div id="unscheduled-work-content" hidden={!unscheduledOpen} className="pb-2">
+              {!armedVisit ? (
+                <p className="mb-2 text-xs text-sky-900/70">
+                  Tap a customer to contact them or choose a new date. You can
+                  also drag a card onto the calendar.
+                </p>
+              ) : null}
+              {armedVisit ? (
+                <p className="mb-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white">
+                  Placing: {armedVisit.label}
+                  {armedVisit.place ? ` (${armedVisit.place})` : ''} ·{' '}
+                  {armedVisit.visitType}
+                  {armedVisit.sequence ? ` ${armedVisit.sequence}` : ''} — tap a
+                  slot
+                </p>
+              ) : null}
+              {contactVisit ? (
+                <section
+                  aria-label={`Contact ${contactVisit.label}`}
+                  className="mb-3 rounded-xl border border-cyan-400/30 bg-slate-950 p-4 text-slate-100"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">{contactVisit.label}</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {contactVisit.place}
+                      </p>
+                      <p className="mt-2 text-sm break-all">
+                        {contactVisit.contact?.phone || 'No phone saved'}
+                      </p>
+                      <p className="text-sm break-all">
+                        {contactVisit.contact?.email || 'No email saved'}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setContactVisit(null)}
+                    >
+                      Close contact
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setContactVisit(null)}
-                  >
-                    Close contact
-                  </Button>
-                </div>
-                {contactVisit.contact?.blocked ? (
-                  <p className="mt-3 text-sm text-amber-200">
-                    Contact blocked: this customer is blacklisted.
-                  </p>
-                ) : (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {contactVisit.contact?.phone?.replace(/\D/g, '') ? (
-                      <>
-                        <Button asChild className="min-h-11 gap-2">
-                          <a
-                            href={`tel:${contactVisit.contact.phone.replace(/[^+\d]/g, '')}`}
-                            aria-label={`Call ${contactVisit.label}`}
+                  {contactVisit.contact?.blocked ? (
+                    <p className="mt-3 text-sm text-amber-200">
+                      Contact blocked: this customer is blacklisted.
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {contactVisit.contact?.phone?.replace(/\D/g, '') ? (
+                        <>
+                          <Button asChild className="min-h-11 gap-2">
+                            <a
+                              href={`tel:${contactVisit.contact.phone.replace(/[^+\d]/g, '')}`}
+                              aria-label={`Call ${contactVisit.label}`}
+                            >
+                              <Phone className="h-4 w-4" />
+                              Call
+                            </a>
+                          </Button>
+                          <Button
+                            asChild
+                            variant="outline"
+                            className="min-h-11 gap-2"
                           >
-                            <Phone className="h-4 w-4" />
-                            Call
-                          </a>
-                        </Button>
+                            <Link
+                              href={`/admin/conversations?phone=${encodeURIComponent(contactVisit.contact.phone.replace(/[^+\d]/g, ''))}`}
+                              aria-label={`Text ${contactVisit.label}`}
+                            >
+                              <MessageSquare className="h-4 w-4" />
+                              Text
+                            </Link>
+                          </Button>
+                        </>
+                      ) : null}
+                      {contactVisit.contact?.email &&
+                      !contactVisit.contact.emailOptOut ? (
                         <Button
                           asChild
                           variant="outline"
                           className="min-h-11 gap-2"
                         >
-                          <Link
-                            href={`/admin/conversations?phone=${encodeURIComponent(contactVisit.contact.phone.replace(/[^+\d]/g, ''))}`}
-                            aria-label={`Text ${contactVisit.label}`}
+                          <a
+                            href={`mailto:${contactVisit.contact.email}`}
+                            aria-label={`Email ${contactVisit.label}`}
                           >
-                            <MessageSquare className="h-4 w-4" />
-                            Text
-                          </Link>
+                            <Mail className="h-4 w-4" />
+                            Email
+                          </a>
                         </Button>
-                      </>
-                    ) : null}
-                    {contactVisit.contact?.email &&
-                    !contactVisit.contact.emailOptOut ? (
-                      <Button
-                        asChild
-                        variant="outline"
-                        className="min-h-11 gap-2"
-                      >
-                        <a
-                          href={`mailto:${contactVisit.contact.email}`}
-                          aria-label={`Email ${contactVisit.label}`}
-                        >
-                          <Mail className="h-4 w-4" />
-                          Email
-                        </a>
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-                {contactVisit.contact?.emailOptOut ? (
-                  <p className="mt-2 text-xs text-amber-200">
-                    Email is turned off for this customer.
-                  </p>
-                ) : null}
-                <UnscheduledFollowUpEditor
-                  key={contactVisit.id}
-                  appointmentId={contactVisit.id}
-                  followUp={contactVisit.followUp ?? null}
-                  onSaved={(followUp) => {
-                    setContactVisit((current) =>
-                      current ? { ...current, followUp } : current,
-                    )
-                    setQueuedVisits((current) =>
-                      current.map((visit) =>
-                        visit.id === contactVisit.id
-                          ? { ...visit, followUp }
-                          : visit,
-                      ),
-                    )
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-3 min-h-11 gap-2"
-                  onClick={() => {
-                    setArmedVisit(contactVisit)
-                    setContactVisit(null)
-                  }}
-                >
-                  <CalendarDays className="h-4 w-4" />
-                  Place on calendar
-                </Button>
-              </section>
-            ) : null}
-            <div className="grid gap-2 lg:grid-cols-2">
-              {queuedVisits.map((visit) => (
-                <div
-                  key={visit.id}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('queuedVisitId', visit.id)
-                    e.dataTransfer.effectAllowed = 'move'
-                    // A tray card is grabbed at its own top-left, not partway
-                    // down an existing block, so clear the carried offset or
-                    // the drop preview sits an hour off.
-                    draggingYOffsetRef.current = 0
-                    // Clear any armed card so a drag and a tap cannot both fire.
-                    setArmedVisit(null)
-                    setContactVisit(null)
-                  }}
-                  className={`overflow-hidden rounded-lg border text-sm transition ${
-                    expandedQueuedVisitIds.has(visit.id) ? 'lg:col-span-2' : ''
-                  } ${
-                    armedVisit?.id === visit.id || contactVisit?.id === visit.id
-                      ? 'border-sky-600 bg-sky-600 text-white'
-                      : 'border-sky-300 bg-white text-slate-800 hover:bg-sky-100'
-                  }`}
-                >
-                  <div className="flex">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setArmedVisit(null)
-                        if (visit.source === 'appointment')
-                          setContactVisit((current) =>
-                            current?.id === visit.id ? null : visit,
-                          )
-                        else setArmedVisit(visit)
-                      }}
-                      className="min-w-0 flex-1 px-3 py-2 text-left"
-                    >
-                      <span className="font-medium">{visit.label}</span>
-                      {visit.source === 'appointment' ? (
-                        <span className="ml-2 inline-block rounded border border-current/20 px-1.5 py-0.5 text-[11px] font-medium">
-                          {visit.followUp
-                            ? `${visit.followUp.due ? 'Follow-up due' : 'Follow-up'} · ${visit.followUp.next_follow_up_date}${visit.followUp.next_follow_up_time ? ` at ${visit.followUp.next_follow_up_time} MT` : ''}`
-                            : 'Follow-up date unavailable'}
-                        </span>
                       ) : null}
-                      {visit.place ? (
-                        <span className="block text-xs opacity-70">
-                          {visit.place}
-                        </span>
-                      ) : null}
-                      <span className="block text-xs opacity-80">
-                        {visit.visitType}
-                        {visit.sequence ? ` ${visit.sequence}` : ''} ·{' '}
-                        {formatQueuedDuration(visit.durationMinutes ?? 60)}
-                      </span>
-                    </button>
-                    {visit.details ? (
+                    </div>
+                  )}
+                  {contactVisit.contact?.emailOptOut ? (
+                    <p className="mt-2 text-xs text-amber-200">
+                      Email is turned off for this customer.
+                    </p>
+                  ) : null}
+                  <UnscheduledFollowUpEditor
+                    key={contactVisit.id}
+                    appointmentId={contactVisit.id}
+                    followUp={contactVisit.followUp ?? null}
+                    onSaved={(followUp) => {
+                      setContactVisit((current) =>
+                        current ? { ...current, followUp } : current,
+                      )
+                      setQueuedVisits((current) =>
+                        current.map((visit) =>
+                          visit.id === contactVisit.id
+                            ? { ...visit, followUp }
+                            : visit,
+                        ),
+                      )
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-3 min-h-11 gap-2"
+                    onClick={() => {
+                      setArmedVisit(contactVisit)
+                      setContactVisit(null)
+                    }}
+                  >
+                    <CalendarDays className="h-4 w-4" />
+                    Place on calendar
+                  </Button>
+                </section>
+              ) : null}
+              <div className="grid gap-2 lg:grid-cols-2">
+                {queuedVisits.map((visit) => (
+                  <div
+                    key={visit.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('queuedVisitId', visit.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      // A tray card is grabbed at its own top-left, not partway
+                      // down an existing block, so clear the carried offset or
+                      // the drop preview sits an hour off.
+                      draggingYOffsetRef.current = 0
+                      // Clear any armed card so a drag and a tap cannot both fire.
+                      setArmedVisit(null)
+                      setContactVisit(null)
+                    }}
+                    className={`overflow-hidden rounded-lg border text-sm transition ${
+                      expandedQueuedVisitIds.has(visit.id) ? 'lg:col-span-2' : ''
+                    } ${
+                      armedVisit?.id === visit.id || contactVisit?.id === visit.id
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-sky-300 bg-white text-slate-800 hover:bg-sky-100'
+                    }`}
+                  >
+                    <div className="flex">
                       <button
                         type="button"
-                        aria-expanded={expandedQueuedVisitIds.has(visit.id)}
-                        aria-controls={`queued-details-${visit.id}`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setExpandedQueuedVisitIds((current) => {
-                            const next = new Set(current)
-                            if (next.has(visit.id)) next.delete(visit.id)
-                            else next.add(visit.id)
-                            return next
-                          })
+                        onClick={() => {
+                          setArmedVisit(null)
+                          if (visit.source === 'appointment')
+                            setContactVisit((current) =>
+                              current?.id === visit.id ? null : visit,
+                            )
+                          else setArmedVisit(visit)
                         }}
-                        className={`flex min-h-11 shrink-0 items-center gap-1 border-l px-3 font-medium transition ${
+                        className="min-w-0 flex-1 px-3 py-2 text-left"
+                      >
+                        <span className="font-medium">{visit.label}</span>
+                        {visit.source === 'appointment' ? (
+                          <span className="ml-2 inline-block rounded border border-current/20 px-1.5 py-0.5 text-[11px] font-medium">
+                            {visit.followUp
+                              ? `${visit.followUp.due ? 'Follow-up due' : 'Follow-up'} · ${visit.followUp.next_follow_up_date}${visit.followUp.next_follow_up_time ? ` at ${visit.followUp.next_follow_up_time} MT` : ''}`
+                              : 'Follow-up date unavailable'}
+                          </span>
+                        ) : null}
+                        {visit.place ? (
+                          <span className="block text-xs opacity-70">
+                            {visit.place}
+                          </span>
+                        ) : null}
+                        <span className="block text-xs opacity-80">
+                          {visit.visitType}
+                          {visit.sequence ? ` ${visit.sequence}` : ''} ·{' '}
+                          {formatQueuedDuration(visit.durationMinutes ?? 60)}
+                        </span>
+                      </button>
+                      {visit.details ? (
+                        <button
+                          type="button"
+                          aria-expanded={expandedQueuedVisitIds.has(visit.id)}
+                          aria-controls={`queued-details-${visit.id}`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setExpandedQueuedVisitIds((current) => {
+                              const next = new Set(current)
+                              if (next.has(visit.id)) next.delete(visit.id)
+                              else next.add(visit.id)
+                              return next
+                            })
+                          }}
+                          className={`flex min-h-11 shrink-0 items-center gap-1 border-l px-3 font-medium transition ${
+                            armedVisit?.id === visit.id ||
+                            contactVisit?.id === visit.id
+                              ? 'border-white/30 text-white hover:bg-white/15'
+                              : 'border-sky-200 text-sky-800 hover:bg-sky-50'
+                          }`}
+                        >
+                          Details
+                          <ChevronDown className="h-4 w-4" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label={`Delete ${visit.label} from unscheduled jobs`}
+                        disabled={deletingQueuedVisitId === visit.id}
+                        onClick={() => void deleteQueuedVisit(visit)}
+                        className={`flex min-h-11 w-11 shrink-0 items-center justify-center border-l transition disabled:cursor-wait disabled:opacity-60 ${
                           armedVisit?.id === visit.id ||
                           contactVisit?.id === visit.id
                             ? 'border-white/30 text-white hover:bg-white/15'
-                            : 'border-sky-200 text-sky-800 hover:bg-sky-50'
+                            : 'border-sky-200 text-red-600 hover:bg-red-50 hover:text-red-700'
                         }`}
                       >
-                        Details
-                        <ChevronDown className="h-4 w-4" />
+                        {deletingQueuedVisitId === visit.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
                       </button>
+                    </div>
+                    {visit.details && expandedQueuedVisitIds.has(visit.id) ? (
+                      <UnscheduledVisitDetails visit={visit} />
                     ) : null}
-                    <button
-                      type="button"
-                      aria-label={`Delete ${visit.label} from unscheduled jobs`}
-                      disabled={deletingQueuedVisitId === visit.id}
-                      onClick={() => void deleteQueuedVisit(visit)}
-                      className={`flex min-h-11 w-11 shrink-0 items-center justify-center border-l transition disabled:cursor-wait disabled:opacity-60 ${
-                        armedVisit?.id === visit.id ||
-                        contactVisit?.id === visit.id
-                          ? 'border-white/30 text-white hover:bg-white/15'
-                          : 'border-sky-200 text-red-600 hover:bg-red-50 hover:text-red-700'
-                      }`}
-                    >
-                      {deletingQueuedVisitId === visit.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
-                    </button>
                   </div>
-                  {visit.details && expandedQueuedVisitIds.has(visit.id) ? (
-                    <UnscheduledVisitDetails visit={visit} />
-                  ) : null}
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         ) : null}
