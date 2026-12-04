@@ -3,9 +3,10 @@
 import { Blend, Film, Frame, Image, Music2, Scissors, Type } from 'lucide-react'
 import { useRef } from 'react'
 import { EDIT_FPS } from '@/lib/daily-edit/framing'
-import type { EditableShot } from '@/lib/daily-edit/shared'
+import type { TrimMode } from '@/lib/daily-edit/shot-timeline'
+import type { ReviewShot } from '@/lib/daily-edit/shared'
 
-export type TimelineShot = EditableShot & { id: number }
+export type TimelineShot = ReviewShot & { id: number }
 export type TimelineItem = {
   id: string
   label: string
@@ -65,6 +66,8 @@ export function DailyEditTimeline({
   playhead,
   tracks,
   selectedItem,
+  trimMode,
+  setTrimMode,
   editAt,
   thumbnails,
   busy,
@@ -80,6 +83,8 @@ export function DailyEditTimeline({
   playhead: number | null
   tracks: TimelineTracks
   selectedItem: string | null
+  trimMode: TrimMode
+  setTrimMode: (mode: TrimMode) => void
   editAt?: number
   thumbnails?: { url: string; count: number }
   busy: boolean
@@ -123,6 +128,25 @@ export function DailyEditTimeline({
           {shots.length} {shots.length === 1 ? 'shot' : 'shots'} ·{' '}
           {duration.toFixed(1)}s
         </span>
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <label className="flex items-center gap-2 text-xs text-[#b6c8c2]">
+          Trim mode
+          <select
+            className="h-8 rounded border border-[#49605b] bg-[#182624] px-2 text-[#eaf4ee]"
+            value={trimMode}
+            disabled={busy}
+            onChange={(event) => setTrimMode(event.target.value as TrimMode)}
+          >
+            <option value="ripple">Ripple trim</option>
+            <option value="roll">Roll cut</option>
+          </select>
+        </label>
+        <p className="text-[11px] text-[#b6c8c2]">
+          {trimMode === 'ripple'
+            ? 'Moves later shots and their timing.'
+            : 'Moves the join and keeps the total length.'}
+        </p>
       </div>
       <div className="overflow-x-auto pb-1">
         <div className="grid min-w-[30rem] grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
@@ -224,7 +248,13 @@ export function DailyEditTimeline({
                       <button
                         key={edge}
                         type="button"
-                        disabled={busy}
+                        disabled={
+                          busy ||
+                          (trimMode === 'roll' &&
+                            (edge === 'start'
+                              ? index === 0
+                              : index === shots.length - 1))
+                        }
                         aria-label={
                           edge === 'start'
                             ? 'Drag shot start to trim'

@@ -260,6 +260,52 @@ describe('daily edit approval boundary', () => {
     )
   })
 
+  it('allows an extension only up to the known length of a cleared source', async () => {
+    const plan = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Brush before rinsing?',
+      takeaway: 'Watch the brush.',
+      caption: 'Real job footage.',
+      reason: 'Real job footage.',
+      track: null,
+      shots: [{ asset: 0, start: 12, end: 18 }],
+    }
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan,
+      posts: {},
+      sources: [{ duration: 21 }],
+    })
+    const input = {
+      layout: 'full',
+      removeMusic: true,
+      shots: [{ clip: 1, start: 12, end: 22 }],
+    }
+    expect((await POST(command('rerender', input))).status).toBe(400)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            ...input,
+            shots: [{ clip: 1, start: 11, end: 21 }],
+          }),
+        )
+      ).status,
+    ).toBe(202)
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        plan: expect.objectContaining({
+          shots: [{ asset: 0, start: 11, end: 21 }],
+          change: { at: 0, summary: 'Extended 4.00s' },
+        }),
+      }),
+    )
+  })
+
   it('lets an editor hold an unapproved draft with identifying details', async () => {
     mocks.access.mockResolvedValue({ role: 'marketing', id: 'editor-id' })
     expect((await POST(command('hold'))).status).toBe(200)

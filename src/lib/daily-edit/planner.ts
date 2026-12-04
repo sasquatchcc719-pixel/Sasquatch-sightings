@@ -10,11 +10,17 @@ import OpenAI from 'openai'
 import { zodTextFormat } from 'openai/helpers/zod'
 import type { ResponseInput } from 'openai/resources/responses/responses'
 import { z } from 'zod'
-import { dailyEditPlan, frameChanges, timedText, type EditPlan } from './shared'
+import {
+  MAX_EDIT_DURATION,
+  dailyEditPlan,
+  frameChanges,
+  timedText,
+  type EditPlan,
+} from './shared'
 import { sampleAsset, type LocalAsset } from './render'
 import type { Track } from './music'
 
-type PlanningAsset = LocalAsset & {
+export type PlanningAsset = LocalAsset & {
   job: number
   note: string
   cameraFile?: string
@@ -170,20 +176,20 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
     }
     return plan
   }
-  const total = plan.shots.reduce((sum, shot) => {
+  for (const shot of plan.shots) {
     const asset = assets[shot.asset]
     if (
       asset?.kind !== 'video' ||
       shot.end > asset.duration + 0.01 ||
-      shot.end - shot.start < 0.5
+      shot.end - shot.start < 0.5 - 1e-8
     ) {
       throw new Error('A cut falls outside an available clip')
     }
     shot.end = Math.min(shot.end, asset.duration)
-    return sum + shot.end - shot.start
-  }, 0)
-  if (total < 4 || total > 40) throw new Error('The video timing is invalid')
+  }
   const { duration } = framingBounds(plan.shots)
+  if (duration < 4 || duration > MAX_EDIT_DURATION)
+    throw new Error('The video timing is invalid')
   plan.frames = normalizeFrameChanges(plan.layout, plan.frames ?? [], duration)
   if (plan.dissolves)
     plan.dissolves = dissolveWindows(plan).map(({ at }) => at / EDIT_FPS)

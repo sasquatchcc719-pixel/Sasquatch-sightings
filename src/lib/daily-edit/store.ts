@@ -225,10 +225,11 @@ export async function dailyEditView(
             hasThumbnails: plan.hasThumbnails ?? false,
             shots:
               plan.decision === 'video'
-                ? plan.shots.map(({ start, end }, index) => ({
+                ? plan.shots.map(({ asset, start, end }, index) => ({
                     clip: index + 1,
                     start,
                     end,
+                    sourceDuration: row.sources[asset]?.duration,
                   }))
                 : [],
             musicMuted: row.remove_music,

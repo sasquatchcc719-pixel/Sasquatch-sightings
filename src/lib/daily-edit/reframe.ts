@@ -79,7 +79,12 @@ export async function queueReframe(
         ? { musicStart: input.musicStart ?? 0 }
         : {}),
     }
-    if (input.shots) plan = reviseShots(plan, input.shots)
+    if (input.shots)
+      plan = reviseShots(
+        plan,
+        input.shots,
+        row.sources.map(({ duration }) => duration),
+      )
     plan.change = input.shots
       ? describeShotEdit(row.plan.shots, input.shots)
       : {

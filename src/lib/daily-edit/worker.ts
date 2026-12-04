@@ -11,7 +11,12 @@ import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
 import { framingBounds } from './framing'
 import { stageLibraryAsset } from './library-storage'
-import { chooseMusicStart, makePlan, validatePlan } from './planner'
+import {
+  chooseMusicStart,
+  makePlan,
+  validatePlan,
+  type PlanningAsset,
+} from './planner'
 import {
   framingPreview,
   inspectAsset,
@@ -104,7 +109,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       return
     }
 
-    const assets = []
+    const assets: PlanningAsset[] = []
     for (const [index, { source, note, job }] of inputs.entries()) {
       assets.push({
         ...(await downloadAsset(db, cwd, source, index)),
@@ -203,7 +208,10 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         : undefined,
     )
     const used = [...new Set(plan.shots.map(({ asset }) => asset))]
-    const selected = used.map((asset) => sources[asset])
+    const selected = used.map((asset) => ({
+      ...sources[asset]!,
+      duration: assets[asset]!.duration,
+    }))
     if (!(await sourcesStillCleared(db, row.service_date, selected))) {
       await finish({
         status: 'held',

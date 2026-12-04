@@ -11,6 +11,7 @@ export const dailyEditLayoutLabels: Record<DailyEditLayout, string> = {
   framed: 'Framed story',
   caption: 'Caption panel',
 }
+export const MAX_EDIT_DURATION = 40
 export const MAX_FRAME_CHANGES = 12
 export const frameChanges = z
   .array(
@@ -70,6 +71,8 @@ export const editableShot = z.object({
 })
 export type EditableShot = z.infer<typeof editableShot>
 
+export type ReviewShot = EditableShot & { sourceDuration?: number }
+
 export const editChange = z.object({
   summary: z.string().max(240),
   at: z.number().min(0).max(40),
@@ -107,6 +110,7 @@ export type EditSource = {
   permissionAt: string
   file: string
   kind: 'photo' | 'video'
+  duration?: number
 }
 export type EditPlan = EditPlanContent & {
   change?: EditChange
@@ -232,7 +236,7 @@ export type DailyEditView = {
         clipEffects: ClipEffect[]
         cutaway: EditCutaway | null
         hasThumbnails?: boolean
-        shots: EditableShot[]
+        shots: ReviewShot[]
         cuts: number[]
         duration: number
         musicMuted: boolean

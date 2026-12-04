@@ -6,6 +6,7 @@ import {
   describeShotEdit,
   mapShotSpans,
   reviseShots,
+  trimShotEdge,
 } from './shot-timeline'
 
 const plan: EditPlan = {
@@ -95,6 +96,89 @@ describe('daily edit shot revisions', () => {
         { ...second, end: 21 },
       ]),
     ).toThrow('four seconds')
+  })
+
+  it('ripples restored tail footage without shifting cues within the extended shot', () => {
+    const edits = [
+      { clip: 1, start: 4, end: 12 },
+      { clip: 2, start: 20, end: 24 },
+    ]
+    const revised = reviseShots(
+      {
+        ...plan,
+        timedText: [
+          { start: 3, end: 5, text: 'On the first shot.' },
+          ...plan.timedText!,
+        ],
+      },
+      edits,
+      [28],
+    )
+    expect(framingBounds(revised.shots)).toEqual({ cuts: [8], duration: 12 })
+    expect(revised.timedText).toEqual([
+      { start: 3, end: 5, text: 'On the first shot.' },
+      { start: 9, end: 11, text: 'Look at the brush.' },
+    ])
+    expect(revised.frames).toEqual([
+      { at: 4, layout: 'framed' },
+      { at: 8, layout: 'caption' },
+    ])
+    expect(revised.dissolves).toEqual([4, 8])
+    expect(revised.cutaway).toMatchObject({ at: 8, duration: 3 })
+    expect(mapShotSpans(plan.shots, edits)[0]).toEqual({
+      from: 0,
+      to: 180,
+      at: 0,
+      start: 0,
+      end: 240,
+    })
+  })
+
+  it('uses the first shot’s framing for newly restored footage at its head', () => {
+    const edits = [
+      { clip: 1, start: 2, end: 10 },
+      { clip: 2, start: 20, end: 24 },
+    ]
+    const revised = reviseShots(plan, edits, [28])
+    expect(revised.layout).toBe('full')
+    expect(revised.frames).toEqual([
+      { at: 6, layout: 'framed' },
+      { at: 8, layout: 'caption' },
+    ])
+    expect(mapShotSpans(plan.shots, edits)[0]).toEqual({
+      from: 0,
+      to: 180,
+      at: 60,
+      start: 0,
+      end: 240,
+    })
+    expect(describeShotEdit(plan.shots, edits)).toMatchObject({
+      summary: 'Extended 2.00s',
+    })
+  })
+
+  it('moves either edge of a join and leaves every shot after it at its original time', () => {
+    const shots = [
+      { clip: 1, start: 4, end: 10, sourceDuration: 30 },
+      { clip: 2, start: 20, end: 24, sourceDuration: 30 },
+      { clip: 3, start: 5, end: 10, sourceDuration: 15 },
+    ]
+    const after = trimShotEdge(shots, shots, 0, 'end', 12, 'roll', false)
+    expect(after).toEqual([
+      { ...shots[0], end: 12 },
+      { ...shots[1], start: 22 },
+      shots[2],
+    ])
+    const bounds = after.map(({ start, end }) => ({ asset: 0, start, end }))
+    expect(framingBounds(bounds)).toEqual({ cuts: [8, 10], duration: 15 })
+    const reverse = trimShotEdge(shots, after, 1, 'start', 20, 'roll', false)
+    expect(reverse).toEqual(shots)
+    expect(trimShotEdge(shots, shots, 0, 'end', 30, 'roll', true)[0]?.end).toBe(
+      13.5,
+    )
+    expect(() =>
+      trimShotEdge(shots, shots, 0, 'start', 3, 'roll', false),
+    ).toThrow('join')
   })
 
   it('splits a shot, skips the removed middle and auditions the new join', () => {

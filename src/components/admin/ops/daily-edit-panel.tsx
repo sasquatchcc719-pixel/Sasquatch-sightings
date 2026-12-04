@@ -29,6 +29,8 @@ import {
   longestRetainedRange,
   mapShotSpans,
   reviseShots,
+  trimShotEdge,
+  type TrimMode,
 } from '@/lib/daily-edit/shot-timeline'
 import {
   DailyEditTimeline,
@@ -42,6 +44,7 @@ import {
   DAILY_EDIT_MUSIC_URL,
   clipEffectLabels,
   dailyEditLayoutLabels,
+  MAX_EDIT_DURATION,
   MAX_FRAME_CHANGES,
   MAX_TIMED_TEXT,
   MAX_TIMED_TEXT_LENGTH,
@@ -79,6 +82,8 @@ function FramingEditor({
   save,
   reportPending,
   endpoint,
+  trimMode,
+  setTrimMode,
 }: {
   plan: NonNullable<DailyEditView['plan']>
   revision: string
@@ -90,6 +95,8 @@ function FramingEditor({
   save: (input: DailyFramingInput) => void
   reportPending: (revision: string | null) => void
   endpoint: string
+  trimMode: TrimMode
+  setTrimMode: (mode: TrimMode) => void
 }) {
   const player = useRef<HTMLVideoElement>(null)
   function setPlayerTime(time: number) {
@@ -97,6 +104,7 @@ function FramingEditor({
   }
   const audition = useCutAudition(player, setPlayerTime)
   const [playhead, setPlayhead] = useState(0)
+  const [restoredPlayhead, setRestoredPlayhead] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [playerError, setPlayerError] = useState(false)
@@ -206,11 +214,7 @@ function FramingEditor({
 
   const spans = mapShotSpans(plan.shots, shots)
   const lastSpan = spans.at(-1)!
-  const duration = (lastSpan.at + lastSpan.to - lastSpan.from) / EDIT_FPS
-  const rawDuration = shots.reduce(
-    (total, { start, end }) => total + end - start,
-    0,
-  )
+  const duration = lastSpan.end / EDIT_FPS
   const shownChange = shotsChanged
     ? describeShotEdit(plan.shots, shots)
     : change
@@ -218,9 +222,11 @@ function FramingEditor({
   const visibleSpan = spans.find(
     ({ from, to }) => currentFrame >= from && currentFrame < to,
   )
-  const timelinePlayhead = visibleSpan
-    ? (visibleSpan.at + currentFrame - visibleSpan.from) / EDIT_FPS
-    : null
+  const timelinePlayhead =
+    restoredPlayhead ??
+    (visibleSpan
+      ? (visibleSpan.at + currentFrame - visibleSpan.from) / EDIT_FPS
+      : null)
   const bounds = shotTimeBounds(shots)
   const firstShotEnd = bounds[0]!.end / EDIT_FPS
   const lastShotStart = bounds.at(-1)!.start / EDIT_FPS
@@ -261,12 +267,13 @@ function FramingEditor({
           track: musicTrack,
           reason: '',
           shots: plan.shots.map(({ clip, start, end }) => ({
-            asset: clip,
+            asset: clip - 1,
             start,
             end,
           })),
         },
         shots,
+        plan.shots.map(({ sourceDuration }) => sourceDuration),
       )
       timelineLayout = preview.layout
       resultingFrames = preview.frames ?? []
@@ -281,7 +288,7 @@ function FramingEditor({
   const transitionPoints = new Map<number, { id: string; label: string }>()
   resultingFrames.forEach(({ at, layout: frameLayout }) => {
     const frame = Math.round(at * EDIT_FPS)
-    if (frame <= 0 || frame >= lastSpan.at + lastSpan.to - lastSpan.from) return
+    if (frame <= 0 || frame >= lastSpan.end) return
     const source = spans.find(
       (span) => span.at <= frame && frame < span.at + span.to - span.from,
     )
@@ -414,6 +421,7 @@ function FramingEditor({
     const time = Math.min(plan.duration, Math.max(0, at))
     video.currentTime = time
     setPlayhead(time)
+    setRestoredPlayhead(null)
   }
 
   function seekTimeline(time: number) {
@@ -422,22 +430,35 @@ function FramingEditor({
       Math.round(time * EDIT_FPS),
     )
     const index = spans.findIndex(
-      ({ at, from, to }) => frame >= at && frame < at + to - from,
+      ({ start, end }) => frame >= start && frame < end,
     )
     const span = spans[index]
-    if (span) {
-      setSelectedId(shots[index]!.id)
-      seek((span.from + frame - span.at) / EDIT_FPS)
+    if (!span) return
+    setSelectedId(shots[index]!.id)
+    const retainedEnd = span.at + span.to - span.from
+    const oldFrame = Math.min(
+      Math.max(span.from, span.to - 1),
+      span.from + Math.max(0, frame - span.at),
+    )
+    seek(oldFrame / EDIT_FPS)
+    if (frame < span.at || frame >= retainedEnd) {
+      player.current?.pause()
+      setRestoredPlayhead(frame / EDIT_FPS)
     }
   }
 
-  function inspectItem(nextSection: EditorSection, id: string, at?: number) {
+  function inspectItem(
+    nextSection: EditorSection,
+    id: string,
+    at?: number,
+    inspectorId = id,
+  ) {
     if (at !== undefined) seekTimeline(at)
     setSection(nextSection)
     setSelectedItem(id)
     window.requestAnimationFrame(() =>
       document
-        .getElementById(`edit-inspect-${id}`)
+        .getElementById(`edit-inspect-${inspectorId}`)
         ?.scrollIntoView({ block: 'nearest' }),
     )
   }
@@ -473,7 +494,7 @@ function FramingEditor({
     setSection('shots')
     setSelectedItem(null)
     setTrimError('')
-    if (inspect) seek(spans[index]!.from / EDIT_FPS)
+    if (inspect) seekTimeline(spans[index]!.start / EDIT_FPS)
   }
 
   function moveShot(id: number, target: number) {
@@ -496,55 +517,56 @@ function FramingEditor({
     value: number,
     clamp = false,
   ) {
-    const current = shots.find((shot) => shot.id === id)
-    if (!current) return false
-    const saved = plan.shots[current.clip - 1]!
-    const siblings = shots.filter(
-      (shot) => shot.id !== id && shot.clip === current.clip,
-    )
-    const min =
-      edge === 'end'
-        ? current.start + 0.5
-        : Math.max(
-            saved.start,
-            ...siblings
-              .filter(({ end }) => end <= current.start)
-              .map(({ end }) => end),
-          )
-    const max =
-      edge === 'start'
-        ? current.end - 0.5
-        : Math.min(
-            saved.end,
-            ...siblings
-              .filter(({ start }) => start >= current.end)
-              .map(({ start }) => start),
-          )
-    const seconds = clamp ? Math.min(max, Math.max(min, value)) : value
-    if (seconds === current[edge]) return true
-    if (!Number.isFinite(seconds) || seconds < min || seconds > max) {
-      setTrimError(
-        'Leave at least half a second in each shot and keep the retained sections separate.',
+    const index = shots.findIndex((shot) => shot.id === id)
+    if (index < 0) return false
+    try {
+      const next = trimShotEdge(
+        plan.shots,
+        shots,
+        index,
+        edge,
+        value,
+        trimMode,
+        clamp,
       )
+      if (next === shots) return true
+      const shot = next[index]!
+      const saved = plan.shots[shot.clip - 1]!
+      setShots(next)
+      setTrimError('')
+      const usingRestoredFootage =
+        shot[edge] < saved.start || shot[edge] > saved.end
+      const at =
+        (plan.cuts[shot.clip - 2] ?? 0) +
+        Math.max(
+          0,
+          Math.min(
+            saved.end - saved.start - 1 / EDIT_FPS,
+            shot[edge] - saved.start - (edge === 'end' ? 1 / EDIT_FPS : 0),
+          ),
+        )
+      seek(at)
+      if (usingRestoredFootage) {
+        const bounds = shotTimeBounds(next)[index]!
+        player.current?.pause()
+        setRestoredPlayhead(
+          (edge === 'end' ? bounds.end - 1 : bounds.start) / EDIT_FPS,
+        )
+      }
+      return true
+    } catch (error) {
+      setTrimError((error as Error).message)
       return false
     }
-    setTrimError('')
-    setShots((items) =>
-      items.map((shot) =>
-        shot.id === id ? { ...shot, [edge]: seconds } : shot,
-      ),
-    )
-    seek(
-      (plan.cuts[current.clip - 2] ?? 0) +
-        seconds -
-        saved.start -
-        (edge === 'end' ? 1 / EDIT_FPS : 0),
-    )
-    return true
   }
 
   const sourcePlayhead =
-    originalShot.start + playhead - (plan.cuts[selectedClip - 2] ?? 0)
+    restoredPlayhead !== null
+      ? selected.start +
+        restoredPlayhead -
+        bounds[selectedIndex]!.start / EDIT_FPS
+      : originalShot.start + playhead - (plan.cuts[selectedClip - 2] ?? 0)
+
   const splitAt =
     originalShot.start +
     Math.round((sourcePlayhead - originalShot.start) * EDIT_FPS) / EDIT_FPS
@@ -585,7 +607,7 @@ function FramingEditor({
       return
     }
     const at = timelinePlayhead ?? 0
-    const joins = spans.slice(1).map((span) => span.at / EDIT_FPS)
+    const joins = spans.slice(1).map((span) => span.start / EDIT_FPS)
     const closest = joins.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0]
     const selectedTransition = transitions.find(({ id }) => id === selectedItem)
     const center = selectedTransition
@@ -595,31 +617,36 @@ function FramingEditor({
   }
 
   const tracks: TimelineTracks = {
-    framing: [
-      {
-        id: 'opening-frame',
-        label: `Opening frame · ${dailyEditLayoutLabels[timelineLayout]}`,
-        start: 0,
-        end: resultingFrames[0]?.at ?? duration,
-        onSelect: () => inspectItem('framing', 'opening-frame', 0),
+    framing: [{ at: 0, layout: timelineLayout }, ...resultingFrames].map(
+      ({ at, layout: frameLayout }, index) => {
+        const frame = Math.round(at * EDIT_FPS)
+        const source = spans.find(
+          ({ start, end }) => frame >= start && frame < end,
+        )
+        const sourceAt = source
+          ? Math.min(
+              Math.max(source.from, source.to - 1),
+              source.from + Math.max(0, frame - source.at),
+            )
+          : 0
+        const sourceChange = [...framingByTime].findLast(
+          ([from]) => from <= sourceAt,
+        )?.[1]
+        const inspectorId = sourceChange
+          ? `frame-${sourceChange.key}`
+          : 'opening-frame'
+        const id = `frame-block-${frame}`
+        const label = dailyEditLayoutLabels[frameLayout]
+        return {
+          id,
+          label: at === 0 ? `Opening frame · ${label}` : `Frame · ${label}`,
+          display: label,
+          start: at,
+          end: resultingFrames[index]?.at ?? duration,
+          onSelect: () => inspectItem('framing', id, at, inspectorId),
+        }
       },
-      ...changes.flatMap(({ key, at, layout: frameLayout }) => {
-        const start = mapTime(at)
-        const id = `frame-${key}`
-        if (start === null) return []
-        return [
-          {
-            id,
-            label: `Frame · ${dailyEditLayoutLabels[frameLayout]}`,
-            display: dailyEditLayoutLabels[frameLayout],
-            start,
-            end:
-              resultingFrames.find((frame) => frame.at > start)?.at ?? duration,
-            onSelect: () => inspectItem('framing', id, start),
-          },
-        ]
-      }),
-    ],
+    ),
     transitions: transitions.map(({ id, label, frame, dissolve }) => ({
       id,
       label: `${dissolve ? 'Dissolve' : 'Cut'} · ${label} at ${(frame / EDIT_FPS).toFixed(2)}s`,
@@ -641,6 +668,7 @@ function FramingEditor({
           spans,
           Math.round(start * EDIT_FPS),
           Math.round(end * EDIT_FPS),
+          true,
         )
         if (!range || range.end <= range.start) return []
         const at = range.start / EDIT_FPS
@@ -773,7 +801,9 @@ function FramingEditor({
         </div>
         <Button
           type="submit"
-          disabled={busy || !pending || rawDuration < 4}
+          disabled={
+            busy || !pending || duration < 4 || duration > MAX_EDIT_DURATION
+          }
           className="bg-emerald-800 text-white hover:bg-emerald-900 dark:bg-emerald-300 dark:text-emerald-950 dark:hover:bg-emerald-200"
         >
           Render preview
@@ -803,9 +833,11 @@ function FramingEditor({
               <span className="text-[#b6c8c2]">
                 {audition.active
                   ? 'Cut timing preview'
-                  : pending
-                    ? 'Last render'
-                    : '9:16'}
+                  : restoredPlayhead !== null
+                    ? 'New footage on render'
+                    : pending
+                      ? 'Last render'
+                      : '9:16'}
               </span>
             </div>
             <div className="flex min-h-60 justify-center bg-[radial-gradient(ellipse_at_top,#263b34,#111b1a_74%)] p-3 sm:p-4">
@@ -829,7 +861,10 @@ function FramingEditor({
                   if (typeof video.requestVideoFrameCallback !== 'function')
                     audition.advance(video.currentTime)
                 }}
-                onPlay={() => setPlaying(true)}
+                onPlay={() => {
+                  setPlaying(true)
+                  setRestoredPlayhead(null)
+                }}
                 onPause={() => setPlaying(false)}
                 onEnded={() => audition.stop()}
                 onError={() => setPlayerError(true)}
@@ -943,6 +978,11 @@ function FramingEditor({
             playhead={timelinePlayhead}
             tracks={tracks}
             selectedItem={selectedItem}
+            trimMode={trimMode}
+            setTrimMode={(mode) => {
+              setTrimError('')
+              setTrimMode(mode)
+            }}
             editAt={shownChange?.at}
             thumbnails={
               plan.hasThumbnails
@@ -957,7 +997,7 @@ function FramingEditor({
           />
           {shotsChanged && (
             <p role="status" className="text-muted-foreground px-1 text-xs">
-              {rawDuration < 4
+              {duration < 4
                 ? 'Keep at least four seconds of footage to render.'
                 : 'Render preview to check the new cut with updated text, transitions, and music.'}
             </p>
@@ -1007,6 +1047,16 @@ function FramingEditor({
             <p className="text-muted-foreground text-xs">
               Drag the shot edges to trim, or split the shot at the playhead.
             </p>
+            {originalShot.sourceDuration === undefined && (
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={pending || busy}
+              >
+                Load original clip lengths
+              </Button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {(['start', 'end'] as const).map((edge) => (
                 <label
@@ -1021,7 +1071,13 @@ function FramingEditor({
                     inputMode="decimal"
                     defaultValue={selected[edge]}
                     className={`${control} w-full tabular-nums`}
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      (trimMode === 'roll' &&
+                        (edge === 'start'
+                          ? selectedIndex === 0
+                          : selectedIndex === shots.length - 1))
+                    }
                     onBlur={(event) => {
                       const input = event.currentTarget
                       if (!trimShot(selectedId, edge, input.valueAsNumber))
@@ -1044,6 +1100,7 @@ function FramingEditor({
                 variant="ghost"
                 disabled={
                   busy ||
+                  (trimMode === 'roll' && selectedIndex === 0) ||
                   sourcePlayhead <= selected.start ||
                   sourcePlayhead > selected.end - 0.5
                 }
@@ -1057,6 +1114,7 @@ function FramingEditor({
                 variant="ghost"
                 disabled={
                   busy ||
+                  (trimMode === 'roll' && selectedIndex === shots.length - 1) ||
                   sourcePlayhead < selected.start + 0.5 ||
                   sourcePlayhead >= selected.end
                 }
@@ -1666,6 +1724,7 @@ export function DailyEditPanel({
   const [draft, setDraft] = useState<DailyEditView | null>()
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
+  const [trimMode, setTrimMode] = useState<TrimMode>('ripple')
   const [note, setNote] = useState('')
   const [reviewed, setReviewed] = useState(false)
   const [pendingRevision, setPendingRevision] = useState<string | null>(null)
@@ -1826,6 +1885,8 @@ export function DailyEditPanel({
               save={(input) => void send({ action: 'rerender', ...input })}
               reportPending={setPendingRevision}
               endpoint={endpoint}
+              trimMode={trimMode}
+              setTrimMode={setTrimMode}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-[minmax(160px,225px)_1fr]">
