@@ -99,6 +99,7 @@ import {
   EditEventDialog,
 } from './operations-schedule-editors'
 import { ScheduleDispatchPanel } from './schedule-dispatch-panel'
+import CalendarWeather from './calendar-weather'
 
 function formatQueuedDuration(minutes: number): string {
   const wholeMinutes = Math.max(0, Math.round(minutes))
@@ -3091,6 +3092,7 @@ export function OperationsSchedule() {
                     <div className="text-sm font-semibold">
                       {date.getDate()}
                     </div>
+                    <CalendarWeather date={dateKey} compact />
                     {(dayAppointments.length > 0 || dayEvents.length > 0) && (
                       <Badge variant="outline">
                         {dayAppointments.length + dayEvents.length}
@@ -3316,6 +3318,9 @@ export function OperationsSchedule() {
                                     day: 'numeric',
                                   })}
                                 </span>
+                                <CalendarWeather
+                                  date={formatDateKey(anchorDate)}
+                                />
                                 {laneTotal > 0 && (
                                   <span className="text-sm font-semibold text-green-700">
                                     ${laneTotal.toFixed(2)}
@@ -3346,29 +3351,34 @@ export function OperationsSchedule() {
                               (isSaturday && !saturdayOpen))
                           ) {
                             return (
-                              <button
+                              <div
                                 key={dk}
-                                type="button"
-                                title={`Open ${weekendDay}`}
-                                aria-label={`Open ${weekendDay}`}
-                                aria-expanded={false}
-                                onClick={() => setWeekendOpen(true)}
-                                className="flex flex-col items-center justify-center gap-0.5 border-r border-b border-slate-200 bg-slate-100 p-1 hover:bg-sky-50"
+                                className="flex flex-col items-center justify-center border-r border-b border-slate-200 bg-slate-100 p-1"
                               >
-                                <span className="text-[10px] font-medium tracking-widest text-slate-400 uppercase">
-                                  {WEEKDAY_LABELS[date.getDay()]}
-                                </span>
-                                <span className="text-xs font-semibold text-slate-500">
-                                  {date.toLocaleDateString('en-US', {
-                                    day: 'numeric',
-                                  })}
-                                </span>
-                                {dayTotal > 0 && (
-                                  <span className="text-[10px] font-semibold text-green-700">
-                                    ${dayTotal.toFixed(0)}
+                                <button
+                                  type="button"
+                                  title={`Open ${weekendDay}`}
+                                  aria-label={`Open ${weekendDay}`}
+                                  aria-expanded={false}
+                                  onClick={() => setWeekendOpen(true)}
+                                  className="flex w-full flex-col items-center justify-center gap-0.5 rounded py-1 hover:bg-sky-50"
+                                >
+                                  <span className="text-[10px] font-medium tracking-widest text-slate-400 uppercase">
+                                    {WEEKDAY_LABELS[date.getDay()]}
                                   </span>
-                                )}
-                              </button>
+                                  <span className="text-xs font-semibold text-slate-500">
+                                    {date.toLocaleDateString('en-US', {
+                                      day: 'numeric',
+                                    })}
+                                  </span>
+                                  {dayTotal > 0 && (
+                                    <span className="text-[10px] font-semibold text-green-700">
+                                      ${dayTotal.toFixed(0)}
+                                    </span>
+                                  )}
+                                </button>
+                                <CalendarWeather date={dk} compact />
+                              </div>
                             )
                           }
                           return (
@@ -3401,6 +3411,7 @@ export function OperationsSchedule() {
                                     day: 'numeric',
                                   })}
                                 </span>
+                                <CalendarWeather date={dk} />
                                 {dayTotal > 0 && (
                                   <span className="text-sm font-semibold text-green-700">
                                     ${dayTotal.toFixed(2)}
