@@ -6,6 +6,8 @@ import {
 } from './authorization'
 import {
   channelCatalog,
+  type AccountLookupChannel,
+  type AuthorizedPublishingAccount,
   type Channel,
   type Destination,
   type DraftView,
@@ -146,6 +148,10 @@ async function tokenFor(channel: Channel, account: string) {
     )
   if (channel !== 'google_business' && channel !== 'youtube')
     throw new Error('Manual channel.')
+  return googlePublishingToken(channel)
+}
+
+async function googlePublishingToken(channel: AccountLookupChannel) {
   const prefix = channel === 'youtube' ? 'YOUTUBE' : 'GBP'
   const refreshToken =
     (await googleRefreshToken(channel)) ?? secret(`${prefix}_REFRESH_TOKEN`)
@@ -161,6 +167,88 @@ async function tokenFor(channel: Channel, account: string) {
   const access = value(object(await response.json()), 'access_token')
   if (!access) throw new Error('The platform did not issue an access token.')
   return access
+}
+
+async function listGooglePages(
+  endpoint: string,
+  parameters: Record<string, string>,
+  collection: string,
+  token: string,
+) {
+  const url = new URL(endpoint)
+  url.search = new URLSearchParams(parameters).toString()
+  const rows: Wire[] = []
+  const seen = new Set<string>()
+  for (;;) {
+    const page = await read(url.toString(), token)
+    rows.push(...items(page[collection]))
+    const next = value(page, 'nextPageToken')
+    if (!next) return rows
+    if (seen.has(next)) throw new Error('The provider repeated an account page.')
+    seen.add(next)
+    url.searchParams.set('pageToken', next)
+  }
+}
+
+async function authorizedYouTubeChannels(token: string) {
+  return listGooglePages(
+    `${youtubeHost}/channels`,
+    { part: 'snippet', mine: 'true', maxResults: '50' },
+    'items',
+    token,
+  )
+}
+
+export async function listAuthorizedPublishingAccounts(
+  channel: AccountLookupChannel,
+): Promise<AuthorizedPublishingAccount[]> {
+  const token = await googlePublishingToken(channel)
+  if (channel === 'youtube') {
+    return (await authorizedYouTubeChannels(token)).flatMap((channel) => {
+      const accountId = value(channel, 'id')
+      const snippet = object(channel.snippet)
+      const label = value(snippet, 'title')
+      return accountId && label
+        ? [{ accountId, label, detail: value(snippet, 'customUrl') }]
+        : []
+    })
+  }
+
+  const accounts = await listGooglePages(
+    'https://mybusinessaccountmanagement.googleapis.com/v1/accounts',
+    { pageSize: '20' },
+    'accounts',
+    token,
+  )
+  const destinations = new Map<string, AuthorizedPublishingAccount>()
+  for (const account of accounts) {
+    const name = value(account, 'name')
+    const accountId = name?.match(/^accounts\/(\d+)$/)?.[1]
+    if (!name || !accountId) continue
+    const locations = await listGooglePages(
+      `https://mybusinessbusinessinformation.googleapis.com/v1/${name}/locations`,
+      { pageSize: '100', readMask: 'name,title,storefrontAddress,storeCode' },
+      'locations',
+      token,
+    )
+    for (const location of locations) {
+      const locationId = value(location, 'name')?.match(
+        /^locations\/(\d+)$/,
+      )?.[1]
+      const label = value(location, 'title')
+      if (!locationId || !label) continue
+      const id = `${accountId}/${locationId}`
+      const detail = [
+        value(object(location.storefrontAddress), 'locality'),
+        value(location, 'storeCode'),
+        value(account, 'accountName'),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      destinations.set(id, { accountId: id, label, detail })
+    }
+  }
+  return [...destinations.values()]
 }
 
 function googlePosts(account: string) {
@@ -206,11 +294,9 @@ export async function verifyProvider(channel: Channel, account: string) {
     }
   }
   if (channel === 'youtube') {
-    const channels = await read(
-      `${youtubeHost}/channels?part=snippet&mine=true&maxResults=50`,
-      token,
+    const target = (await authorizedYouTubeChannels(token)).find(
+      ({ id }) => id === account,
     )
-    const target = items(channels.items).find(({ id }) => id === account)
     const label = target && value(object(target.snippet), 'title')
     if (!label)
       throw new Error('The YouTube connection does not own that channel.')

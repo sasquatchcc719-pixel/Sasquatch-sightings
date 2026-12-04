@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { sendToProvider } from './providers'
+import { listAuthorizedPublishingAccounts, sendToProvider } from './providers'
 import type { Destination } from './shared'
 
 const destination: Destination = {
@@ -32,6 +32,57 @@ function googleCredentials(prefix: 'GBP' | 'YOUTUBE') {
   vi.stubEnv(`SIGHTINGS_PUBLISHING_${prefix}_REFRESH_TOKEN`, 'test-refresh')
   vi.stubEnv('SIGHTINGS_PUBLISHING_TOKEN_KEY', '')
 }
+
+test('lists authorized Business Profile locations with the owning account ID', async () => {
+  googleCredentials('GBP')
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.hostname === 'oauth2.googleapis.com') {
+      expect(init?.method).toBe('POST')
+      return Response.json({ access_token: 'mock-token' })
+    }
+    expect(init?.method).toBeUndefined()
+    expect(new Headers(init?.headers).get('Authorization')).toBe(
+      'Bearer mock-token',
+    )
+    if (url.pathname === '/v1/accounts') {
+      return Response.json(
+        url.searchParams.get('pageToken') === 'second-account'
+          ? { accounts: [{ name: 'accounts/123', accountName: 'Mock owner' }] }
+          : { accounts: [], nextPageToken: 'second-account' },
+      )
+    }
+    expect(url.pathname).toBe('/v1/accounts/123/locations')
+    expect(url.searchParams.get('readMask')).toContain('title')
+    return Response.json({
+      locations: [{
+        name: 'locations/456',
+        title: 'Mock Business',
+        storefrontAddress: { locality: 'Palmer Lake' },
+      }],
+    })
+  })
+  await expect(listAuthorizedPublishingAccounts('google_business')).resolves.toEqual([
+    { accountId: '123/456', label: 'Mock Business', detail: 'Palmer Lake · Mock owner' },
+  ])
+})
+
+test('lists only the channels owned by the authorized YouTube login', async () => {
+  googleCredentials('YOUTUBE')
+  vi.stubGlobal('fetch', async (input: string) => {
+    const url = new URL(input)
+    if (url.hostname === 'oauth2.googleapis.com')
+      return Response.json({ access_token: 'mock-token' })
+    expect(url.pathname).toBe('/youtube/v3/channels')
+    expect(url.searchParams.get('mine')).toBe('true')
+    return Response.json({
+      items: [{ id: 'UC-mock', snippet: { title: 'Mock channel', customUrl: '@mock' } }],
+    })
+  })
+  await expect(listAuthorizedPublishingAccounts('youtube')).resolves.toEqual([
+    { accountId: 'UC-mock', label: 'Mock channel', detail: '@mock' },
+  ])
+})
 
 test('reconciles a Google create timeout when the exact source and CTA match, without a second POST', async () => {
   googleCredentials('GBP')

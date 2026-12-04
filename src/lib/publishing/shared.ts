@@ -13,6 +13,13 @@ export const channelKey = z.enum([
   'x',
   'eighth',
 ])
+export const accountLookupChannel = z.enum(['google_business', 'youtube'])
+export type AccountLookupChannel = z.infer<typeof accountLookupChannel>
+export type AuthorizedPublishingAccount = {
+  accountId: string
+  label: string
+  detail?: string
+}
 export type Channel = z.infer<typeof channelKey>
 export const channelCatalog = {
   google_business: {

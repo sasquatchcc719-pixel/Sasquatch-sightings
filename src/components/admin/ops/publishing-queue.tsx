@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import {
   publishingApi,
   publishingPage,
+  type AccountLookupChannel,
+  type AuthorizedPublishingAccount,
   type Channel,
   type DraftView,
 } from '@/lib/publishing/shared'
@@ -656,6 +658,79 @@ function DraftForm({
   )
 }
 
+function AuthorizedAccountPicker({
+  channel,
+  pending,
+  onSelect,
+}: {
+  channel: AccountLookupChannel
+  pending: boolean
+  onSelect: (account: AuthorizedPublishingAccount) => void
+}) {
+  const [selected, setSelected] = useState('')
+  const lookup = useMutation({
+    mutationFn: () =>
+      api<{ accounts: AuthorizedPublishingAccount[] }>(`?accounts=${channel}`),
+    onSuccess: () => setSelected(''),
+  })
+  const accounts = lookup.data?.accounts
+  const account = accounts?.find(({ accountId }) => accountId === selected)
+  return (
+    <div className="mt-3 space-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={pending || lookup.isPending}
+        onClick={() => lookup.mutate()}
+      >
+        {lookup.isPending ? 'Looking up accounts…' : 'Find authorized accounts'}
+      </Button>
+      {lookup.isError && (
+        <p role="alert" className="text-sm">
+          {lookup.error.message}
+        </p>
+      )}
+      {accounts?.length === 0 && (
+        <p role="status" className="text-sm">
+          Google returned no accounts for this sign-in.
+        </p>
+      )}
+      {!!accounts?.length && !lookup.isPending && (
+        <>
+          <label className="block space-y-1 text-sm">
+            <span>Authorized account</span>
+            <select
+              className={field}
+              value={selected}
+              onChange={(event) => setSelected(event.target.value)}
+            >
+              <option value="" disabled>
+                Choose an account
+              </option>
+              {accounts.map(({ accountId, label, detail }) => (
+                <option key={accountId} value={accountId}>
+                  {detail ? `${label} (${detail})` : label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!account || pending}
+            onClick={() => {
+              if (account) onSelect(account)
+            }}
+          >
+            Verify and use this account
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
 function AccountSettings({
   channels,
   pending,
@@ -705,6 +780,24 @@ function AccountSettings({
           </Button>
         </form>
       )}
+      {target.credentialsReady &&
+        (channel === 'google_business' || channel === 'youtube') && (
+          <AuthorizedAccountPicker
+            key={channel}
+            channel={channel}
+            pending={pending}
+            onSelect={({ accountId, label }) =>
+              onSave({
+                action: 'destination',
+                channel,
+                mode: 'api',
+                accountId,
+                accountLabel: label,
+                composerUrl: target.composer,
+              })
+            }
+          />
+        )}
       {verified && (
         <div role="status" className="mt-3 space-y-1 text-sm break-all">
           <p>Verified {verified.label}</p>

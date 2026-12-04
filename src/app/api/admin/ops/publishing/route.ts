@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
+import { listAuthorizedPublishingAccounts } from '@/lib/publishing/providers'
 import {
   approvePublishingDraft,
   channelsForPublishing,
@@ -12,6 +13,7 @@ import {
   requestPublishing,
 } from '@/lib/publishing/queue'
 import {
+  accountLookupChannel,
   channelKey,
   destinationInput,
   draftRef,
@@ -50,6 +52,22 @@ export async function GET(request: Request) {
   try {
     const actor = await requireAnyRole(roles)
     const query = new URL(request.url).searchParams
+    const lookup = query.get('accounts')
+    if (lookup !== null) {
+      if (actor.role !== 'owner') {
+        return json(
+          { error: 'Only the owner can look up authorized accounts.' },
+          403,
+        )
+      }
+      const channel = accountLookupChannel.safeParse(lookup)
+      if (!channel.success) {
+        return json({ error: 'Choose Google Business Profile or YouTube.' }, 400)
+      }
+      return json({
+        accounts: await listAuthorizedPublishingAccounts(channel.data),
+      })
+    }
     const test = query.get('test') === '1'
     const id = z.uuid().safeParse(query.get('draft'))
     const channel = channelKey.safeParse(query.get('channel'))
