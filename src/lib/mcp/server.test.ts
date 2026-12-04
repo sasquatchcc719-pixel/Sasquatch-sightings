@@ -90,7 +90,7 @@ describe('Sasquatch read-only MCP server', () => {
     )
   })
 
-  it('offers private content framing tools and requires OAuth for both', async () => {
+  it('offers private Daily Edit tools with owner-scoped access', async () => {
     const client = await connectedClient()
     const { tools } = await client.listTools()
     expect(
@@ -102,6 +102,18 @@ describe('Sasquatch read-only MCP server', () => {
         ?.openWorldHint,
     ).toBe(false)
 
+    const start = tools.find(({ name }) => name === 'start_daily_edit')
+    expect(start?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    const startRequest = {
+      name: 'start_daily_edit',
+      arguments: { date: '2026-12-03' },
+    }
+    const started = await client.callTool(startRequest)
     const preview = await client.callTool({
       name: 'get_daily_edit_framing',
       arguments: { date: '2026-12-03' },
@@ -116,12 +128,25 @@ describe('Sasquatch read-only MCP server', () => {
         removeMusic: false,
       },
     })
-    for (const response of [preview, edited]) {
+    for (const response of [started, preview, edited]) {
       expect(response.isError).toBe(true)
       expect(JSON.stringify(response.content)).toContain(
         'OAuth authorization is required',
       )
     }
+
+    const readOnly = await connectedClient(['business:read'])
+    const denied = await readOnly.callTool(startRequest)
+    expect(denied.isError).toBe(true)
+    expect(JSON.stringify(denied.content)).toContain('content editing grant')
+
+    const owner = await connectedClient(['business:read', 'content:edit'])
+    const invalid = await owner.callTool({
+      ...startRequest,
+      arguments: { date: '2026-02-30' },
+    })
+    expect(invalid.isError).toBe(true)
+    expect(JSON.stringify(invalid.content)).toContain('Use a valid calendar date')
   })
 
   it('exposes the editing playbook as a separate authorized reference', async () => {

@@ -1,0 +1,94 @@
+import { randomUUID } from 'node:crypto'
+import {
+  DAILY_EDITS_TABLE,
+  dailyEditInputs,
+  dailyEditView,
+  getDailyEdit,
+  isWorking,
+  updateDailyEdit,
+  type EditDb,
+  type EditRow,
+} from './store'
+
+export async function queueDailyEdit(
+  db: EditDb,
+  date: string,
+  requestedBy: string,
+  row: EditRow | null,
+  note: string | null = null,
+) {
+  const patch = {
+    revision: randomUUID(),
+    requested_by: requestedBy,
+    requested_at: new Date().toISOString(),
+    status: 'queued',
+    claim_expires_at: null,
+    artifact: null,
+    revision_note: note,
+    layout_override: null,
+    remove_music: false,
+    music_slot: null,
+    plan: null,
+    sources: [],
+    message: null,
+    approved_at: null,
+    approved_by: null,
+  } satisfies Partial<EditRow>
+
+  if (row) {
+    if (isWorking(row) || Object.keys(row.posts).length) {
+      return {
+        error:
+          'Wait for the current edit or choose a day without a recorded post.',
+      }
+    }
+    if (await updateDailyEdit(db, row, patch))
+      return { revision: patch.revision }
+  } else {
+    const { error } = await db
+      .from(DAILY_EDITS_TABLE)
+      .insert({ ...patch, service_date: date })
+    if (!error) return { revision: patch.revision }
+    if (error.code !== '23505') throw error
+  }
+  return { error: 'This draft changed. Refresh and try again.' }
+}
+
+export async function startDailyEdit(
+  db: EditDb,
+  date: string,
+  requestedBy: string,
+) {
+  let draft = await dailyEditView(db, await getDailyEdit(db, date))
+  if (!draft) {
+    const inputs = await dailyEditInputs(db, date)
+    if (
+      !inputs.some(({ sources }) =>
+        sources.some(({ kind }) => kind === 'video'),
+      )
+    ) {
+      return {
+        status: 'no_cleared_clips' as const,
+        revision: null,
+        message:
+          'No video clips with customer permission for this service date.',
+      }
+    }
+    const queued = await queueDailyEdit(db, date, requestedBy, null)
+    if (queued.revision) {
+      return {
+        status: 'queued' as const,
+        revision: queued.revision,
+        message: null,
+      }
+    }
+    // A concurrent start or an office editor created the day's row first.
+    draft = await dailyEditView(db, await getDailyEdit(db, date))
+    if (!draft) throw new Error(queued.error)
+  }
+  return {
+    status: draft.status,
+    revision: draft.revision,
+    message: draft.message,
+  }
+}

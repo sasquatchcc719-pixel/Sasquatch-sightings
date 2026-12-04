@@ -26,6 +26,7 @@ import {
   dailyEditView,
   draftFieldNotes,
 } from '@/lib/daily-edit/store'
+import { startDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe } from '@/lib/daily-edit/reframe'
 import { cutawayCatalogItem, listCutaways } from '@/lib/daily-edit/cutaways'
 import {
@@ -650,6 +651,9 @@ const channelView = z.object({
 const publishingResult = z.object({ draft: draftViewSchema })
 const publicDraftKey = z.object({ id: z.uuid() })
 
+const dailyEditReviewUrl = (date: string) =>
+  `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?date=${date}#daily-edit-title`
+
 const framingOutput = z.object({
   status: z.string().nullable(),
   revision: z.uuid().nullable(),
@@ -673,6 +677,7 @@ const framingOutput = z.object({
       cuts: z.array(z.number()),
       duration: z.number(),
       musicMuted: z.boolean(),
+      sourceAudio: z.boolean(),
       musicTrack: z.string().nullable(),
       musicStart: z.number().nonnegative(),
       hook: z.string(),
@@ -1601,6 +1606,39 @@ const toolDefinitions: ToolDefinition[] = [
     }),
   ),
   {
+    name: 'start_daily_edit',
+    title: 'Start Daily Edit',
+    description:
+      'Start one private first cut for a Mountain Time service date (YYYY-MM-DD) using only customer-cleared captures. Requires at least one cleared video clip. An existing cut is returned without replacing it. Use get_daily_edit_framing after rendering to review the cut, then set_daily_edit_framing to revise it. The owner reviews the picture, source audio, and caption in Sightings before approval. Requires content:edit.',
+    inputSchema: z.object({ date: dateSchema }).strict(),
+    outputSchema: z.object({
+      status: z.enum([
+        'queued',
+        'processing',
+        'review',
+        'approved',
+        'held',
+        'skipped',
+        'failed',
+        'no_cleared_clips',
+      ]),
+      revision: z.uuid().nullable(),
+      message: z.string().nullable(),
+      reviewUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = contentActor(extra)
+      const date = dateSchema.parse(input.date)
+      const result = await startDailyEdit(
+        createAdminClient(),
+        date,
+        actor.subject,
+      )
+      return toolResult({ ...result, reviewUrl: dailyEditReviewUrl(date) })
+    },
+  },
+  {
     name: 'get_daily_edit_framing',
     title: 'Review framing and transitions for a private daily content draft',
     description:
@@ -1630,7 +1668,7 @@ const toolDefinitions: ToolDefinition[] = [
         framingOutput.parse({
           status: draft?.status ?? null,
           revision: draft?.revision ?? null,
-          reviewUrl: `https://sightings.sasquatchcarpet.com/admin/operations/invoices/capture?date=${date}#daily-edit-title`,
+          reviewUrl: dailyEditReviewUrl(date),
           plan: draft?.plan ?? null,
           fieldNotes,
           ...(input.includeCutaways === true
@@ -1645,7 +1683,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'set_daily_edit_framing',
     title: 'Change frames and transitions for a private daily content draft',
     description:
-      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. Source trims and ordering are preserved. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Set sourceAudio to false to mute recorded clip audio separately. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. Source trims and ordering are preserved. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
     outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
     annotations: stateChangeAnnotations,

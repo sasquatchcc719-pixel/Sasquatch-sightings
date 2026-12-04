@@ -76,6 +76,7 @@ export const dailyEditPlan = z.object({
   caption: z.string().max(MAX_POST_CAPTION_LENGTH),
   track: z.string().nullable(),
   musicStart: musicStartSeconds.optional(),
+  sourceAudio: z.boolean().optional(),
   shots: z
     .array(
       z.object({
@@ -115,6 +116,7 @@ export const dailyFramingInput = z.object({
     .optional(),
   removeMusic: z.boolean(),
   musicStart: musicStartSeconds.optional(),
+  sourceAudio: z.boolean().optional(),
 })
 export type DailyFramingInput = z.infer<typeof dailyFramingInput>
 
@@ -189,6 +191,7 @@ export type DailyEditView = {
         cuts: number[]
         duration: number
         musicMuted: boolean
+        sourceAudio: boolean
         musicTrack: string | null
         musicStart: number
       })

@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
+import { queueDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe } from '@/lib/daily-edit/reframe'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
 import { createAdminClient } from '@/supabase/server'
@@ -11,10 +11,8 @@ import {
   dailyEditCommand,
 } from '@/lib/daily-edit/shared'
 import {
-  DAILY_EDITS_TABLE,
   dailyEditView,
   getDailyEdit,
-  isWorking,
   sourcesStillCleared,
   updateDailyEdit,
   type EditRow,
@@ -124,38 +122,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (command.action === 'generate') {
-      if (row && (isWorking(row) || Object.keys(row.posts).length)) {
-        return failure(
-          'Wait for the current edit or choose a day without a recorded post.',
-          409,
-        )
-      }
-      const patch: Partial<EditRow> = {
-        revision: randomUUID(),
-        requested_by: access.id,
-        requested_at: new Date().toISOString(),
-        status: 'queued',
-        claim_expires_at: null,
-        artifact: null,
-        revision_note: command.note || null,
-        layout_override: null,
-        remove_music: false,
-        music_slot: null,
-        plan: null,
-        sources: [],
-        message: null,
-        approved_at: null,
-        approved_by: null,
-      }
-      if (row) {
-        if (!(await updateDailyEdit(db, row, patch))) return conflict()
-      } else {
-        const { error } = await db
-          .from(DAILY_EDITS_TABLE)
-          .insert({ ...patch, service_date: date })
-        if (error?.code === '23505') return conflict()
-        if (error) throw error
-      }
+      const queued = await queueDailyEdit(
+        db,
+        date,
+        access.id,
+        row,
+        command.note || null,
+      )
+      if (!queued.revision) return failure(queued.error, 409)
       return json({ queued: true }, 202)
     }
 
