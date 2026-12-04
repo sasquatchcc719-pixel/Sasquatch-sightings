@@ -63,6 +63,13 @@ export const editCutaway = z.object({
 })
 export type EditCutaway = z.infer<typeof editCutaway>
 
+export const editableShot = z.object({
+  clip: z.number().int().min(1).max(8),
+  start: z.number().nonnegative(),
+  end: z.number().positive(),
+})
+export type EditableShot = z.infer<typeof editableShot>
+
 export const dailyEditPlan = z.object({
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
@@ -100,6 +107,7 @@ const channelHosts = {
 export const dailyFramingInput = z.object({
   revision: z.uuid(),
   layout: dailyEditLayouts,
+  shots: z.array(editableShot).min(1).max(8).optional(),
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
@@ -186,6 +194,7 @@ export type DailyEditView = {
         timedText: TimedText[]
         clipEffects: ClipEffect[]
         cutaway: EditCutaway | null
+        shots: EditableShot[]
         cuts: number[]
         duration: number
         musicMuted: boolean

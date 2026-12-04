@@ -7,7 +7,8 @@ import {
   normalizeFrameChanges,
   normalizeTimedText,
 } from './framing'
-import type { DailyFramingInput } from './shared'
+import type { DailyFramingInput, EditPlan } from './shared'
+import { reviseShots } from './shot-timeline'
 import { loadMusicLibrary } from './music'
 import { resolveCutaway } from './cutaways'
 import {
@@ -38,29 +39,49 @@ export async function queueReframe(
     } as const
   }
   const { duration, cuts } = framingBounds(row.plan.shots)
-  let frames
-  let dissolves
-  let timedText = input.timedText ?? row.plan.timedText
-  let clipEffects = input.clipEffects ?? row.plan.clipEffects
-  let cutaway = input.cutaway === undefined ? row.plan.cutaway : input.cutaway
+  let plan: EditPlan
   try {
-    frames = normalizeFrameChanges(
+    const frames = normalizeFrameChanges(
       input.layout,
       input.frames ?? row.plan.frames ?? [],
       duration,
     )
     const boundaries = [...cuts, ...frames.map(({ at }) => at)]
-    dissolves = dissolveWindows({
+    const dissolves = dissolveWindows({
       shots: row.plan.shots,
       frames,
       dissolves:
         input.dissolves ??
         row.plan.dissolves?.filter((at) => boundaries.includes(at)),
     }).map(({ at }) => at / EDIT_FPS)
-    if (timedText) timedText = normalizeTimedText(timedText, duration)
-    if (clipEffects)
-      clipEffects = normalizeClipEffects(clipEffects, row.plan.shots.length)
-    if (cutaway) cutaway = (await resolveCutaway(cutaway, duration)).cutaway
+    const timedText = input.timedText ?? row.plan.timedText
+    const clipEffects = input.clipEffects ?? row.plan.clipEffects
+    const cutaway =
+      input.cutaway === undefined ? row.plan.cutaway : input.cutaway
+    plan = {
+      ...row.plan,
+      ...input.story,
+      layout: input.layout,
+      frames,
+      dissolves,
+      ...(timedText && { timedText: normalizeTimedText(timedText, duration) }),
+      ...(clipEffects && {
+        clipEffects: normalizeClipEffects(clipEffects, row.plan.shots.length),
+      }),
+      ...(cutaway === undefined ? {} : { cutaway }),
+      ...(input.musicStart === undefined
+        ? {}
+        : { musicStart: input.musicStart }),
+    }
+    if (input.shots) plan = reviseShots(plan, input.shots)
+    const revisedDuration = framingBounds(plan.shots).duration
+    plan.dissolves = dissolveWindows(plan).map(({ at }) => at / EDIT_FPS)
+    if (plan.timedText)
+      plan.timedText = normalizeTimedText(plan.timedText, revisedDuration)
+    if (plan.cutaway)
+      plan.cutaway = (
+        await resolveCutaway(plan.cutaway, revisedDuration)
+      ).cutaway
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
@@ -73,7 +94,8 @@ export async function queueReframe(
     )
     if (
       !music?.durationSeconds ||
-      input.musicStart + duration > music.durationSeconds
+      input.musicStart + framingBounds(plan.shots).duration >
+        music.durationSeconds
     )
       return {
         error:
@@ -92,19 +114,7 @@ export async function queueReframe(
     revision_note: null,
     layout_override: null,
     remove_music: input.removeMusic,
-    plan: {
-      ...row.plan,
-      ...input.story,
-      layout: input.layout,
-      frames,
-      dissolves,
-      ...(timedText === undefined ? {} : { timedText }),
-      ...(clipEffects === undefined ? {} : { clipEffects }),
-      ...(cutaway === undefined ? {} : { cutaway }),
-      ...(input.musicStart === undefined
-        ? {}
-        : { musicStart: input.musicStart }),
-    },
+    plan,
     message: null,
     approved_at: null,
     approved_by: null,

@@ -224,6 +224,14 @@ export async function dailyEditView(
             timedText: plan.timedText ?? [],
             clipEffects: plan.clipEffects ?? [],
             cutaway: plan.cutaway ?? null,
+            shots:
+              plan.decision === 'video'
+                ? plan.shots.map(({ start, end }, index) => ({
+                    clip: index + 1,
+                    start,
+                    end,
+                  }))
+                : [],
             musicMuted: row.remove_music,
             musicTrack: plan.track,
             musicStart: plan.musicStart ?? 0,

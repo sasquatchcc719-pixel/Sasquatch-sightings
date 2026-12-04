@@ -183,6 +183,74 @@ describe('daily edit approval boundary', () => {
     expect((await GET(media(false))).status).toBe(404)
   })
 
+  it('queues a limited shot revision and rejects stale or extended edits', async () => {
+    const plan = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Brush before rinsing?',
+      takeaway: 'The brush works the spray into the carpet.',
+      caption: 'Watch the real work.',
+      track: null,
+      reason: 'Real job footage.',
+      shots: [
+        { asset: 0, start: 12, end: 17 },
+        { asset: 1, start: 4, end: 8 },
+      ],
+      timedText: [{ start: 6, end: 8, text: 'Watch the brush.' }],
+    }
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan,
+      posts: {},
+      service_date: '2026-12-03',
+    })
+    const input = {
+      layout: plan.layout,
+      removeMusic: true,
+      shots: [
+        { clip: 2, start: 5, end: 8 },
+        { clip: 1, start: 12, end: 17 },
+      ],
+    }
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            ...input,
+            revision: 'c5faa20a-1b60-40ae-9f17-bb02714f7639',
+          }),
+        )
+      ).status,
+    ).toBe(409)
+    expect(
+      (
+        await POST(
+          command('rerender', {
+            ...input,
+            shots: [{ clip: 2, start: 3, end: 8 }, input.shots[1]],
+          }),
+        )
+      ).status,
+    ).toBe(400)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect((await POST(command('rerender', input))).status).toBe(202)
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        status: 'queued',
+        approved_at: null,
+        plan: expect.objectContaining({
+          shots: [
+            { asset: 1, start: 5, end: 8 },
+            { asset: 0, start: 12, end: 17 },
+          ],
+          timedText: [{ start: 0, end: 2, text: 'Watch the brush.' }],
+        }),
+      }),
+    )
+  })
+
   it('only approves the exact current revision with an owner privacy check', async () => {
     expect((await POST(command('approve'))).status).toBe(400)
     expect(

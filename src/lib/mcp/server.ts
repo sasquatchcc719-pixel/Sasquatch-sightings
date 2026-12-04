@@ -18,6 +18,7 @@ import {
   timedText,
   clipEffects,
   editCutaway,
+  editableShot,
   frameChanges,
   DAILY_EDIT_BUCKET,
 } from '@/lib/daily-edit/shared'
@@ -674,6 +675,7 @@ const framingOutput = z.object({
       timedText,
       clipEffects,
       cutaway: editCutaway.nullable(),
+      shots: z.array(editableShot),
       cuts: z.array(z.number()),
       duration: z.number(),
       musicMuted: z.boolean(),
@@ -1680,9 +1682,9 @@ const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: 'set_daily_edit_framing',
-    title: 'Change frames and transitions for a private daily content draft',
+    title: 'Edit shots, framing, and transitions in a private daily draft',
     description:
-      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. Source trims and ordering are preserved. Requires content:edit. Owner approval is handled in Sightings.',
+      'Queue a private preview using the revision from get_daily_edit_framing. For story edits, set story.hook, story.takeaway, and optionally story.caption. Use timedText for short lines with start and end in seconds from the video start. Tell one story grounded in the footage and the field notes or factual owner context. Keep customer details out. For visual edits, set the opening layout, frame-change times, dissolves, or clipEffects using clip numbers starting at 1. Omit a list to retain it, or send an empty list to clear it. Set musicStart in seconds from the start of the song or removeMusic to mute it. Optionally set one cutaway with id from the catalog, at seconds into the edit, from seconds into the cutaway, and duration up to four seconds. It briefly replaces the picture while text and music continue. Omit to keep the current cutaway or send null to remove it. To trim or reorder shots, send every item from plan.shots exactly once in the desired order. Each clip identifies its position in the current revision. Shorten its start/end within the current source range, or leave the original numbers to keep its full length. Other timed fields use the current, pre-edit draft timeline and follow the retained footage. Requires content:edit. Owner approval is handled in Sightings.',
     inputSchema: dailyFramingInput.extend({ date: dateSchema }),
     outputSchema: z.object({ revision: z.uuid(), status: z.literal('queued') }),
     annotations: stateChangeAnnotations,

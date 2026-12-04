@@ -1,0 +1,199 @@
+'use client'
+
+import { Film, Frame, Music2, Type } from 'lucide-react'
+import { useRef, type ReactNode } from 'react'
+import type {
+  EditableShot,
+  FrameChange,
+  TimedText,
+} from '@/lib/daily-edit/shared'
+
+export function formatEditTime(seconds: number) {
+  const rounded = Math.floor(seconds)
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`
+}
+
+export function DailyEditTimeline({
+  shots,
+  selectedClip,
+  duration,
+  playhead,
+  frames,
+  text,
+  music,
+  editingShots,
+  busy,
+  selectShot,
+  moveShot,
+  seek,
+}: {
+  shots: EditableShot[]
+  selectedClip: number
+  duration: number
+  playhead: number
+  frames: FrameChange[]
+  text: TimedText[]
+  music: string | null
+  editingShots: boolean
+  busy: boolean
+  selectShot: (clip: number) => void
+  moveShot: (clip: number, target: number) => void
+  seek: (time: number) => void
+}) {
+  const dragClip = useRef<number | null>(null)
+  const durationStep =
+    [2, 3, 5, 10].find((seconds) => duration / seconds <= 7) ?? 10
+  const ticks = Array.from(
+    { length: Math.ceil(duration / durationStep) },
+    (_, index) => index * durationStep,
+  )
+  const percent = (seconds: number) => `${(seconds / duration) * 100}%`
+  const labels = [
+    { text: 'Shots', Icon: Film },
+    { text: 'Framing', Icon: Frame },
+    { text: 'Text', Icon: Type },
+    { text: 'Music', Icon: Music2 },
+  ]
+  const lane = (label: string, content: ReactNode) => (
+    <div aria-label={label} className="relative h-8 rounded-md bg-[#182624]">
+      {content}
+    </div>
+  )
+
+  return (
+    <section
+      aria-label="Edit timeline"
+      className="min-w-0 rounded-xl border border-[#344744] bg-[#101b1a] p-3 text-[#eaf4ee] sm:p-4"
+    >
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h4 className="text-sm font-semibold">Timeline</h4>
+        <span className="text-xs text-[#a8b9b4] tabular-nums">
+          {shots.length} {shots.length === 1 ? 'shot' : 'shots'} ·{' '}
+          {duration.toFixed(1)}s
+        </span>
+      </div>
+      <div className="overflow-x-auto pb-1">
+        <div className="grid min-w-[30rem] grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
+          <div className="grid grid-rows-[1.75rem_3.75rem_repeat(3,2rem)] gap-1 pt-0 text-xs">
+            <div />
+            {labels.map(({ text: label, Icon }) => (
+              <div
+                key={label}
+                className="flex items-center gap-1.5 text-[#a8b9b4]"
+              >
+                <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                {label}
+              </div>
+            ))}
+          </div>
+          <div className="relative grid gap-1">
+            <div className="relative h-7 border-b border-[#344744] text-[11px] text-[#b6c8c2] tabular-nums">
+              {ticks.map((seconds) => (
+                <button
+                  key={seconds}
+                  type="button"
+                  disabled={editingShots}
+                  className="absolute bottom-0 border-l border-[#49605b] px-1 pb-1 hover:text-white disabled:cursor-default"
+                  style={{ left: percent(seconds) }}
+                  onClick={() => seek(seconds)}
+                  aria-label={`Seek to ${formatEditTime(seconds)}`}
+                >
+                  {formatEditTime(seconds)}
+                </button>
+              ))}
+            </div>
+            <div className="flex h-[3.75rem] gap-0.5">
+              {shots.map(({ clip, start, end }, index) => (
+                <button
+                  key={clip}
+                  type="button"
+                  draggable={!busy && shots.length > 1}
+                  disabled={busy}
+                  aria-label={`Select shot ${index + 1}`}
+                  aria-pressed={selectedClip === clip}
+                  title={`Shot ${index + 1} · ${(end - start).toFixed(2)}s`}
+                  style={{ flex: `${end - start} 1 0` }}
+                  className="min-w-7 overflow-hidden rounded-md border border-[#48665c] bg-[#26433a] px-1.5 text-left text-xs hover:bg-[#34574a] aria-pressed:border-[#adf4ca] aria-pressed:bg-[#bce9cf] aria-pressed:text-[#152f24] sm:px-2"
+                  onClick={() => selectShot(clip)}
+                  onDragStart={(event) => {
+                    dragClip.current = clip
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', String(clip))
+                  }}
+                  onDragOver={(event) => {
+                    if (dragClip.current !== null && dragClip.current !== clip)
+                      event.preventDefault()
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    if (dragClip.current !== null)
+                      moveShot(dragClip.current, index)
+                    dragClip.current = null
+                  }}
+                  onDragEnd={() => {
+                    dragClip.current = null
+                  }}
+                >
+                  <span className="block truncate font-semibold">
+                    Shot {index + 1}
+                  </span>
+                  <span className="mt-0.5 block truncate tabular-nums opacity-90">
+                    {(end - start).toFixed(1)}s
+                  </span>
+                </button>
+              ))}
+            </div>
+            {lane(
+              'Framing changes',
+              frames.map(({ at, layout }) => (
+                <button
+                  key={at}
+                  type="button"
+                  disabled={editingShots}
+                  aria-label={`Seek to ${layout} framing at ${at.toFixed(2)} seconds`}
+                  title={`${layout} · ${at.toFixed(2)}s`}
+                  className="absolute top-2 size-3 -translate-x-1/2 rotate-45 rounded-[2px] bg-[#dfb47e] hover:bg-[#f9ca93]"
+                  style={{ left: percent(at) }}
+                  onClick={() => seek(at)}
+                />
+              )),
+            )}
+            {lane(
+              'Timed text',
+              text.map(({ start, end, text: line }, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  disabled={editingShots}
+                  title={line || 'New text'}
+                  className="absolute inset-y-1 min-w-1 truncate rounded bg-[#334a65] px-1 text-left text-[11px] text-[#e3eeff] hover:bg-[#405d7d]"
+                  style={{ left: percent(start), width: percent(end - start) }}
+                  onClick={() => seek(start)}
+                >
+                  {line || 'New text'}
+                </button>
+              )),
+            )}
+            {lane(
+              'Soundtrack',
+              music && (
+                <div className="absolute inset-1 truncate rounded bg-[#384b3c] px-2 text-xs leading-6 text-[#dce9d9]">
+                  {music}
+                </div>
+              ),
+            )}
+            {!editingShots && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-1 z-10 w-px bg-[#f1ce9c]/85"
+                style={{ left: percent(Math.min(playhead, duration)) }}
+              >
+                <div className="size-2 -translate-x-1/2 rotate-45 rounded-sm bg-[#f1ce9c]" />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
