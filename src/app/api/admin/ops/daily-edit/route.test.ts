@@ -8,8 +8,13 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   cleared: vi.fn(),
   sign: vi.fn(),
+  music: vi.fn(),
 }))
 
+vi.mock('@/lib/daily-edit/music', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/daily-edit/music')>()),
+  loadMusicLibrary: mocks.music,
+}))
 vi.mock('@/lib/auth', () => ({ requireAnyRole: mocks.access }))
 vi.mock('@/supabase/server', () => ({
   createAdminClient: () => ({
@@ -53,6 +58,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   mocks.access.mockResolvedValue({ role: 'owner', id: 'owner-id' })
   mocks.get.mockResolvedValue(row)
+  mocks.music.mockResolvedValue([])
   mocks.update.mockResolvedValue(row)
   mocks.cleared.mockResolvedValue(true)
   mocks.sign.mockResolvedValue({
@@ -188,6 +194,67 @@ describe('daily edit approval boundary', () => {
           ...story,
           frames: [],
           dissolves: [],
+        }),
+      }),
+    )
+  })
+
+  it('saves a transition at a new split and an explicitly selected soundtrack', async () => {
+    const plan = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Brush before rinsing?',
+      takeaway: 'Watch the brush.',
+      caption: 'Real job footage.',
+      reason: 'Real job footage.',
+      track: 'first-track',
+      musicStart: 5,
+      shots: [{ asset: 0, start: 12, end: 18 }],
+    }
+    mocks.get.mockResolvedValue({ ...row, plan, posts: {} })
+    mocks.music.mockResolvedValue([
+      { id: 'second-track', active: true, durationSeconds: 20 },
+      { id: 'inactive-track', active: false, durationSeconds: 20 },
+    ])
+    const input = {
+      layout: 'full',
+      removeMusic: false,
+      musicTrack: 'second-track',
+      shots: [
+        { clip: 1, start: 12, end: 14 },
+        { clip: 1, start: 15, end: 18 },
+      ],
+      timelineDissolves: [2],
+    }
+
+    expect(
+      (await POST(command('rerender', { ...input, timelineDissolves: [3] })))
+        .status,
+    ).toBe(400)
+    expect(
+      (
+        await POST(
+          command('rerender', { ...input, musicTrack: 'inactive-track' }),
+        )
+      ).status,
+    ).toBe(400)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect((await POST(command('rerender', input))).status).toBe(202)
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        remove_music: false,
+        plan: expect.objectContaining({
+          track: 'second-track',
+          musicStart: 0,
+          dissolves: [2],
+          undo: expect.objectContaining({
+            plan: expect.objectContaining({
+              track: 'first-track',
+              musicStart: 5,
+            }),
+          }),
         }),
       }),
     )

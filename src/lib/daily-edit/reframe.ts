@@ -9,7 +9,7 @@ import {
 } from './framing'
 import { dailyEditPlan, type DailyFramingInput, type EditPlan } from './shared'
 import { describeShotEdit, reviseShots } from './shot-timeline'
-import { loadMusicLibrary } from './music'
+import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
 import {
   sourcesStillCleared,
@@ -40,6 +40,8 @@ export async function queueReframe(
   }
   const { duration, cuts } = framingBounds(row.plan.shots)
   let plan: EditPlan
+  const trackChanged =
+    input.musicTrack !== undefined && input.musicTrack !== row.plan.track
   try {
     const frames = normalizeFrameChanges(
       input.layout,
@@ -47,13 +49,16 @@ export async function queueReframe(
       duration,
     )
     const boundaries = [...cuts, ...frames.map(({ at }) => at)]
-    const dissolves = dissolveWindows({
-      shots: row.plan.shots,
-      frames,
-      dissolves:
-        input.dissolves ??
-        row.plan.dissolves?.filter((at) => boundaries.includes(at)),
-    }).map(({ at }) => at / EDIT_FPS)
+    const dissolves =
+      input.timelineDissolves !== undefined
+        ? []
+        : dissolveWindows({
+            shots: row.plan.shots,
+            frames,
+            dissolves:
+              input.dissolves ??
+              row.plan.dissolves?.filter((at) => boundaries.includes(at)),
+          }).map(({ at }) => at / EDIT_FPS)
     const timedText = input.timedText ?? row.plan.timedText
     const clipEffects = input.clipEffects ?? row.plan.clipEffects
     const cutaway =
@@ -69,9 +74,10 @@ export async function queueReframe(
         clipEffects: normalizeClipEffects(clipEffects, row.plan.shots.length),
       }),
       ...(cutaway === undefined ? {} : { cutaway }),
-      ...(input.musicStart === undefined
-        ? {}
-        : { musicStart: input.musicStart }),
+      track: input.musicTrack ?? row.plan.track,
+      ...(trackChanged || input.musicStart !== undefined
+        ? { musicStart: input.musicStart ?? 0 }
+        : {}),
     }
     if (input.shots) plan = reviseShots(plan, input.shots)
     plan.change = input.shots
@@ -91,7 +97,10 @@ export async function queueReframe(
       }
     }
     const revisedDuration = framingBounds(plan.shots).duration
-    plan.dissolves = dissolveWindows(plan).map(({ at }) => at / EDIT_FPS)
+    plan.dissolves = dissolveWindows({
+      ...plan,
+      dissolves: input.timelineDissolves ?? plan.dissolves,
+    }).map(({ at }) => at / EDIT_FPS)
     if (plan.timedText)
       plan.timedText = normalizeTimedText(plan.timedText, revisedDuration)
     if (plan.cutaway)
@@ -101,23 +110,29 @@ export async function queueReframe(
   } catch (error) {
     return { error: (error as Error).message, status: 400 } as const
   }
-  if (
-    input.musicStart !== undefined &&
-    input.musicStart !== (row.plan.musicStart ?? 0)
-  ) {
-    const music = (await loadMusicLibrary()).find(
-      ({ id }) => id === row.plan?.track,
-    )
+  const musicStart = plan.musicStart ?? 0
+  if (trackChanged || musicStart !== (row.plan.musicStart ?? 0)) {
+    const music = (await loadMusicLibrary()).find(({ id }) => id === plan.track)
+    if (trackChanged && (!music?.active || !musicIsInSeason(music))) {
+      return {
+        error: 'Choose an available soundtrack from the approved library.',
+        status: 400,
+      } as const
+    }
     if (
-      !music?.durationSeconds ||
-      input.musicStart + framingBounds(plan.shots).duration >
-        music.durationSeconds
-    )
+      !music ||
+      (music.durationSeconds
+        ? Math.round(
+            (musicStart + framingBounds(plan.shots).duration) * EDIT_FPS,
+          ) > Math.floor(music.durationSeconds * EDIT_FPS)
+        : musicStart > 0)
+    ) {
       return {
         error:
           'Choose a music start with enough track left to cover the video.',
         status: 400,
       } as const
+    }
   }
 
   const queued = await updateDailyEdit(db, row, {

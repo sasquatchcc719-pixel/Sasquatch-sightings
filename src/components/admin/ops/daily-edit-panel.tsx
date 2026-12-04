@@ -18,10 +18,15 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { EDIT_FPS } from '@/lib/daily-edit/framing'
+import {
+  EDIT_FPS,
+  normalizeFrameChanges,
+  shotTimeBounds,
+} from '@/lib/daily-edit/framing'
 import {
   cutPlaybackRanges,
   describeShotEdit,
+  longestRetainedRange,
   mapShotSpans,
   reviseShots,
 } from '@/lib/daily-edit/shot-timeline'
@@ -29,6 +34,7 @@ import {
   DailyEditTimeline,
   formatEditTime,
   type TimelineShot,
+  type TimelineTracks,
 } from './daily-edit-timeline'
 import { useCutAudition } from './daily-edit-audition'
 import {
@@ -41,8 +47,11 @@ import {
   MAX_TIMED_TEXT_LENGTH,
   MAX_EDIT_HOOK_LENGTH,
   MAX_EDIT_TAKEAWAY_LENGTH,
+  MAX_POST_CAPTION_LENGTH,
   type ClipEffect,
   type DailyEditLayout,
+  type DailyEditLibrary,
+  type EditCutaway,
   type DailyFramingInput,
   type DailyEditView,
   type EditCommand,
@@ -56,6 +65,8 @@ const channels = {
   nextdoor: 'Nextdoor',
 } as const
 type Channel = keyof typeof channels
+type EditorSection = 'shots' | 'framing' | 'text' | 'audio' | 'cutaway'
+const emptyLibrary: DailyEditLibrary = { music: [], cutaways: [] }
 
 function FramingEditor({
   plan,
@@ -67,6 +78,7 @@ function FramingEditor({
   undo,
   save,
   reportPending,
+  endpoint,
 }: {
   plan: NonNullable<DailyEditView['plan']>
   revision: string
@@ -77,6 +89,7 @@ function FramingEditor({
   undo: () => void
   save: (input: DailyFramingInput) => void
   reportPending: (revision: string | null) => void
+  endpoint: string
 }) {
   const player = useRef<HTMLVideoElement>(null)
   function setPlayerTime(time: number) {
@@ -87,9 +100,19 @@ function FramingEditor({
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [playerError, setPlayerError] = useState(false)
-  const [section, setSection] = useState<
-    'shots' | 'framing' | 'text' | 'audio'
-  >('shots')
+  const [section, setSection] = useState<EditorSection>('shots')
+  const [selectedItem, setSelectedItem] = useState<string | null>(null)
+  const [library, setLibrary] = useState(emptyLibrary)
+  useEffect(() => {
+    const cancel = new AbortController()
+    void fetch(`${endpoint}&library=1`, { signal: cancel.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: DailyEditLibrary | null) => {
+        if (data?.music && data?.cutaways) setLibrary(data)
+      })
+      .catch(() => {})
+    return () => cancel.abort()
+  }, [endpoint])
   const [shots, setShots] = useState<TimelineShot[]>(() =>
     plan.shots.map((shot) => ({ ...shot, id: shot.clip })),
   )
@@ -104,15 +127,21 @@ function FramingEditor({
       at: Number(frame.at.toFixed(3)),
     })),
   )
+  const [musicTrack, setMusicTrack] = useState(plan.musicTrack)
+  const [cutaway, setCutaway] = useState(plan.cutaway)
+  const [caption, setCaption] = useState(plan.caption)
   const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
   const [musicStart, setMusicStart] = useState(plan.musicStart ?? 0)
-  const [lastMusicStart, setLastMusicStart] = useState<number>()
+  const [musicLength, setMusicLength] = useState<number>()
   const soundtrack = useRef<HTMLAudioElement>(null)
   const stopAudition = useRef<number | null>(null)
   const [dissolves, setDissolves] = useState(
     () =>
       new Set((plan.dissolves ?? []).map((at) => Math.round(at * EDIT_FPS))),
   )
+  const [transitionOverrides, setTransitionOverrides] = useState<
+    Record<string, boolean>
+  >({})
   const nextKey = useRef(plan.frames.length)
   const [storyText, setStoryText] = useState(() =>
     (plan.timedText ?? []).map((cue, key) => ({ ...cue, key })),
@@ -142,10 +171,14 @@ function FramingEditor({
     layout !== plan.layout ||
     hook !== plan.hook ||
     takeaway !== plan.takeaway ||
+    caption !== plan.caption ||
+    musicTrack !== plan.musicTrack ||
+    JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) ||
     musicStart !== plan.musicStart ||
     removeMusic !== plan.musicMuted ||
     !plan.dissolves.every((at) => dissolves.has(Math.round(at * EDIT_FPS))) ||
     dissolves.size !== plan.dissolves.length ||
+    Object.keys(transitionOverrides).length > 0 ||
     JSON.stringify(
       changes.map(({ at, layout }) => [Math.round(at * EDIT_FPS), layout]),
     ) !==
@@ -188,21 +221,44 @@ function FramingEditor({
   const timelinePlayhead = visibleSpan
     ? (visibleSpan.at + currentFrame - visibleSpan.from) / EDIT_FPS
     : null
-  const visibleText = storyText.filter(({ text }) => text.trim())
-  let timelineFrames: typeof plan.frames = changes
-  let timelineText: TimedText[] = visibleText
-  if (shotsChanged) {
-    try {
+  const bounds = shotTimeBounds(shots)
+  const firstShotEnd = bounds[0]!.end / EDIT_FPS
+  const lastShotStart = bounds.at(-1)!.start / EDIT_FPS
+  const lastMusicStart =
+    musicLength === undefined
+      ? undefined
+      : Math.max(0, Math.floor((musicLength - duration) * 100) / 100)
+
+  const mapTime = (time: number) => {
+    const frame = Math.round(time * EDIT_FPS)
+    const span = spans.find(({ from, to }) => from <= frame && frame < to)
+    return span ? (span.at + frame - span.from) / EDIT_FPS : null
+  }
+
+  const framingByTime = new Map(
+    [...changes]
+      .sort((a, b) => a.at - b.at)
+      .map((entry) => [Math.round(entry.at * EDIT_FPS), entry]),
+  )
+  const oldClipCuts = new Set(plan.cuts.map((at) => Math.round(at * EDIT_FPS)))
+  let timelineLayout = layout
+  let resultingFrames: { at: number; layout: DailyEditLayout }[] = changes
+  let visibleCutaway = cutaway
+  let mappedDissolves = dissolves
+  try {
+    resultingFrames = normalizeFrameChanges(layout, changes, plan.duration)
+    if (shotsChanged) {
       const preview = reviseShots(
         {
           decision: 'video',
           layout,
-          frames: changes,
-          timedText: visibleText,
+          frames: resultingFrames,
+          dissolves: [...dissolves].map((frame) => frame / EDIT_FPS),
+          cutaway,
           hook,
           takeaway,
-          caption: plan.caption,
-          track: plan.musicTrack,
+          caption,
+          track: musicTrack,
           reason: '',
           shots: plan.shots.map(({ clip, start, end }) => ({
             asset: clip,
@@ -212,13 +268,64 @@ function FramingEditor({
         },
         shots,
       )
-      timelineFrames = preview.frames ?? []
-      timelineText = preview.timedText ?? []
-    } catch {
-      timelineFrames = []
-      timelineText = []
+      timelineLayout = preview.layout
+      resultingFrames = preview.frames ?? []
+      visibleCutaway = preview.cutaway ?? null
+      mappedDissolves = new Set(
+        (preview.dissolves ?? []).map((at) => Math.round(at * EDIT_FPS)),
+      )
     }
+  } catch {
+    // Keep the inspector usable while a trim or time field is incomplete.
   }
+  const transitionPoints = new Map<number, { id: string; label: string }>()
+  resultingFrames.forEach(({ at, layout: frameLayout }) => {
+    const frame = Math.round(at * EDIT_FPS)
+    if (frame <= 0 || frame >= lastSpan.at + lastSpan.to - lastSpan.from) return
+    const source = spans.find(
+      (span) => span.at <= frame && frame < span.at + span.to - span.from,
+    )
+    const change = source && framingByTime.get(source.from + frame - source.at)
+    transitionPoints.set(frame, {
+      id: change ? `frame-transition-${change.key}` : `transition-${frame}`,
+      label: dailyEditLayoutLabels[frameLayout],
+    })
+  })
+  bounds.slice(1).forEach(({ start }, index) => {
+    transitionPoints.set(start, {
+      id: `join-${shots[index]!.id}-${shots[index + 1]!.id}`,
+      label: `Shot ${index + 1} → ${index + 2}`,
+    })
+  })
+  const transitionBoundaries = [
+    0,
+    ...[...transitionPoints.keys()].sort((a, b) => a - b),
+    Math.round(duration * EDIT_FPS),
+  ]
+  const transitions = [...transitionPoints]
+    .sort(([a], [b]) => a - b)
+    .map(([frame, item]) => {
+      const index = transitionBoundaries.indexOf(frame)
+      const canDissolve =
+        frame - transitionBoundaries[index - 1]! >= 2 &&
+        transitionBoundaries[index + 1]! - frame >= 2
+      return {
+        ...item,
+        frame,
+        canDissolve,
+        dissolve:
+          canDissolve &&
+          (transitionOverrides[item.id] ?? mappedDissolves.has(frame)),
+      }
+    })
+  const soundtrackTitle =
+    library.music.find(({ id }) => id === musicTrack)?.title ??
+    musicTrack ??
+    'Choose soundtrack'
+  const cutawayTitle =
+    library.cutaways.find(({ id }) => id === visibleCutaway?.id)?.title ??
+    visibleCutaway?.id
+
   const control = 'bg-background border-input h-9 rounded-md border px-2'
   const options = Object.entries(dailyEditLayoutLabels).map(
     ([value, label]) => (
@@ -227,31 +334,9 @@ function FramingEditor({
       </option>
     ),
   )
-  const clipCuts = new Map(
-    plan.cuts.map((at, index) => [
-      Math.round(at * EDIT_FPS),
-      `Clip ${index + 1} → ${index + 2}`,
-    ]),
-  )
-  const transitions = new Map(clipCuts)
-  let previousLayout = layout
-  for (const change of [...changes].sort((a, b) => a.at - b.at)) {
-    const frame = Math.round(change.at * EDIT_FPS)
-    if (
-      frame <= 0 ||
-      frame >= Math.round(plan.duration * EDIT_FPS) ||
-      change.layout === previousLayout
-    )
-      continue
-    const clip = transitions.get(frame)
-    const frameLabel = dailyEditLayoutLabels[change.layout]
-    transitions.set(frame, clip ? `${clip} · ${frameLabel}` : frameLabel)
-    previousLayout = change.layout
-  }
-
   function moveChange(oldAt: number, nextAt: number) {
     const previous = Math.round(oldAt * EDIT_FPS)
-    if (!dissolves.has(previous) || clipCuts.has(previous)) return
+    if (!dissolves.has(previous) || oldClipCuts.has(previous)) return
     const next = new Set(dissolves)
     next.delete(previous)
     if (nextAt > 0) next.add(Math.round(nextAt * EDIT_FPS))
@@ -346,6 +431,37 @@ function FramingEditor({
     }
   }
 
+  function inspectItem(nextSection: EditorSection, id: string, at?: number) {
+    if (at !== undefined) seekTimeline(at)
+    setSection(nextSection)
+    setSelectedItem(id)
+    window.requestAnimationFrame(() =>
+      document
+        .getElementById(`edit-inspect-${id}`)
+        ?.scrollIntoView({ block: 'nearest' }),
+    )
+  }
+
+  function setCutawayClip(id: string) {
+    const asset = library.cutaways.find((entry) => entry.id === id)
+    if (!asset) return
+    const length = Math.min(
+      2,
+      asset.durationSeconds,
+      plan.duration - 1 / EDIT_FPS,
+    )
+    setCutaway({
+      id,
+      at: Math.max(0, Math.min(getPlayhead(), plan.duration - length)),
+      from: 0,
+      duration: length,
+    })
+  }
+
+  function updateCutaway(patch: Partial<EditCutaway>) {
+    setCutaway((current) => current && { ...current, ...patch })
+  }
+
   function getPlayhead() {
     return player.current?.currentTime ?? 0
   }
@@ -355,6 +471,7 @@ function FramingEditor({
     if (index < 0) return
     setSelectedId(id)
     setSection('shots')
+    setSelectedItem(null)
     setTrimError('')
     if (inspect) seek(spans[index]!.from / EDIT_FPS)
   }
@@ -470,7 +587,124 @@ function FramingEditor({
     const at = timelinePlayhead ?? 0
     const joins = spans.slice(1).map((span) => span.at / EDIT_FPS)
     const closest = joins.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0]
-    audition.start(cutPlaybackRanges(spans, shownChange?.at ?? closest ?? at))
+    const selectedTransition = transitions.find(({ id }) => id === selectedItem)
+    const center = selectedTransition
+      ? selectedTransition.frame / EDIT_FPS
+      : (shownChange?.at ?? closest ?? at)
+    audition.start(cutPlaybackRanges(spans, center))
+  }
+
+  const tracks: TimelineTracks = {
+    framing: [
+      {
+        id: 'opening-frame',
+        label: `Opening frame · ${dailyEditLayoutLabels[timelineLayout]}`,
+        start: 0,
+        end: resultingFrames[0]?.at ?? duration,
+        onSelect: () => inspectItem('framing', 'opening-frame', 0),
+      },
+      ...changes.flatMap(({ key, at, layout: frameLayout }) => {
+        const start = mapTime(at)
+        const id = `frame-${key}`
+        if (start === null) return []
+        return [
+          {
+            id,
+            label: `Frame · ${dailyEditLayoutLabels[frameLayout]}`,
+            display: dailyEditLayoutLabels[frameLayout],
+            start,
+            end:
+              resultingFrames.find((frame) => frame.at > start)?.at ?? duration,
+            onSelect: () => inspectItem('framing', id, start),
+          },
+        ]
+      }),
+    ],
+    transitions: transitions.map(({ id, label, frame, dissolve }) => ({
+      id,
+      label: `${dissolve ? 'Dissolve' : 'Cut'} · ${label} at ${(frame / EDIT_FPS).toFixed(2)}s`,
+      transition: dissolve ? 'dissolve' : 'cut',
+      start: frame / EDIT_FPS,
+      onSelect: () => inspectItem('framing', id, frame / EDIT_FPS),
+    })),
+    text: [
+      {
+        id: 'opening-text',
+        label: `Opening text · ${hook}`,
+        display: hook || 'Opening',
+        start: 0,
+        end: firstShotEnd,
+        onSelect: () => inspectItem('text', 'opening-text', 0),
+      },
+      ...storyText.flatMap(({ key, start, end, text }) => {
+        const range = longestRetainedRange(
+          spans,
+          Math.round(start * EDIT_FPS),
+          Math.round(end * EDIT_FPS),
+        )
+        if (!range || range.end <= range.start) return []
+        const at = range.start / EDIT_FPS
+        const id = `text-${key}`
+        return [
+          {
+            id,
+            label: `Timed text · ${text || 'New line'}`,
+            display: text || 'New line',
+            row: 1,
+            start: at,
+            end: range.end / EDIT_FPS,
+            onSelect: () => inspectItem('text', id, at),
+          },
+        ]
+      }),
+      ...(!storyText.length
+        ? [
+            {
+              id: 'add-text',
+              label: 'Add timed text',
+              row: 1,
+              start: 0,
+              end: duration,
+              onSelect: () => {
+                addText()
+                inspectItem('text', 'add-text')
+              },
+            },
+          ]
+        : []),
+      {
+        id: 'closing-text',
+        label: `Closing text · ${takeaway}`,
+        display: takeaway || 'Closing',
+        row: 2,
+        start: lastShotStart,
+        end: duration,
+        onSelect: () => inspectItem('text', 'closing-text', lastShotStart),
+      },
+    ],
+    cutaway: [
+      {
+        id: 'cutaway',
+        label: cutawayTitle ?? 'Choose cutaway',
+        start: visibleCutaway?.at ?? 0,
+        end: visibleCutaway
+          ? visibleCutaway.at + visibleCutaway.duration
+          : duration,
+        onSelect: () => inspectItem('cutaway', 'cutaway', visibleCutaway?.at),
+      },
+    ],
+    music: [
+      {
+        id: 'soundtrack',
+        label:
+          musicTrack && removeMusic
+            ? `${soundtrackTitle} · Muted`
+            : soundtrackTitle,
+        start: 0,
+        end: duration,
+        onSelect: () => inspectItem('audio', 'soundtrack'),
+      },
+    ],
   }
 
   return (
@@ -491,15 +725,23 @@ function FramingEditor({
               }
             : {}),
           frames: changes.map(({ at, layout }) => ({ at, layout })),
-          dissolves: [...dissolves]
-            .filter((frame) => transitions.has(frame))
-            .map((frame) => frame / EDIT_FPS),
+          timelineDissolves: transitions
+            .filter(({ dissolve }) => dissolve)
+            .map(({ frame }) => frame / EDIT_FPS),
           timedText: storyText.map(({ start, end, text }) => ({
             start,
             end,
             text,
           })),
-          story: { hook, takeaway },
+          story: {
+            hook,
+            takeaway,
+            ...(caption !== plan.caption && { caption }),
+          },
+          ...(JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) && {
+            cutaway,
+          }),
+          ...(musicTrack && musicTrack !== plan.musicTrack && { musicTrack }),
           clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
           removeMusic,
           ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
@@ -509,7 +751,12 @@ function FramingEditor({
         const target = event.target as HTMLElement
         const tab = target.closest<HTMLElement>('[data-edit-section]')?.dataset
           .editSection
-        if (tab === 'framing' || tab === 'text' || tab === 'audio') {
+        if (
+          tab === 'framing' ||
+          tab === 'text' ||
+          tab === 'audio' ||
+          tab === 'cutaway'
+        ) {
           setSection(tab)
           window.requestAnimationFrame(() => target.focus())
         }
@@ -694,11 +941,8 @@ function FramingEditor({
             duration={duration}
             extent={Math.max(duration, plan.duration)}
             playhead={timelinePlayhead}
-            frames={timelineFrames}
-            text={timelineText}
-            music={
-              removeMusic || !plan.musicTrack ? null : 'Approved soundtrack'
-            }
+            tracks={tracks}
+            selectedItem={selectedItem}
             editAt={shownChange?.at}
             thumbnails={
               plan.hasThumbnails
@@ -720,13 +964,14 @@ function FramingEditor({
           )}
         </div>
         <div className="bg-card min-w-0 rounded-xl border">
-          <div className="bg-muted/40 grid grid-cols-4 gap-1 rounded-t-xl border-b p-1.5 lg:grid-cols-2 xl:grid-cols-4">
+          <div className="bg-muted/40 flex flex-wrap gap-1 rounded-t-xl border-b p-1.5">
             {(
               [
                 ['shots', 'Shots'],
                 ['framing', 'Frame'],
                 ['text', 'Text'],
-                ['audio', 'Audio'],
+                ['audio', 'Music'],
+                ['cutaway', 'Cutaway'],
               ] as const
             ).map(([key, label]) => (
               <Button
@@ -737,7 +982,10 @@ function FramingEditor({
                 className="min-w-0 px-2"
                 aria-controls={`daily-edit-section-${key}`}
                 aria-pressed={section === key}
-                onClick={() => setSection(key)}
+                onClick={() => {
+                  setSection(key)
+                  setSelectedItem(null)
+                }}
               >
                 {label}
               </Button>
@@ -913,7 +1161,10 @@ function FramingEditor({
             className="space-y-3 p-3 sm:p-4"
           >
             <h4 className="text-sm font-semibold">Framing and transitions</h4>
-            <label className="grid w-fit gap-1 text-sm">
+            <label
+              id="edit-inspect-opening-frame"
+              className="grid w-fit scroll-mt-16 gap-1 text-sm"
+            >
               Opening frame
               <select
                 className={control}
@@ -927,7 +1178,11 @@ function FramingEditor({
               </select>
             </label>
             {changes.map((change, index) => (
-              <div key={change.key} className="flex flex-wrap items-end gap-2">
+              <div
+                key={change.key}
+                id={`edit-inspect-frame-${change.key}`}
+                className="flex scroll-mt-16 flex-wrap items-end gap-2"
+              >
                 <label className="grid gap-1 text-sm">
                   Change {index + 1} at (seconds)
                   <input
@@ -1005,45 +1260,43 @@ function FramingEditor({
             >
               Add change at playhead
             </Button>
-            {!!transitions.size && (
+            {transitions.length > 0 && (
               <div className="grid gap-2 border-t pt-3">
-                {[...transitions]
-                  .sort(([a], [b]) => a - b)
-                  .map(([frame, label]) => (
-                    <div
-                      key={frame}
-                      className="flex flex-wrap items-center gap-2"
+                <h5 className="text-sm font-semibold">Transitions</h5>
+                {transitions.map(
+                  ({ id, frame, label, canDissolve, dissolve }) => (
+                    <label
+                      key={id}
+                      id={`edit-inspect-${id}`}
+                      className={`flex scroll-mt-16 flex-wrap items-center gap-2 rounded-md p-2 text-sm ${selectedItem === id ? 'bg-muted ring-primary ring-1' : ''}`}
                     >
-                      <button
-                        type="button"
-                        className="min-w-12 rounded border px-1.5 py-1 text-xs underline hover:no-underline"
-                        onClick={() =>
-                          seek(Math.max(0, frame / EDIT_FPS - 0.35))
-                        }
+                      <span>
+                        {label} · {(frame / EDIT_FPS).toFixed(2)}s
+                      </span>
+                      <select
+                        className={control}
+                        aria-label={`Transition at ${(frame / EDIT_FPS).toFixed(2)} seconds, ${label}`}
+                        value={dissolve ? 'dissolve' : 'cut'}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const next = event.target.value === 'dissolve'
+                          setTransitionOverrides((current) => {
+                            const updated = { ...current }
+                            if (mappedDissolves.has(frame) === next)
+                              delete updated[id]
+                            else updated[id] = next
+                            return updated
+                          })
+                        }}
                       >
-                        {(frame / EDIT_FPS).toFixed(2)}s
-                      </button>
-                      <label className="flex flex-wrap items-center gap-2 text-sm">
-                        <span>{label}</span>
-                        <select
-                          className={control}
-                          aria-label={`Transition at ${(frame / EDIT_FPS).toFixed(2)} seconds, ${label}`}
-                          value={dissolves.has(frame) ? 'dissolve' : 'cut'}
-                          disabled={busy}
-                          onChange={(event) => {
-                            const next = new Set(dissolves)
-                            if (event.target.value === 'dissolve')
-                              next.add(frame)
-                            else next.delete(frame)
-                            setDissolves(next)
-                          }}
-                        >
-                          <option value="cut">Hard cut</option>
-                          <option value="dissolve">Short dissolve</option>
-                        </select>
-                      </label>
-                    </div>
-                  ))}
+                        <option value="cut">Hard cut</option>
+                        <option value="dissolve" disabled={!canDissolve}>
+                          Short dissolve
+                        </option>
+                      </select>
+                    </label>
+                  ),
+                )}
               </div>
             )}
           </section>
@@ -1057,7 +1310,10 @@ function FramingEditor({
               <legend className="pb-2 text-sm font-semibold">
                 On-screen text
               </legend>
-              <label className="grid gap-1 text-sm">
+              <label
+                id="edit-inspect-opening-text"
+                className="grid scroll-mt-16 gap-1 text-sm"
+              >
                 Opening
                 <input
                   type="text"
@@ -1069,7 +1325,11 @@ function FramingEditor({
                 />
               </label>
               {storyText.map(({ key, start, end, text }, index) => (
-                <div key={key} className="space-y-2 rounded-md border p-2">
+                <div
+                  key={key}
+                  id={`edit-inspect-text-${key}`}
+                  className="scroll-mt-16 space-y-2 rounded-md border p-2"
+                >
                   <label className="grid gap-1 text-sm">
                     Line {index + 1}
                     <input
@@ -1138,7 +1398,10 @@ function FramingEditor({
                   </div>
                 </div>
               ))}
-              <label className="grid gap-1 text-sm">
+              <label
+                id="edit-inspect-closing-text"
+                className="grid scroll-mt-16 gap-1 text-sm"
+              >
                 Closing
                 <input
                   type="text"
@@ -1153,12 +1416,99 @@ function FramingEditor({
                 type="button"
                 size="sm"
                 variant="outline"
+                id="edit-inspect-add-text"
                 onClick={addText}
                 disabled={storyText.length === MAX_TIMED_TEXT}
               >
                 Add text at playhead
               </Button>
+              <label className="grid gap-1 text-sm">
+                Post caption
+                <textarea
+                  className="border-input bg-background min-h-20 rounded-md border p-2"
+                  maxLength={MAX_POST_CAPTION_LENGTH}
+                  value={caption}
+                  required={caption !== plan.caption}
+                  onChange={(event) => setCaption(event.target.value)}
+                />
+              </label>
             </fieldset>
+          </section>
+          <section
+            id="daily-edit-section-cutaway"
+            data-edit-section="cutaway"
+            hidden={section !== 'cutaway'}
+            className="space-y-3 p-3 sm:p-4"
+          >
+            <label
+              id="edit-inspect-cutaway"
+              className="grid scroll-mt-16 gap-1 text-sm"
+            >
+              Cutaway clip
+              <select
+                className={`${control} w-full max-w-md`}
+                value={cutaway?.id ?? ''}
+                disabled={busy}
+                onChange={(event) => {
+                  if (event.target.value) setCutawayClip(event.target.value)
+                  else setCutaway(null)
+                }}
+              >
+                <option value="">No cutaway</option>
+                {cutaway &&
+                  !library.cutaways.some(({ id }) => id === cutaway.id) && (
+                    <option value={cutaway.id}>{cutaway.id}</option>
+                  )}
+                {library.cutaways.map(({ id, title }) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {cutaway && (
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    {
+                      key: 'at',
+                      label: 'Starts in video (seconds)',
+                      min: 0,
+                      max: plan.duration - cutaway.duration,
+                    },
+                    {
+                      key: 'from',
+                      label: 'Starts in source (seconds)',
+                      min: 0,
+                      max: 120,
+                    },
+                    {
+                      key: 'duration',
+                      label: 'Length (seconds)',
+                      min: 0.5,
+                      max: 4,
+                    },
+                  ] as const
+                ).map(({ key, label, min, max }) => (
+                  <label key={key} className="grid gap-1 text-sm">
+                    {label}
+                    <input
+                      type="number"
+                      className={`${control} w-28`}
+                      min={min}
+                      max={max}
+                      step="any"
+                      value={cutaway[key]}
+                      disabled={busy}
+                      required
+                      onChange={(event) =>
+                        updateCutaway({ [key]: Number(event.target.value) })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
           </section>
           <section
             id="daily-edit-section-audio"
@@ -1166,35 +1516,61 @@ function FramingEditor({
             hidden={section !== 'audio'}
             className="space-y-3 p-3 sm:p-4"
           >
-            <h5 className="text-sm font-semibold">Soundtrack clip</h5>
+            <label
+              id="edit-inspect-soundtrack"
+              className="grid scroll-mt-16 gap-1 text-sm"
+            >
+              Soundtrack
+              <select
+                className={`${control} w-full max-w-md`}
+                value={musicTrack ?? ''}
+                disabled={busy}
+                onChange={(event) => {
+                  setMusicTrack(event.target.value)
+                  setMusicStart(0)
+                  setMusicLength(undefined)
+                  setRemoveMusic(false)
+                }}
+              >
+                {!musicTrack && (
+                  <option value="" disabled>
+                    Choose an approved track
+                  </option>
+                )}
+                {musicTrack &&
+                  !library.music.some(({ id }) => id === musicTrack) && (
+                    <option value={musicTrack}>{soundtrackTitle}</option>
+                  )}
+                {library.music.map(({ id, title }) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={removeMusic}
+                disabled={busy || !musicTrack}
                 onChange={(event) => setRemoveMusic(event.target.checked)}
               />
               Mute music
             </label>
-            {!removeMusic && plan.musicTrack && (
+            {!removeMusic && musicTrack && (
               <>
                 <audio
+                  key={musicTrack}
                   ref={soundtrack}
                   aria-label="Audition soundtrack"
-                  src={`${DAILY_EDIT_MUSIC_URL}/${encodeURIComponent(plan.musicTrack)}?trim=1`}
+                  src={`${DAILY_EDIT_MUSIC_URL}/${encodeURIComponent(musicTrack)}?trim=1`}
                   className="w-full max-w-md"
                   controls
                   controlsList="nodownload"
                   preload="metadata"
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration
-                    if (Number.isFinite(duration)) {
-                      setLastMusicStart(
-                        Math.max(
-                          0,
-                          Math.floor((duration - plan.duration) * 100) / 100,
-                        ),
-                      )
-                    }
+                    if (Number.isFinite(duration)) setMusicLength(duration)
                   }}
                   onTimeUpdate={(event) => {
                     if (
@@ -1255,7 +1631,7 @@ function FramingEditor({
                       const audio = soundtrack.current
                       if (!audio) return
                       audio.currentTime = musicStart
-                      stopAudition.current = musicStart + plan.duration
+                      stopAudition.current = musicStart + duration
                       void audio.play().catch(() => {
                         stopAudition.current = null
                       })
@@ -1265,8 +1641,8 @@ function FramingEditor({
                   </Button>
                 </div>
                 <p className="text-muted-foreground text-xs">
-                  Uses the next {Number(plan.duration.toFixed(2))} seconds of
-                  the song.
+                  Uses the next {Number(duration.toFixed(2))} seconds of the
+                  song.
                 </p>
               </>
             )}
@@ -1449,6 +1825,7 @@ export function DailyEditPanel({
               }
               save={(input) => void send({ action: 'rerender', ...input })}
               reportPending={setPendingRevision}
+              endpoint={endpoint}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-[minmax(160px,225px)_1fr]">

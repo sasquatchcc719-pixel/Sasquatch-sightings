@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { queueDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
+import { listCutaways } from '@/lib/daily-edit/cutaways'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
 import { createAdminClient } from '@/supabase/server'
 import {
@@ -65,6 +66,22 @@ async function withDay(
 
 export async function GET(request: NextRequest) {
   return withDay(request, async (db, date) => {
+    if (request.nextUrl.searchParams.has('library')) {
+      const [tracks, cutaways] = await Promise.all([
+        loadMusicLibrary().catch(() => []),
+        listCutaways().catch(() => []),
+      ])
+      return json({
+        music: tracks
+          .filter((track) => track.active && musicIsInSeason(track))
+          .map(({ id, title }) => ({ id, title: title || id })),
+        cutaways: cutaways.map(({ id, title, durationSeconds }) => ({
+          id,
+          title,
+          durationSeconds,
+        })),
+      })
+    }
     const row = await getDailyEdit(db, date)
     const media = request.nextUrl.searchParams.get('media')
     if (media === null) return json({ draft: await dailyEditView(db, row) })

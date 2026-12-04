@@ -26,6 +26,41 @@ export function mapShotSpans(
   })
 }
 
+// Keep timed edits on their original footage, including cues over an intact cut.
+// If a range is split by reordering, keep its longest continuous piece.
+export function longestRetainedRange(
+  spans: ReturnType<typeof mapShotSpans>,
+  start: number,
+  end: number,
+) {
+  const ranges: {
+    start: number
+    end: number
+    sourceStart: number
+    sourceEnd: number
+  }[] = []
+  for (const { from, to, at } of spans) {
+    const sourceStart = Math.max(start, from)
+    const sourceEnd = Math.min(end, to)
+    if (sourceEnd <= sourceStart) continue
+    const rangeStart = at + sourceStart - from
+    const rangeEnd = at + sourceEnd - from
+    const previous = ranges.at(-1)
+    if (previous?.end === rangeStart && previous.sourceEnd === sourceStart) {
+      previous.end = rangeEnd
+      previous.sourceEnd = sourceEnd
+    } else {
+      ranges.push({
+        start: rangeStart,
+        end: rangeEnd,
+        sourceStart,
+        sourceEnd,
+      })
+    }
+  }
+  return ranges.sort((a, b) => b.end - b.start - (a.end - a.start))[0]
+}
+
 export function cutPlaybackRanges(
   spans: ReturnType<typeof mapShotSpans>,
   at: number,
@@ -130,37 +165,6 @@ export function reviseShots(plan: EditPlan, edits: EditableShot[]): EditPlan {
 
   const spans = mapShotSpans(original, edits)
 
-  // Keep timed edits on their original footage, including cues over an intact cut.
-  // If a range is split by reordering, keep its longest continuous piece.
-  function longestRange(start: number, end: number) {
-    const ranges: {
-      start: number
-      end: number
-      sourceStart: number
-      sourceEnd: number
-    }[] = []
-    for (const { from, to, at } of spans) {
-      const sourceStart = Math.max(start, from)
-      const sourceEnd = Math.min(end, to)
-      if (sourceEnd <= sourceStart) continue
-      const rangeStart = at + sourceStart - from
-      const rangeEnd = at + sourceEnd - from
-      const previous = ranges.at(-1)
-      if (previous?.end === rangeStart && previous.sourceEnd === sourceStart) {
-        previous.end = rangeEnd
-        previous.sourceEnd = sourceEnd
-      } else {
-        ranges.push({
-          start: rangeStart,
-          end: rangeEnd,
-          sourceStart,
-          sourceEnd,
-        })
-      }
-    }
-    return ranges.sort((a, b) => b.end - b.start - (a.end - a.start))[0]
-  }
-
   const oldFrames = (plan.frames ?? []).map(({ at, layout }) => ({
     at: toFrame(at),
     layout,
@@ -201,7 +205,7 @@ export function reviseShots(plan: EditPlan, edits: EditableShot[]): EditPlan {
   ].sort((a, b) => a - b)
 
   const timedText = (plan.timedText ?? []).flatMap(({ start, end, text }) => {
-    const range = longestRange(toFrame(start), toFrame(end))
+    const range = longestRetainedRange(spans, toFrame(start), toFrame(end))
     return range && range.end - range.start >= EDIT_FPS
       ? [{ start: toSeconds(range.start), end: toSeconds(range.end), text }]
       : []
@@ -214,7 +218,11 @@ export function reviseShots(plan: EditPlan, edits: EditableShot[]): EditPlan {
   const cutawayStart = toFrame(cutaway?.at ?? 0)
   const cutawayRange =
     cutaway &&
-    longestRange(cutawayStart, toFrame(cutaway.at + cutaway.duration))
+    longestRetainedRange(
+      spans,
+      cutawayStart,
+      toFrame(cutaway.at + cutaway.duration),
+    )
 
   return {
     ...plan,

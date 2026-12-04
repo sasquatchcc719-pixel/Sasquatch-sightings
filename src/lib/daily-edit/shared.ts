@@ -29,7 +29,7 @@ export const MAX_TIMED_TEXT = 6
 export const MAX_TIMED_TEXT_LENGTH = 64
 export const MAX_EDIT_HOOK_LENGTH = 55
 export const MAX_EDIT_TAKEAWAY_LENGTH = 85
-const MAX_POST_CAPTION_LENGTH = 800
+export const MAX_POST_CAPTION_LENGTH = 800
 export const timedText = z
   .array(
     z.object({
@@ -134,6 +134,7 @@ export const dailyFramingInput = z.object({
   shots: z.array(editableShot).min(1).max(8).optional(),
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
+  timelineDissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
   cutaway: editCutaway.nullable().optional(),
@@ -146,8 +147,17 @@ export const dailyFramingInput = z.object({
     .partial()
     .optional(),
   removeMusic: z.boolean(),
+  musicTrack: z
+    .string()
+    .regex(/^[a-z0-9-]{1,40}$/)
+    .optional(),
   musicStart: musicStartSeconds.optional(),
 })
+export type DailyEditLibrary = {
+  music: { id: string; title: string }[]
+  cutaways: { id: string; title: string; durationSeconds: number }[]
+}
+
 export type DailyFramingInput = z.infer<typeof dailyFramingInput>
 
 export const dailyEditCommand = z.discriminatedUnion('action', [
