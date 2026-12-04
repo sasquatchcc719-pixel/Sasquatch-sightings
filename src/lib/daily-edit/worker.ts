@@ -138,8 +138,6 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       return
     }
 
-    if (!reuse && plan.decision === 'video') plan.sourceAudio = true
-
     let musicPath: string | undefined
     if (plan.decision === 'video' && !row.remove_music) {
       const tracks = await loadMusicLibrary()

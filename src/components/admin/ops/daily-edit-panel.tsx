@@ -54,7 +54,6 @@ function FramingEditor({
       at: Number(frame.at.toFixed(3)),
     })),
   )
-  const [sourceAudio, setSourceAudio] = useState(plan.sourceAudio)
   const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
   const [musicStart, setMusicStart] = useState(plan.musicStart ?? 0)
   const [lastMusicStart, setLastMusicStart] = useState<number>()
@@ -195,7 +194,6 @@ function FramingEditor({
           story: { hook, takeaway },
           clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
           removeMusic,
-          sourceAudio,
           ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
         })
       }}
@@ -468,15 +466,7 @@ function FramingEditor({
         </div>
       </details>
       <div className="space-y-3 border-t pt-3">
-        <h5 className="text-sm font-semibold">Sound</h5>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={sourceAudio}
-            onChange={(event) => setSourceAudio(event.target.checked)}
-          />
-          Keep recorded clip audio
-        </label>
+        <h5 className="text-sm font-semibold">Soundtrack clip</h5>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

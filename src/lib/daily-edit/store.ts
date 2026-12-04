@@ -225,7 +225,6 @@ export async function dailyEditView(
             clipEffects: plan.clipEffects ?? [],
             cutaway: plan.cutaway ?? null,
             musicMuted: row.remove_music,
-            sourceAudio: plan.sourceAudio ?? false,
             musicTrack: plan.track,
             musicStart: plan.musicStart ?? 0,
             ...framingBounds(plan.shots),

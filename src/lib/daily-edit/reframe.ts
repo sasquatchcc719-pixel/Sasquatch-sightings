@@ -95,9 +95,6 @@ export async function queueReframe(
     plan: {
       ...row.plan,
       ...input.story,
-      ...(input.sourceAudio === undefined
-        ? {}
-        : { sourceAudio: input.sourceAudio }),
       layout: input.layout,
       frames,
       dissolves,

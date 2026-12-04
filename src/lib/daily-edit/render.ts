@@ -31,7 +31,6 @@ export type LocalAsset = {
   duration: number
   portrait: boolean
   hdr: boolean
-  hasAudio: boolean
 }
 
 async function convert(args: string[], cwd: string) {
@@ -85,9 +84,6 @@ export async function inspectAsset(
     duration,
     portrait: rotated ? video.width > video.height : video.height > video.width,
     hdr: ['arib-std-b67', 'smpte2084'].includes(video.color_transfer),
-    hasAudio: info.streams.some(
-      (stream: { codec_type: string }) => stream.codec_type === 'audio',
-    ),
   }
 }
 
@@ -422,56 +418,29 @@ export async function renderEdit(
   const duration = framingBounds(plan.shots).duration
   const windows = dissolveWindows(plan)
   const frameCount = Math.round(duration * EDIT_FPS)
-  const filters = windows.length ? [dissolveFilter(windows, frameCount)] : []
   const video = windows.length
-    ? ['-map', '[v]', '-frames:v', String(frameCount), ...encode]
+    ? [
+        '-filter_complex_threads',
+        '1',
+        '-filter_complex',
+        dissolveFilter(windows, frameCount),
+        '-map',
+        '[v]',
+        '-frames:v',
+        String(frameCount),
+        ...encode,
+      ]
     : ['-map', '0:v:0', '-c:v', 'copy']
-  const audioInputs: string[] = []
-  if (musicPath) {
-    audioInputs.push(
-      '-stream_loop',
-      '-1',
-      '-ss',
-      String(plan.musicStart ?? 0),
-      ...input(musicPath),
-    )
-  }
-  const hasSourceAudio =
-    plan.sourceAudio && plan.shots.some(({ asset }) => assets[asset].hasAudio)
-  if (hasSourceAudio) {
-    let nextInput = musicPath ? 2 : 1
-    const segments = plan.shots.map((shot, index) => {
-      const asset = assets[shot.asset]
-      // Match each audio segment to the rounded video trim, including silent shots.
-      const samples = framing[index].at(-1)!.end * (48000 / EDIT_FPS)
-      const label = `[recorded${index}]`
-      let source = 'anullsrc=r=48000:cl=stereo'
-      if (asset.hasAudio) {
-        audioInputs.push('-ss', String(shot.start), ...captureInput(asset.path))
-        source = `[${nextInput++}:a:0]aresample=48000:first_pts=0,aformat=channel_layouts=stereo,apad`
-      }
-      filters.push(
-        `${source},atrim=end_sample=${samples},asetpts=N/SR/TB${label}`,
-      )
-      return label
-    })
-    filters.push(`${segments.join('')}concat=n=${segments.length}:v=0:a=1[recorded]`)
-  }
-  if (musicPath) {
-    const gain = hasSourceAudio ? 'volume=0.16,' : ''
-    filters.push(
-      `[1:a:0]${gain}afade=t=in:d=0.12,afade=t=out:st=${Math.max(0, duration - 0.35)}:d=0.35[music]`,
-    )
-  }
-  if (hasSourceAudio || musicPath) {
-    const mix =
-      hasSourceAudio && musicPath
-        ? '[recorded][music]amix=inputs=2:duration=first:normalize=0,'
-        : hasSourceAudio
-          ? '[recorded]'
-          : '[music]'
-    filters.push(`${mix}alimiter=limit=0.93:level=0:latency=1[a]`)
-  }
+  const soundtrack = musicPath
+    ? [
+        '-map',
+        '1:a:0',
+        '-af',
+        `afade=t=in:d=0.12,afade=t=out:st=${Math.max(0, duration - 0.35)}:d=0.35,alimiter=limit=0.93:level=0`,
+        '-shortest',
+        ...audio,
+      ]
+    : ['-an']
   await convert(
     [
       '-f',
@@ -479,14 +448,17 @@ export async function renderEdit(
       '-safe',
       '1',
       ...input('shots.txt'),
-      ...audioInputs,
-      ...(filters.length
-        ? ['-filter_complex_threads', '1', '-filter_complex', filters.join(';')]
+      ...(musicPath
+        ? [
+            '-stream_loop',
+            '-1',
+            '-ss',
+            String(plan.musicStart ?? 0),
+            ...input(musicPath),
+          ]
         : []),
       ...video,
-      ...(hasSourceAudio || musicPath ? ['-map', '[a]', ...audio] : ['-an']),
-      '-t',
-      String(duration),
+      ...soundtrack,
       '-map_metadata',
       '-1',
       '-map_chapters',
