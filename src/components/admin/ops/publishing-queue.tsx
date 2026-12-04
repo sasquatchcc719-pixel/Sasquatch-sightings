@@ -815,7 +815,7 @@ function AccountSettings({
         </div>
       )}
       <form
-        key={channel}
+        key={`destination:${channel}:${target.accountId ?? ''}:${target.mode}`}
         className="mt-3 space-y-3"
         onSubmit={(event) => {
           event.preventDefault()
