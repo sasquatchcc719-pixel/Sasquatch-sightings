@@ -181,33 +181,91 @@ export async function googleRefreshToken(
   return credential(provider)
 }
 
-export async function metaPageToken(account: string, instagram: boolean) {
+type MetaPage = {
+  id?: string
+  name?: string
+  access_token?: string
+  instagram_business_account?: { id?: string; username?: string }
+}
+
+export class MetaPublishingAccessError extends Error {}
+
+async function metaPages(instagram: boolean) {
   const token = await credential('meta')
   if (!token) return null
-  const response = await fetch(
-    `https://graph.facebook.com/${metaVersion}/me/accounts?fields=id,access_token,instagram_business_account&limit=100`,
-    {
+  const url = new URL(`https://graph.facebook.com/${metaVersion}/me/accounts`)
+  url.searchParams.set(
+    'fields',
+    instagram
+      ? 'id,name,access_token,instagram_business_account{id,username}'
+      : 'id,name,access_token',
+  )
+  url.searchParams.set('limit', '100')
+  const pages: MetaPage[] = []
+  const cursors = new Set<string>()
+  for (;;) {
+    const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
-    },
-  )
-  if (!response.ok)
-    throw new Error('Meta did not confirm access to the business Page.')
-  const list = (await response.json()) as {
-    data?: {
-      id: string
-      access_token: string
-      instagram_business_account?: { id: string }
-    }[]
+    })
+    const result = (await response.json().catch(() => ({}))) as {
+      data?: MetaPage[]
+      error?: { code?: number; error_subcode?: number }
+      paging?: { next?: string; cursors?: { after?: string } }
+    }
+    if (!response.ok) {
+      const code = Number.isInteger(result.error?.code)
+        ? result.error?.code
+        : response.status
+      const subcode = Number.isInteger(result.error?.error_subcode)
+        ? `/${result.error?.error_subcode}`
+        : ''
+      throw new MetaPublishingAccessError(
+        `Meta could not look up ${instagram ? 'linked Instagram accounts' : 'Facebook Pages'} (code ${code}${subcode}).`,
+      )
+    }
+    pages.push(...(result.data ?? []))
+    const after = result.paging?.cursors?.after
+    if (!result.paging?.next || !after || cursors.has(after)) return pages
+    cursors.add(after)
+    url.searchParams.set('after', after)
   }
-  const match = list.data?.find(
+}
+
+export async function listMetaPublishingAccounts(instagram: boolean) {
+  const pages = await metaPages(instagram)
+  return (pages ?? []).flatMap((page) => {
+    if (!page.access_token) return []
+    const accountId = instagram ? page.instagram_business_account?.id : page.id
+    const label = instagram
+      ? page.instagram_business_account?.username
+      : page.name
+    return accountId && label
+      ? [
+          {
+            accountId,
+            label: instagram ? '@' + label : label,
+            detail: instagram ? page.name : undefined,
+          },
+        ]
+      : []
+  })
+}
+
+export async function metaPageToken(account: string, instagram: boolean) {
+  const pages = await metaPages(instagram)
+  if (!pages) return null
+  const match = pages.find(
     (page) =>
       (instagram ? page.instagram_business_account?.id : page.id) === account,
   )
-  if (!match?.access_token)
-    throw new Error(
-      'Meta did not return the selected business Page or its linked Instagram account.',
+  if (!match?.access_token) {
+    throw new MetaPublishingAccessError(
+      instagram
+        ? 'The connected Meta account did not return this linked Instagram profile with Page access.'
+        : 'The connected Meta account did not return this Facebook Page with publishing access.',
     )
+  }
   return match.access_token
 }

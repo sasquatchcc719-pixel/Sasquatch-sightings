@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { listAuthorizedPublishingAccounts } from '@/lib/publishing/providers'
+import { MetaPublishingAccessError } from '@/lib/publishing/authorization'
 import {
   approvePublishingDraft,
   channelsForPublishing,
@@ -39,6 +40,8 @@ const commands = z.discriminatedUnion('action', [
 function failed(error: unknown) {
   if (error instanceof PublishingError)
     return json({ error: error.message }, error.status)
+  if (error instanceof MetaPublishingAccessError)
+    return json({ error: error.message }, 409)
   if (error instanceof Error && error.message === 'Not authorized')
     return json({ error: 'Publishing access required.' }, 403)
   console.error(
@@ -62,7 +65,13 @@ export async function GET(request: Request) {
       }
       const channel = accountLookupChannel.safeParse(lookup)
       if (!channel.success) {
-        return json({ error: 'Choose Google Business Profile or YouTube.' }, 400)
+        return json(
+          {
+            error:
+              'Choose Google Business Profile, Facebook, Instagram, or YouTube.',
+          },
+          400,
+        )
       }
       return json({
         accounts: await listAuthorizedPublishingAccounts(channel.data),

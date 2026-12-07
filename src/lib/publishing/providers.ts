@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import {
   canAuthorize,
   googleRefreshToken,
+  listMetaPublishingAccounts,
   metaPageToken,
 } from './authorization'
 import {
@@ -151,7 +152,7 @@ async function tokenFor(channel: Channel, account: string) {
   return googlePublishingToken(channel)
 }
 
-async function googlePublishingToken(channel: AccountLookupChannel) {
+async function googlePublishingToken(channel: 'google_business' | 'youtube') {
   const prefix = channel === 'youtube' ? 'YOUTUBE' : 'GBP'
   const refreshToken =
     (await googleRefreshToken(channel)) ?? secret(`${prefix}_REFRESH_TOKEN`)
@@ -184,7 +185,8 @@ async function listGooglePages(
     rows.push(...items(page[collection]))
     const next = value(page, 'nextPageToken')
     if (!next) return rows
-    if (seen.has(next)) throw new Error('The provider repeated an account page.')
+    if (seen.has(next))
+      throw new Error('The provider repeated an account page.')
     seen.add(next)
     url.searchParams.set('pageToken', next)
   }
@@ -202,6 +204,9 @@ async function authorizedYouTubeChannels(token: string) {
 export async function listAuthorizedPublishingAccounts(
   channel: AccountLookupChannel,
 ): Promise<AuthorizedPublishingAccount[]> {
+  if (channel === 'facebook' || channel === 'instagram') {
+    return listMetaPublishingAccounts(channel === 'instagram')
+  }
   const token = await googlePublishingToken(channel)
   if (channel === 'youtube') {
     return (await authorizedYouTubeChannels(token)).flatMap((channel) => {
@@ -303,29 +308,22 @@ export async function verifyProvider(channel: Channel, account: string) {
     return { label, receiptId: null, receiptLink: null }
   }
   if (channel === 'facebook' || channel === 'instagram') {
-    const page = await read(
-      `${graphHost}/me?fields=id,name,instagram_business_account`,
+    const accountId = numericAccount(account)
+    const profile = await read(
+      channel === 'facebook'
+        ? `${graphHost}/me?fields=id,name`
+        : `${graphHost}/${accountId}?fields=id,username`,
       token,
     )
-    const accountId = numericAccount(account)
-    if (channel === 'facebook' && page.id === accountId && value(page, 'name'))
-      return { label: value(page, 'name')!, receiptId: null, receiptLink: null }
-    if (
-      channel === 'instagram' &&
-      object(page.instagram_business_account).id === accountId
-    ) {
-      const target = await read(
-        `${graphHost}/${accountId}?fields=id,username`,
-        token,
-      )
-      if (target.id === accountId && value(target, 'username'))
-        return {
-          label: '@' + value(target, 'username')!,
-          receiptId: null,
-          receiptLink: null,
-        }
+    const label = value(profile, channel === 'facebook' ? 'name' : 'username')
+    if (profile.id === accountId && label) {
+      return {
+        label: channel === 'instagram' ? '@' + label : label,
+        receiptId: null,
+        receiptLink: null,
+      }
     }
-    throw new Error('The Meta Page token does not match this destination.')
+    throw new Error('Meta did not confirm this destination.')
   }
   throw new Error('This channel uses a manual posting pack.')
 }

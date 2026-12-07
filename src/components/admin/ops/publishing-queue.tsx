@@ -17,6 +17,7 @@ import {
   publishingApi,
   publishingPage,
   type AccountLookupChannel,
+  accountLookupChannel,
   type AuthorizedPublishingAccount,
   type Channel,
   type DraftView,
@@ -693,7 +694,7 @@ function AuthorizedAccountPicker({
       )}
       {accounts?.length === 0 && (
         <p role="status" className="text-sm">
-          Google returned no accounts for this sign-in.
+          The provider returned no authorized accounts for this sign-in.
         </p>
       )}
       {!!accounts?.length && !lookup.isPending && (
@@ -781,10 +782,10 @@ function AccountSettings({
         </form>
       )}
       {target.credentialsReady &&
-        (channel === 'google_business' || channel === 'youtube') && (
+        accountLookupChannel.safeParse(channel).success && (
           <AuthorizedAccountPicker
             key={`authorized:${channel}`}
-            channel={channel}
+            channel={accountLookupChannel.parse(channel)}
             pending={pending}
             onSelect={({ accountId, label }) =>
               onSave({

@@ -1,4 +1,8 @@
-import { availableAuthorizations, canAuthorize } from './authorization'
+import {
+  availableAuthorizations,
+  canAuthorize,
+  MetaPublishingAccessError,
+} from './authorization'
 import { randomUUID } from 'node:crypto'
 import { createAdminClient } from '@/supabase/server'
 import { getDailyEdit, sourcesStillCleared } from '@/lib/daily-edit/store'
@@ -208,7 +212,9 @@ export async function configureDestination(
   if (input.mode === 'api') {
     try {
       verified = await verifyProvider(input.channel, input.accountId)
-    } catch {
+    } catch (error) {
+      if (error instanceof MetaPublishingAccessError)
+        throw new PublishingError(error.message)
       throw new PublishingError(
         'This connection could not verify the exact account. Check the provider authorization and ID.',
       )
