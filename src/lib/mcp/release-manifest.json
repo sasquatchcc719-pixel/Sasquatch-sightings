@@ -67,6 +67,7 @@
     "get_content_editing_playbook",
     "list_publishing_channels",
     "list_publishing_drafts",
+    "list_finished_publishing_videos",
     "prepare_publishing_draft",
     "get_publishing_draft",
     "publish_approved_draft",

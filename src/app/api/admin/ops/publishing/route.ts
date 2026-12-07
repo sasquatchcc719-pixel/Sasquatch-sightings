@@ -4,6 +4,10 @@ import { createAdminClient } from '@/supabase/server'
 import { listAuthorizedPublishingAccounts } from '@/lib/publishing/providers'
 import { MetaPublishingAccessError } from '@/lib/publishing/authorization'
 import {
+  createFinishedVideoUpload,
+  listFinishedVideos,
+} from '@/lib/publishing/finished-video'
+import {
   approvePublishingDraft,
   channelsForPublishing,
   configureDestination,
@@ -18,6 +22,7 @@ import {
   channelKey,
   destinationInput,
   draftRef,
+  finishedVideoMaxBytes,
   prepareInput,
   runInput,
 } from '@/lib/publishing/shared'
@@ -35,6 +40,11 @@ const commands = z.discriminatedUnion('action', [
   draftRef.extend({ action: z.literal('approve') }),
   runInput.extend({ action: z.literal('publish') }),
   destinationInput.extend({ action: z.literal('destination') }),
+  z.object({
+    action: z.literal('upload-video'),
+    title: z.string().trim().min(1).max(100),
+    bytes: z.number().int().positive().max(finishedVideoMaxBytes),
+  }),
 ])
 
 function failed(error: unknown) {
@@ -83,17 +93,19 @@ export async function GET(request: Request) {
     const db = createAdminClient()
     if (id.success)
       return json({ draft: await getPublishingDraft(db, id.data) })
-    const [channels, drafts] = await Promise.all([
+    const [channels, drafts, finishedVideos] = await Promise.all([
       channelsForPublishing(db, test),
       listPublishingDrafts(
         db,
         test,
         channel.success ? channel.data : undefined,
       ),
+      test ? [] : listFinishedVideos(db),
     ])
     return json({
       channels,
       drafts,
+      finishedVideos,
       owner: actor.role === 'owner',
       testAvailable: process.env.SIGHTINGS_PUBLISHING_ALLOW_MOCK === 'true',
     })
@@ -123,6 +135,8 @@ export async function POST(request: Request) {
         { error: 'The owner manages approval, publication, and accounts.' },
         403,
       )
+    if (input.action === 'upload-video')
+      return json(await createFinishedVideoUpload(db, input.title))
     if (input.action === 'approve')
       return json({
         draft: await approvePublishingDraft(

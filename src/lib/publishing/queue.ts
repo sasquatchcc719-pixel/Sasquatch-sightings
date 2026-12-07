@@ -8,6 +8,7 @@ import { createAdminClient } from '@/supabase/server'
 import { getDailyEdit, sourcesStillCleared } from '@/lib/daily-edit/store'
 import { DAILY_EDIT_BUCKET } from '@/lib/daily-edit/shared'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
+import { finishedVideoPrefix, finishedVideoSource } from './finished-video'
 import {
   providerConfigured,
   hasProvisionedToken,
@@ -282,6 +283,19 @@ async function source(db: Db, date: string, revision?: string) {
 async function revalidateMedia(db: Db, row: Row) {
   assertTestEnabled(row.test_mode)
   if (row.test_mode) return
+  if (row.media_path.startsWith(finishedVideoPrefix)) {
+    const ready = await finishedVideoSource(
+      db,
+      row.media_path.slice(finishedVideoPrefix.length),
+      row.source_date,
+    )
+    if (ready?.revision !== row.source_revision || row.media_kind !== 'video')
+      throw new PublishingError(
+        'The finished video is no longer available.',
+        409,
+      )
+    return
+  }
   const ready = await source(db, row.source_date, row.source_revision)
   if (
     row.media_path !==
@@ -349,6 +363,9 @@ function view(row: Row): DraftView {
     id: row.id,
     revision: row.revision,
     date: row.source_date,
+    finishedVideo: row.media_path.startsWith(finishedVideoPrefix)
+      ? row.media_path.slice(finishedVideoPrefix.length)
+      : undefined,
     channel: row.channel,
     test: row.test_mode,
     mediaKind: row.media_kind,
@@ -401,19 +418,36 @@ export async function preparePublishingDraft(
   input: z.infer<typeof prepareInput>,
 ) {
   assertTestEnabled(input.test)
-  const daily = input.test
+  if (
+    input.finishedVideo &&
+    (input.test ||
+      input.sourceRevision ||
+      input.mediaKind === 'photo' ||
+      input.channel === 'google_business')
+  )
+    throw new PublishingError(
+      'Use a finished video with a video draft in the business queue.',
+    )
+  const ready = input.test
     ? { revision: demoSource, artifact: '', kind: 'video' as const }
-    : await source(db, input.date, input.sourceRevision)
+    : input.finishedVideo
+      ? await finishedVideoSource(db, input.finishedVideo, input.date)
+      : await source(db, input.date, input.sourceRevision)
+  if (!ready)
+    throw new PublishingError(
+      'The finished video could not be found for that date.',
+      404,
+    )
   const kind =
     input.mediaKind ??
-    (input.channel === 'google_business' ? 'photo' : daily.kind)
+    (input.channel === 'google_business' ? 'photo' : ready.kind)
   if (input.channel === 'google_business' && (kind !== 'photo' || !input.link))
     throw new PublishingError(
       'Google Updates need a photo and a Learn more link.',
     )
   if (input.channel === 'youtube' && (kind !== 'video' || !input.title))
     throw new PublishingError('YouTube needs a video and its title.')
-  if (!input.test && daily.kind === 'photo' && kind === 'video')
+  if (!input.test && ready.kind === 'photo' && kind === 'video')
     throw new PublishingError('The approved Daily Edit is a photo.')
   const visibility = input.test
     ? 'private'
@@ -437,9 +471,9 @@ export async function preparePublishingDraft(
     )
   const media = input.test
     ? `publishing-mock/sample.${kind === 'photo' ? 'jpg' : 'mp4'}`
-    : daily.kind === 'video' && kind === 'photo'
-      ? `${daily.artifact}.poster.jpg`
-      : daily.artifact
+    : ready.kind === 'video' && kind === 'photo'
+      ? `${ready.artifact}.poster.jpg`
+      : ready.artifact
   const target = input.test ? null : await findTarget(db, input.channel)
   const selected = input.test
     ? demoDestination(input.channel)
@@ -451,7 +485,7 @@ export async function preparePublishingDraft(
     .select('*')
     .eq('test_mode', input.test)
     .eq('source_date', input.date)
-    .eq('source_revision', daily.revision)
+    .eq('source_revision', ready.revision)
     .eq('channel', input.channel)
     .maybeSingle()
   dbError(error)
@@ -500,7 +534,7 @@ export async function preparePublishingDraft(
       ...patch,
       test_mode: input.test,
       source_date: input.date,
-      source_revision: daily.revision,
+      source_revision: ready.revision,
       channel: input.channel,
     })
     .select('*')

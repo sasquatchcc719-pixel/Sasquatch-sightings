@@ -13,6 +13,8 @@ import {
   Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { createClient } from '@/supabase/client'
+import { DAILY_EDIT_BUCKET } from '@/lib/daily-edit/shared'
 import {
   publishingApi,
   publishingPage,
@@ -21,6 +23,8 @@ import {
   type AuthorizedPublishingAccount,
   type Channel,
   type DraftView,
+  finishedVideoMaxBytes,
+  type FinishedVideo,
 } from '@/lib/publishing/shared'
 import type { channelsForPublishing } from '@/lib/publishing/queue'
 
@@ -28,6 +32,7 @@ type Target = Awaited<ReturnType<typeof channelsForPublishing>>[number]
 type QueueData = {
   channels: Target[]
   drafts: DraftView[]
+  finishedVideos: FinishedVideo[]
   testAvailable: boolean
 }
 const field =
@@ -145,7 +150,7 @@ export function PublishingQueue({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">
-            {test ? 'Private mock queue' : 'From Daily Edit to publishing'}
+            {test ? 'Private mock queue' : 'From finished edit to publishing'}
           </h2>
           <p className="text-muted-foreground text-sm">
             {test
@@ -191,6 +196,7 @@ export function PublishingQueue({
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(15rem,0.85fr)_minmax(0,2fr)]">
         <aside className="space-y-4">
+          {owner && !test && <FinishedVideoUpload />}
           <div className={card}>
             <label
               htmlFor="publishing-channel"
@@ -282,6 +288,7 @@ export function PublishingQueue({
               key={form === 'edit' ? draft?.revision : 'new'}
               draft={form === 'edit' ? draft : undefined}
               channels={data.channels}
+              finishedVideos={data.finishedVideos}
               test={test}
               defaultChannel={channel}
               pending={action.isPending}
@@ -504,9 +511,94 @@ export function PublishingQueue({
   )
 }
 
+function FinishedVideoUpload() {
+  const cache = useQueryClient()
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      if (
+        !/\.mp4$/i.test(file.name) ||
+        !file.size ||
+        file.size > finishedVideoMaxBytes
+      )
+        throw new Error('Choose an MP4 up to 50 MB.')
+      const title = file.name
+        .replace(/\.mp4$/i, '')
+        .trim()
+        .slice(0, 100)
+      const slot = await api<{ path: string; token: string }>('', {
+        action: 'upload-video',
+        title: title || 'Finished video',
+        bytes: file.size,
+      })
+      const { error } = await createClient()
+        .storage.from(DAILY_EDIT_BUCKET)
+        .uploadToSignedUrl(
+          slot.path,
+          slot.token,
+          file.slice(0, file.size, 'video/mp4'),
+          {
+            cacheControl: '0',
+          },
+        )
+      if (error) throw new Error('Upload failed. Select the MP4 and try again.')
+      return title || 'Finished video'
+    },
+    onSuccess: () =>
+      cache.invalidateQueries({ queryKey: ['publishing', false] }),
+  })
+
+  return (
+    <details className={card}>
+      <summary className="cursor-pointer font-semibold">
+        Upload finished video
+      </summary>
+      <form
+        className="mt-3 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const file = new FormData(event.currentTarget).get('video')
+          if (file instanceof File && !upload.isPending && !upload.isSuccess)
+            upload.mutate(file)
+        }}
+      >
+        <label className="block space-y-1 text-sm">
+          <span>Finished MP4, up to 50 MB</span>
+          <input
+            name="video"
+            type="file"
+            accept=".mp4,video/mp4"
+            className={field}
+            required
+            disabled={upload.isPending}
+            onChange={() => upload.reset()}
+          />
+        </label>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={upload.isPending || upload.isSuccess}
+        >
+          {upload.isPending ? 'Uploading…' : 'Upload privately'}
+        </Button>
+        {upload.error && (
+          <p role="alert" className="text-destructive text-sm">
+            {upload.error.message}
+          </p>
+        )}
+        {upload.data && (
+          <p role="status" className="text-sm">
+            {upload.data} is ready to use in a draft.
+          </p>
+        )}
+      </form>
+    </details>
+  )
+}
+
 function DraftForm({
   draft,
   channels,
+  finishedVideos,
   test,
   defaultChannel,
   pending,
@@ -515,6 +607,7 @@ function DraftForm({
 }: {
   draft?: DraftView
   channels: Target[]
+  finishedVideos: FinishedVideo[]
   test: boolean
   defaultChannel?: Channel
   pending: boolean
@@ -524,6 +617,8 @@ function DraftForm({
   const [channel, setChannel] = useState(
     draft?.channel ?? defaultChannel ?? 'google_business',
   )
+  const [finishedVideo, setFinishedVideo] = useState(draft?.finishedVideo ?? '')
+  const upload = finishedVideos.find(({ key }) => key === finishedVideo)
   return (
     <form
       className="space-y-4"
@@ -533,17 +628,19 @@ function DraftForm({
         const value = (key: string) => String(fields.get(key) ?? '')
         onSave({
           action: 'prepare',
-          date: value('date'),
+          date:
+            (draft?.finishedVideo ? draft.date : upload?.date) ?? value('date'),
+          finishedVideo: finishedVideo || undefined,
           channel,
           test,
           revision: draft?.revision,
           mediaKind:
             channel === 'google_business'
               ? 'photo'
-              : channel === 'youtube'
+              : channel === 'youtube' || finishedVideo
                 ? 'video'
                 : value('mediaKind') || undefined,
-          title: value('title') || undefined,
+          title: value('title') || draft?.title || upload?.title || undefined,
           caption: value('caption'),
           link: value('link') || undefined,
           visibility: test
@@ -554,25 +651,49 @@ function DraftForm({
         })
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm">
-          <span>{test ? 'Mock edit date' : 'Approved Daily Edit date'}</span>
-          <input
-            name="date"
-            type="date"
+      {!test && channel !== 'google_business' && finishedVideos.length > 0 && (
+        <label className="block space-y-1 text-sm">
+          <span>Media source</span>
+          <select
             className={field}
-            required
-            defaultValue={draft?.date}
-            readOnly={Boolean(draft)}
-          />
+            value={finishedVideo}
+            disabled={Boolean(draft)}
+            onChange={(event) => setFinishedVideo(event.target.value)}
+          >
+            <option value="">Approved Daily Edit</option>
+            {finishedVideos.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.title} · {item.date}
+              </option>
+            ))}
+          </select>
         </label>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!finishedVideo && (
+          <label className="space-y-1 text-sm">
+            <span>{test ? 'Mock edit date' : 'Approved Daily Edit date'}</span>
+            <input
+              name="date"
+              type="date"
+              className={field}
+              required
+              defaultValue={draft?.date}
+              readOnly={Boolean(draft)}
+            />
+          </label>
+        )}
         <label className="space-y-1 text-sm">
           <span>Channel</span>
           <select
             className={field}
             value={channel}
             disabled={Boolean(draft)}
-            onChange={(event) => setChannel(event.target.value as Channel)}
+            onChange={(event) => {
+              const next = event.target.value as Channel
+              setChannel(next)
+              if (next === 'google_business') setFinishedVideo('')
+            }}
           >
             {channels.map((item) => (
               <option key={item.channel} value={item.channel}>
@@ -582,27 +703,29 @@ function DraftForm({
           </select>
         </label>
       </div>
-      {channel !== 'google_business' && channel !== 'youtube' && (
-        <label className="block space-y-1 text-sm">
-          <span>Media</span>
-          <select
-            className={field}
-            name="mediaKind"
-            defaultValue={draft?.mediaKind ?? ''}
-          >
-            <option value="">Use approved edit format</option>
-            <option value="photo">Still photo</option>
-            <option value="video">Finished video</option>
-          </select>
-        </label>
-      )}
+      {!finishedVideo &&
+        channel !== 'google_business' &&
+        channel !== 'youtube' && (
+          <label className="block space-y-1 text-sm">
+            <span>Media</span>
+            <select
+              className={field}
+              name="mediaKind"
+              defaultValue={draft?.mediaKind ?? ''}
+            >
+              <option value="">Use approved edit format</option>
+              <option value="photo">Still photo</option>
+              <option value="video">Finished video</option>
+            </select>
+          </label>
+        )}
       {channel === 'youtube' && (
         <label className="block space-y-1 text-sm">
           <span>Title</span>
           <input
             name="title"
             className={field}
-            defaultValue={draft?.title}
+            defaultValue={draft?.title ?? upload?.title}
             maxLength={100}
             required
           />

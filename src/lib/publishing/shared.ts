@@ -129,9 +129,23 @@ export const destination = z.object({
   mode: z.enum(['manual', 'api', 'mock']),
 })
 export type Destination = z.infer<typeof destination>
+export const finishedVideoMaxBytes = 50_000_000
+export const finishedVideoKey = z
+  .string()
+  .regex(
+    /^\d{4}-\d{2}-\d{2}_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}_[a-zA-Z0-9 -]{1,100}\.mp4$/,
+    'Choose a finished video from the publishing queue.',
+  )
+export const finishedVideoSchema = z.object({
+  key: finishedVideoKey,
+  date: z.iso.date(),
+  title: z.string(),
+})
+export type FinishedVideo = z.infer<typeof finishedVideoSchema>
 export const prepareInput = z.object({
   date: z.iso.date(),
   sourceRevision: z.uuid().optional(),
+  finishedVideo: finishedVideoKey.optional(),
   channel: channelKey,
   mediaKind: mediaKind.optional(),
   title: z.string().trim().max(100).optional(),
@@ -157,6 +171,7 @@ export const draftViewSchema = z.object({
   id: z.uuid(),
   revision: z.uuid(),
   date: z.iso.date(),
+  finishedVideo: finishedVideoKey.optional(),
   channel: channelKey,
   test: z.boolean(),
   mediaKind,

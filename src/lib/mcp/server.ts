@@ -5,9 +5,11 @@ import {
   preparePublishingDraft,
   requestPublishing,
 } from '@/lib/publishing/queue'
+import { listFinishedVideos } from '@/lib/publishing/finished-video'
 import {
   channelKey,
   draftViewSchema,
+  finishedVideoSchema,
   prepareInput,
   runInput,
 } from '@/lib/publishing/shared'
@@ -1820,10 +1822,24 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'list_finished_publishing_videos',
+    title: 'List finished videos uploaded to the publishing queue',
+    description:
+      'List private finished-video uploads by title. Use the returned date and key as finishedVideo in prepare_publishing_draft. Requires content:publish.',
+    inputSchema: z.object({}),
+    outputSchema: z.object({ videos: z.array(finishedVideoSchema) }),
+    async handler(_input, extra) {
+      publishingActor(extra)
+      return toolResult({
+        videos: await listFinishedVideos(createAdminClient()),
+      })
+    },
+  },
+  {
     name: 'prepare_publishing_draft',
     title: 'Prepare a channel-specific draft for owner review',
     description:
-      'Use an approved Daily Edit by date. Provide exact channel copy, title for YouTube, and a Learn more link for a Google photo. Omit revision for a new draft. Supply current revision to revise. Changes clear approval. test=true uses synthetic private media and never contacts social platforms. Requires content:publish.',
+      'Use an approved Daily Edit by date or supply the date and finishedVideo key returned by list_finished_publishing_videos. Provide exact channel copy, title for YouTube, and a Learn more link for a Google photo. Omit revision for a new draft. Supply current revision to revise. Changes clear approval. test=true uses synthetic private media and never contacts social platforms. Requires content:publish.',
     inputSchema: prepareInput,
     outputSchema: publishingResult,
     annotations: {
