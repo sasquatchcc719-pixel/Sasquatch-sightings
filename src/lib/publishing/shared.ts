@@ -133,7 +133,7 @@ export const finishedVideoMaxBytes = 50_000_000
 export const finishedVideoKey = z
   .string()
   .regex(
-    /^\d{4}-\d{2}-\d{2}_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}_[a-zA-Z0-9 -]{1,100}\.mp4$/,
+    /^\d{4}-\d{2}-\d{2}_[0-9a-f]{8}-[0-9a-f]{4}-[48][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}_[a-zA-Z0-9 -]{1,100}\.mp4$/,
     'Choose a finished video from the publishing queue.',
   )
 export const finishedVideoSchema = z.object({

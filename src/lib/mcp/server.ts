@@ -5,7 +5,10 @@ import {
   preparePublishingDraft,
   requestPublishing,
 } from '@/lib/publishing/queue'
-import { listFinishedVideos } from '@/lib/publishing/finished-video'
+import {
+  importChatFinishedVideo,
+  listFinishedVideos,
+} from '@/lib/publishing/finished-video'
 import {
   channelKey,
   draftViewSchema,
@@ -715,6 +718,7 @@ type ToolDefinition = {
   description: string
   inputSchema: z.ZodType
   outputSchema: z.ZodType
+  meta?: Record<string, unknown>
   annotations?: {
     readOnlyHint: boolean
     destructiveHint: boolean
@@ -1822,6 +1826,35 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'import_chat_finished_video',
+    title: 'Save a finished MP4 from this chat to the private publishing queue',
+    description:
+      'Use the actual ChatGPT video attachment as file, including an earlier generated MP4 when available. ChatGPT should supply the file object. Do not substitute a library page, sandbox path or another file. This stores the finished video privately and never approves, schedules, or publishes it. Requires content:publish.',
+    inputSchema: z.strictObject({
+      file: z.strictObject({
+        download_url: z.url().max(8192),
+        file_id: z.string().min(1).max(300),
+        mime_type: z.string().optional(),
+        file_name: z.string().optional(),
+      }),
+      title: z.string().trim().min(1).max(100),
+    }),
+    outputSchema: z.object({ video: finishedVideoSchema }),
+    meta: { 'openai/fileParams': ['file'] },
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      publishingActor(extra)
+      const file = input.file as { download_url: string }
+      return toolResult({
+        video: await importChatFinishedVideo(
+          createAdminClient(),
+          file.download_url,
+          input.title as string,
+        ),
+      })
+    },
+  },
+  {
     name: 'list_finished_publishing_videos',
     title: 'List finished videos uploaded to the publishing queue',
     description:
@@ -1931,7 +1964,7 @@ export function createSasquatchMcpServer(): McpServer {
         inputSchema: tool.inputSchema,
         outputSchema: tool.outputSchema,
         annotations: tool.annotations ?? annotations,
-        _meta: { securitySchemes },
+        _meta: { securitySchemes, ...tool.meta },
       },
       (input, extra) => tool.handler(input as Record<string, unknown>, extra),
     )
@@ -1952,7 +1985,7 @@ export function createSasquatchMcpServer(): McpServer {
       }) as { type: 'object'; [key: string]: unknown },
       annotations: tool.annotations ?? annotations,
       securitySchemes,
-      _meta: { securitySchemes },
+      _meta: { securitySchemes, ...tool.meta },
     })),
   }))
 
