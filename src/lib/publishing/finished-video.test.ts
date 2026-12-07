@@ -1,13 +1,21 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { importChatFinishedVideo } from './finished-video'
+import {
+  createFinishedVideoUpload,
+  importChatFinishedVideo,
+  verifyFinishedVideoUpload,
+} from './finished-video'
 
 const upload = vi.fn()
 const info = vi.fn()
+const createSignedUploadUrl = vi.fn()
+const download = vi.fn()
 const db = {
-  storage: { from: () => ({ upload, info }) },
+  storage: { from: () => ({ upload, info, createSignedUploadUrl, download }) },
 } as unknown as Parameters<typeof importChatFinishedVideo>[0]
 const chatFile = 'https://files.oaiusercontent.com/sample'
+const bytes = Buffer.from([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109])
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -15,9 +23,6 @@ afterEach(() => {
 })
 
 it('stores the same chat file under the same immutable key on retry', async () => {
-  const bytes = Buffer.from([
-    0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109,
-  ])
   vi.stubGlobal(
     'fetch',
     vi.fn(() => Promise.resolve(new Response(bytes))),
@@ -41,6 +46,32 @@ it('stores the same chat file under the same immutable key on retry', async () =
       upsert: false,
     },
   )
+})
+
+it('limits uploads to a fixed, non-overwritable path and verifies the exact bytes', async () => {
+  const sha = createHash('sha256').update(bytes).digest('hex')
+  createSignedUploadUrl.mockResolvedValue({
+    data: { signedUrl: 'https://example.com/upload' },
+  })
+  info.mockResolvedValue({
+    data: { contentType: 'video/mp4', size: bytes.length },
+  })
+  download.mockResolvedValueOnce({
+    data: new Blob([Buffer.alloc(bytes.length)]),
+  })
+  download.mockResolvedValueOnce({ data: new Blob([bytes]) })
+  const target = await createFinishedVideoUpload(db, 'Why Two Heads?', sha)
+
+  expect(createSignedUploadUrl).toHaveBeenCalledWith(
+    'publishing-uploads/' + target.key,
+    { upsert: false },
+  )
+  await expect(verifyFinishedVideoUpload(db, target.key, sha)).rejects.toThrow(
+    'differs',
+  )
+  await expect(
+    verifyFinishedVideoUpload(db, target.key, sha),
+  ).resolves.toMatchObject({ key: target.key })
 })
 
 it('rejects non-file links before opening a network connection and rejects non-MP4 replies', async () => {

@@ -30,13 +30,40 @@ function videoKey(title: string, revision: string) {
   return `${mountainDateKey(new Date())}_${revision}_${label || 'Finished video'}.mp4`
 }
 
-export async function createFinishedVideoUpload(db: Db, title: string) {
-  const key = videoKey(title, randomUUID())
+export async function createFinishedVideoUpload(
+  db: Db,
+  title: string,
+  sha256?: string,
+) {
+  const key = videoKey(title, sha256 ? digestRevision(sha256) : randomUUID())
   const { data, error } = await db.storage
     .from(DAILY_EDIT_BUCKET)
     .createSignedUploadUrl(`${finishedVideoPrefix}${key}`, { upsert: false })
   if (error) throw error
-  return { key, path: data.path, token: data.token }
+  return { key, path: data.path, token: data.token, signedUrl: data.signedUrl }
+}
+
+export async function verifyFinishedVideoUpload(
+  db: Db,
+  key: string,
+  sha256: string,
+) {
+  const video = describe(key)
+  if (!video || key.split('_')[1] !== digestRevision(sha256))
+    throw new Error('The upload key does not match this file checksum.')
+  const source = await finishedVideoSource(db, key, video.date)
+  if (!source) throw new Error('The private upload has not finished.')
+  const { data, error } = await db.storage
+    .from(DAILY_EDIT_BUCKET)
+    .download(source.artifact)
+  if (error) throw new Error('Sightings could not verify the saved video.')
+  const bytes = Buffer.from(await data.arrayBuffer())
+  if (
+    createHash('sha256').update(bytes).digest('hex') !== sha256 ||
+    !isMp4(bytes)
+  )
+    throw new Error('The saved file differs from the intended MP4.')
+  return video
 }
 
 export async function importChatFinishedVideo(
@@ -45,13 +72,10 @@ export async function importChatFinishedVideo(
   title: string,
 ) {
   const bytes = await readChatVideo(url)
-  // Use the content digest as a UUIDv8 so a retry can't replace the original.
-  const digest = createHash('sha256').update(bytes).digest()
-  digest[6] = (digest[6] & 0x0f) | 0x80
-  digest[8] = (digest[8] & 0x3f) | 0x80
-  const id = digest.subarray(0, 16).toString('hex')
-  const revision = `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`
-  const key = videoKey(title, revision)
+  const key = videoKey(
+    title,
+    digestRevision(createHash('sha256').update(bytes).digest('hex')),
+  )
   const video = describe(key)!
   const { error } = await db.storage
     .from(DAILY_EDIT_BUCKET)
@@ -64,6 +88,19 @@ export async function importChatFinishedVideo(
     throw new Error('Sightings could not store the finished video.')
   }
   return video
+}
+
+function digestRevision(sha256: string) {
+  // Use the content digest as a UUIDv8 so a retry can't replace the original.
+  const digest = Buffer.from(sha256.slice(0, 32), 'hex')
+  digest[6] = (digest[6] & 0x0f) | 0x80
+  digest[8] = (digest[8] & 0x3f) | 0x80
+  const id = digest.toString('hex')
+  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`
+}
+
+function isMp4(bytes: Buffer) {
+  return bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp'
 }
 
 async function readChatVideo(address: string) {
@@ -118,8 +155,7 @@ async function readChatVideo(address: string) {
     reader.releaseLock()
   }
   const bytes = Buffer.concat(chunks, size)
-  if (bytes.length < 12 || bytes.toString('ascii', 4, 8) !== 'ftyp')
-    throw new Error('Choose the finished MP4 from the chat.')
+  if (!isMp4(bytes)) throw new Error('Choose the finished MP4 from the chat.')
   return bytes
 }
 

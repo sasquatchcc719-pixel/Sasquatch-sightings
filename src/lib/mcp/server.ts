@@ -6,8 +6,10 @@ import {
   requestPublishing,
 } from '@/lib/publishing/queue'
 import {
+  createFinishedVideoUpload,
   importChatFinishedVideo,
   listFinishedVideos,
+  verifyFinishedVideoUpload,
 } from '@/lib/publishing/finished-video'
 import {
   approveFromChatReview,
@@ -20,6 +22,7 @@ import {
   channelKey,
   draftViewSchema,
   draftRef,
+  finishedVideoKey,
   finishedVideoSchema,
   prepareInput,
   runInput,
@@ -664,6 +667,15 @@ const channelView = z.object({
   credentialsReady: z.boolean(),
 })
 const publishingResult = z.object({ draft: draftViewSchema })
+const finishedVideoChecksum = z.string().regex(/^[0-9a-f]{64}$/)
+const finishedVideoUploadTool = z.object({
+  title: z.string().trim().min(1).max(100),
+  sha256: finishedVideoChecksum,
+})
+const finishedVideoVerifyTool = z.object({
+  key: finishedVideoKey,
+  sha256: finishedVideoChecksum,
+})
 const publicDraftKey = z.object({ id: z.uuid() })
 
 function dailyEditReviewUrl(
@@ -1858,6 +1870,45 @@ const toolDefinitions: ToolDefinition[] = [
           createAdminClient(),
           file.download_url,
           input.title as string,
+        ),
+      })
+    },
+  },
+  {
+    name: 'get_private_finished_video_upload',
+    title:
+      'Get a private upload URL for a finished MP4 in your cloud workspace',
+    description:
+      'Use the SHA-256 of a finished MP4 already in your cloud workspace. PUT the exact file bytes to the temporary URL using Content-Type video/mp4 and no credentials. Call verify_private_finished_video_upload before using the returned key to prepare drafts. Keep the URL and token out of messages. This cannot approve, schedule, publish, or send anything to Meta. Requires content:publish.',
+    inputSchema: finishedVideoUploadTool,
+    outputSchema: z.object({ key: finishedVideoKey, uploadUrl: z.url() }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      publishingActor(extra)
+      const { title, sha256 } = finishedVideoUploadTool.parse(input)
+      const { key, signedUrl } = await createFinishedVideoUpload(
+        createAdminClient(),
+        title,
+        sha256,
+      )
+      return toolResult({ key, uploadUrl: signedUrl })
+    },
+  },
+  {
+    name: 'verify_private_finished_video_upload',
+    title: 'Verify an uploaded finished MP4 against the original checksum',
+    description:
+      'Check that the private upload matches the original SHA-256, then return its date and key for channel-specific drafts. Requires content:publish.',
+    inputSchema: finishedVideoVerifyTool,
+    outputSchema: z.object({ video: finishedVideoSchema }),
+    async handler(input, extra) {
+      publishingActor(extra)
+      const { key, sha256 } = finishedVideoVerifyTool.parse(input)
+      return toolResult({
+        video: await verifyFinishedVideoUpload(
+          createAdminClient(),
+          key,
+          sha256,
         ),
       })
     },
