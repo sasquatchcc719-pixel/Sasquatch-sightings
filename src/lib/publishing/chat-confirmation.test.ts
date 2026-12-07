@@ -19,13 +19,14 @@ const ref = {
   revision: 'cb4e9434-dc98-466e-998d-ed8de19c1187',
 }
 
-const clientContext = (subject = 'owner') =>
+const clientContext = (subject = 'owner', elicitation = {}) =>
   ({
     http: { authInfo: { extra: { subject } } },
     mcpReq: {
       envelope: {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
         'io.modelcontextprotocol/clientCapabilities': {
-          elicitation: { form: {} },
+          elicitation,
           extensions: { 'openai/elicitation': { form: {} } },
         },
       },
@@ -42,7 +43,7 @@ it('requests confirmation without approving, and accepts only the exact signed r
     'SIGHTINGS_PUBLISHING_TOKEN_KEY',
     Buffer.alloc(32, 7).toString('base64'),
   )
-  const ctx = clientContext()
+  const ctx = clientContext('owner', { form: {} })
   mocks.get.mockResolvedValue({
     ...ref,
     status: 'draft',
@@ -96,6 +97,46 @@ it('leaves the draft unchanged when the client cannot ask the owner', async () =
   )
   await expect(
     requestDraftConfirmation(db, 'owner', ref, { mcpReq: {} } as ServerContext),
-  ).resolves.toMatchObject({ status: 'unavailable' })
+  ).resolves.toMatchObject({
+    status: 'unavailable',
+    availability: { reason: 'no_protocol_envelope' },
+  })
+  await expect(
+    requestDraftConfirmation(
+      db,
+      'owner',
+      ref,
+      clientContext('owner', { url: {} }),
+    ),
+  ).resolves.toMatchObject({
+    status: 'unavailable',
+    availability: { reason: 'form_not_advertised', protocol: '2026-07-28' },
+  })
+  expect(mocks.approve).not.toHaveBeenCalled()
+})
+
+it('uses the standard form for clients with an empty elicitation capability', async () => {
+  vi.stubEnv(
+    'SIGHTINGS_PUBLISHING_TOKEN_KEY',
+    Buffer.alloc(32, 7).toString('base64'),
+  )
+  mocks.get.mockResolvedValue({
+    ...ref,
+    status: 'draft',
+    caption: 'Private preview.',
+    destination: { channelLabel: 'Facebook', accountLabel: 'Mock Page' },
+  })
+  await expect(
+    requestDraftConfirmation(db, 'owner', ref, clientContext()),
+  ).resolves.toMatchObject({
+    resultType: 'input_required',
+    inputRequests: {
+      owner: {
+        params: {
+          requestedSchema: { properties: { approve: { type: 'boolean' } } },
+        },
+      },
+    },
+  })
   expect(mocks.approve).not.toHaveBeenCalled()
 })

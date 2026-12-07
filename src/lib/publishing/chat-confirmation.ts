@@ -17,15 +17,32 @@ const context = z.object({
   kind: z.literal('approve_sightings_draft'),
   ref: draftRef,
 })
-const capabilities = z.object({
-  'io.modelcontextprotocol/clientCapabilities': z.object({
-    elicitation: z.object({ form: z.object({}) }),
-    extensions: z
-      .object({
-        'openai/elicitation': z.object({ form: z.object({}) }).optional(),
-      })
-      .optional(),
-  }),
+const envelope = z.object({
+  'io.modelcontextprotocol/protocolVersion': z.string().optional(),
+  'io.modelcontextprotocol/clientCapabilities': z
+    .object({
+      elicitation: z
+        .object({
+          form: z.object({}).optional(),
+          url: z.object({}).optional(),
+        })
+        .optional(),
+      extensions: z
+        .object({
+          'openai/elicitation': z.object({ form: z.object({}) }).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+})
+const confirmationUnavailable = z.object({
+  reason: z.enum([
+    'signing_not_configured',
+    'no_protocol_envelope',
+    'no_client_capabilities',
+    'form_not_advertised',
+  ]),
+  protocol: z.string().nullable(),
 })
 const confirmation = z.object({
   approve: z
@@ -36,6 +53,7 @@ export const chatConfirmationResult = z.object({
   status: z.enum(['approved', 'declined', 'unavailable']),
   draft: draftViewSchema.optional(),
   message: z.string(),
+  availability: confirmationUnavailable.optional(),
 })
 
 export function publishingRequestState() {
@@ -62,12 +80,27 @@ export async function requestDraftConfirmation(
   ctx: ServerContext,
 ) {
   const codec = publishingRequestState()
-  const client = capabilities.safeParse(ctx.mcpReq.envelope)
-  if (!codec || !client.success)
+  const clientEnvelope = envelope.safeParse(ctx.mcpReq.envelope).data
+  const client = clientEnvelope?.['io.modelcontextprotocol/clientCapabilities']
+  const formMode = client?.elicitation
+  // The SDK treats an empty elicitation declaration as support for forms.
+  const supportsForm = formMode && (formMode.form || !formMode.url)
+  if (!codec || !supportsForm)
     return {
       status: 'unavailable' as const,
       message:
         'This chat does not support the owner confirmation form. The draft is still waiting for approval.',
+      availability: {
+        reason: !codec
+          ? ('signing_not_configured' as const)
+          : !clientEnvelope
+            ? ('no_protocol_envelope' as const)
+            : !client
+              ? ('no_client_capabilities' as const)
+              : ('form_not_advertised' as const),
+        protocol:
+          clientEnvelope?.['io.modelcontextprotocol/protocolVersion'] ?? null,
+      },
     }
 
   const responses = ctx.mcpReq.inputResponses
@@ -107,10 +140,7 @@ export async function requestDraftConfirmation(
       409,
     )
 
-  const extended =
-    client.data['io.modelcontextprotocol/clientCapabilities'].extensions?.[
-      'openai/elicitation'
-    ]
+  const extended = formMode.form && client?.extensions?.['openai/elicitation']
   const message = [
     `Approve this ${row.test ? 'mock ' : ''}${row.destination.channelLabel} draft for ${row.destination.accountLabel}?`,
     row.title,

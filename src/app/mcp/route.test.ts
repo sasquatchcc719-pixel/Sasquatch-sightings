@@ -91,6 +91,37 @@ describe('/mcp authentication', () => {
     rpc.mockClear()
   })
 
+  it('delivers the private publishing review card as an MCP Apps resource', async () => {
+    const uri = 'ui://sightings/publishing-review.html'
+    const response = await POST(
+      request(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'resources/read',
+          params: { uri, _meta: modernMeta },
+        },
+        {
+          'MCP-Protocol-Version': '2026-07-28',
+          'MCP-Method': 'resources/read',
+          'MCP-Name': uri,
+        },
+      ),
+    )
+    expect(response.status).toBe(200)
+    expect(await rpcPayload(response)).toMatchObject({
+      result: {
+        contents: [
+          {
+            uri,
+            mimeType: 'text/html;profile=mcp-app',
+            text: expect.stringContaining('Approve this version'),
+          },
+        ],
+      },
+    })
+  })
+
   it('returns an OAuth discovery challenge without a Bearer token', async () => {
     const response = await POST(
       new NextRequest('https://sightings.sasquatchcarpet.com/mcp', {
