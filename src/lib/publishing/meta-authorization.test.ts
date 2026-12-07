@@ -60,6 +60,11 @@ test('discovers and confirms the Facebook Page without requiring anything from I
         ],
       })
     }
+    if (url.pathname.endsWith('/123')) {
+      expect(url.searchParams.get('fields')).toBe('id,name,access_token')
+      expect(token).toBe('Bearer mock-user-token')
+      return Response.json({ id: '123', access_token: 'mock-page-token' })
+    }
     expect(url.pathname).toMatch(/\/me$/)
     expect(url.searchParams.get('fields')).toBe('id,name')
     expect(token).toBe('Bearer mock-page-token')
@@ -115,6 +120,45 @@ test('discovers the Instagram link with the user token and verifies the exact ac
     label: '@sasquatchcarpetcleaning',
   })
   await expect(verifyProvider('instagram', '987')).rejects.toThrow(
+    'did not return this linked Instagram profile',
+  )
+})
+
+test('verifies a linked profile by the exact saved Facebook Page when the Pages list omits it', async () => {
+  authorizeMeta()
+  const requests = vi.fn(async (input: string, init: RequestInit) => {
+    const url = new URL(input)
+    const token = new Headers(init.headers).get('Authorization')
+    if (url.pathname.endsWith('/123')) {
+      expect(url.searchParams.get('fields')).toContain(
+        'instagram_business_account{id,username}',
+      )
+      expect(token).toBe('Bearer mock-user-token')
+      return Response.json({
+        id: '123',
+        access_token: 'mock-page-token',
+        instagram_business_account: {
+          id: '456',
+          username: 'sasquatchcarpetcleaning',
+        },
+      })
+    }
+    if (url.pathname.endsWith('/me/accounts'))
+      return Response.json({ data: [] })
+    expect(url.pathname.endsWith('/456')).toBe(true)
+    expect(token).toBe('Bearer mock-page-token')
+    return Response.json({ id: '456', username: 'sasquatchcarpetcleaning' })
+  })
+  vi.stubGlobal('fetch', requests)
+  await expect(
+    verifyProvider('instagram', '456', '123'),
+  ).resolves.toMatchObject({ label: '@sasquatchcarpetcleaning' })
+  expect(
+    requests.mock.calls.some(([url]) =>
+      new URL(url).pathname.endsWith('/me/accounts'),
+    ),
+  ).toBe(false)
+  await expect(verifyProvider('instagram', '789', '123')).rejects.toThrow(
     'did not return this linked Instagram profile',
   )
 })

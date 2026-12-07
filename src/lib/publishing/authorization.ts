@@ -190,25 +190,28 @@ type MetaPage = {
 
 export class MetaPublishingAccessError extends Error {}
 
-async function metaPages(instagram: boolean) {
-  const token = await credential('meta')
-  if (!token) return null
+function metaPageFields(instagram: boolean) {
+  return instagram
+    ? 'id,name,access_token,instagram_business_account{id,username}'
+    : 'id,name,access_token'
+}
+
+function readMeta(url: URL, token: string) {
+  return fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20_000),
+  })
+}
+
+async function metaPages(token: string, instagram: boolean) {
   const url = new URL(`https://graph.facebook.com/${metaVersion}/me/accounts`)
-  url.searchParams.set(
-    'fields',
-    instagram
-      ? 'id,name,access_token,instagram_business_account{id,username}'
-      : 'id,name,access_token',
-  )
+  url.searchParams.set('fields', metaPageFields(instagram))
   url.searchParams.set('limit', '100')
   const pages: MetaPage[] = []
   const cursors = new Set<string>()
   for (;;) {
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20_000),
-    })
+    const response = await readMeta(url, token)
     const result = (await response.json().catch(() => ({}))) as {
       data?: MetaPage[]
       error?: { code?: number; error_subcode?: number }
@@ -234,8 +237,10 @@ async function metaPages(instagram: boolean) {
 }
 
 export async function listMetaPublishingAccounts(instagram: boolean) {
-  const pages = await metaPages(instagram)
-  return (pages ?? []).flatMap((page) => {
+  const token = await credential('meta')
+  if (!token) return []
+  const pages = await metaPages(token, instagram)
+  return pages.flatMap((page) => {
     if (!page.access_token) return []
     const accountId = instagram ? page.instagram_business_account?.id : page.id
     const label = instagram
@@ -253,13 +258,29 @@ export async function listMetaPublishingAccounts(instagram: boolean) {
   })
 }
 
-export async function metaPageToken(account: string, instagram: boolean) {
-  const pages = await metaPages(instagram)
-  if (!pages) return null
-  const match = pages.find(
-    (page) =>
-      (instagram ? page.instagram_business_account?.id : page.id) === account,
-  )
+export async function metaPageToken(
+  account: string,
+  instagram: boolean,
+  facebookPageId?: string,
+) {
+  const token = await credential('meta')
+  if (!token) return null
+  const matches = (page: MetaPage) =>
+    (instagram ? page.instagram_business_account?.id : page.id) === account
+  // The user’s Pages collection can omit a Page they can access directly.
+  const pageId = instagram ? facebookPageId : account
+  if (pageId && /^\d+$/.test(pageId)) {
+    const url = new URL(`https://graph.facebook.com/${metaVersion}/${pageId}`)
+    url.searchParams.set('fields', metaPageFields(instagram))
+    const response = await readMeta(url, token)
+    if (response.ok) {
+      const page = (await response.json()) as MetaPage
+      if (page.id === pageId && matches(page) && page.access_token)
+        return page.access_token
+    }
+  }
+  const pages = await metaPages(token, instagram)
+  const match = pages.find(matches)
   if (!match?.access_token) {
     throw new MetaPublishingAccessError(
       instagram

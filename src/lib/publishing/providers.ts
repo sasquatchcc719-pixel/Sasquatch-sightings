@@ -141,10 +141,14 @@ export function hasProvisionedToken(channel: Channel) {
   return false
 }
 
-async function tokenFor(channel: Channel, account: string) {
+async function tokenFor(
+  channel: Channel,
+  account: string,
+  facebookPageId?: string,
+) {
   if (channel === 'facebook' || channel === 'instagram')
     return (
-      (await metaPageToken(account, channel === 'instagram')) ??
+      (await metaPageToken(account, channel === 'instagram', facebookPageId)) ??
       secret('META_PAGE_TOKEN')
     )
   if (channel !== 'google_business' && channel !== 'youtube')
@@ -271,12 +275,16 @@ function numericAccount(account: string) {
   return account
 }
 
-export async function verifyProvider(channel: Channel, account: string) {
+export async function verifyProvider(
+  channel: Channel,
+  account: string,
+  facebookPageId?: string,
+) {
   if (!providerConfigured(channel))
     throw new Error(
       'Configure the platform authorization on the server before verifying the account.',
     )
-  const token = await tokenFor(channel, account)
+  const token = await tokenFor(channel, account, facebookPageId)
   if (channel === 'google_business') {
     const endpoint = googlePosts(account)
     const location = account.split('/')[1]
@@ -455,9 +463,10 @@ export async function sendToProvider(
   saved: Checkpoint,
   checkpoint: (current: Checkpoint) => Promise<void>,
   verifyOnly: boolean,
+  facebookPageId?: string,
 ): Promise<ProviderOutcome> {
   const account = payload.destination.accountId
-  const token = await tokenFor(channel, account)
+  const token = await tokenFor(channel, account, facebookPageId)
   if (channel === 'youtube' && saved.session && !saved.id) {
     const session = trustedUploadUrl(saved.session, [
       'www.googleapis.com',
@@ -564,7 +573,7 @@ export async function sendToProvider(
       : unknownReceipt
   }
   if (verifyOnly || saved.id) return inspectPost(channel, payload, saved, token)
-  await verifyProvider(channel, account)
+  await verifyProvider(channel, account, facebookPageId)
   if (channel === 'google_business') {
     await checkpoint({
       step: 'gbp_creating',

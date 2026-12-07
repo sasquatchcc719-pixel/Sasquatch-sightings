@@ -199,6 +199,12 @@ export async function channelsForPublishing(db: Db, test: boolean) {
   })
 }
 
+async function linkedFacebookPage(db: Db, channel: Channel) {
+  if (channel !== 'instagram') return undefined
+  const page = await findTarget(db, 'facebook')
+  return page?.connector === 'api' ? page.account_id : undefined
+}
+
 export async function configureDestination(
   db: Db,
   input: z.infer<typeof destinationInput>,
@@ -211,7 +217,11 @@ export async function configureDestination(
   let verified: Awaited<ReturnType<typeof verifyProvider>> | null = null
   if (input.mode === 'api') {
     try {
-      verified = await verifyProvider(input.channel, input.accountId)
+      verified = await verifyProvider(
+        input.channel,
+        input.accountId,
+        await linkedFacebookPage(db, input.channel),
+      )
     } catch (error) {
       if (error instanceof MetaPublishingAccessError)
         throw new PublishingError(error.message)
@@ -642,6 +652,7 @@ async function dispatch(db: Db, candidate: Row) {
           row = updated
         },
         verifyOnly,
+        await linkedFacebookPage(db, row.channel),
       )
     }
   } catch (error) {
