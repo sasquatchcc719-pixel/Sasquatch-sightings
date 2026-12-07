@@ -617,6 +617,7 @@ export async function publishingMedia(
   id: string,
   revision: string,
   download: boolean,
+  expiresIn = 120,
 ) {
   const row = await getRow(db, id)
   if (row.revision !== revision || (download && !view(row).pack))
@@ -627,7 +628,7 @@ export async function publishingMedia(
     .from(DAILY_EDIT_BUCKET)
     .createSignedUrl(
       row.media_path,
-      120,
+      expiresIn,
       download
         ? {
             download: `sasquatch-${row.source_date}-${row.channel}.${row.media_kind === 'video' ? 'mp4' : 'jpg'}`,

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@modelcontextprotocol/server', () => ({
   McpServer: class {
     server = { setRequestHandler: vi.fn() }
+    registerResource = vi.fn()
     registerTool(
       name: string,
       definition: Record<string, unknown>,

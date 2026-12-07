@@ -160,6 +160,20 @@ describe('/mcp authentication', () => {
       expect.arrayContaining([
         expect.objectContaining({ name: 'get_capability_catalog' }),
         expect.objectContaining({ name: 'list_unscheduled_appointments' }),
+        expect.objectContaining({
+          name: 'import_chat_finished_video',
+          _meta: expect.objectContaining({ 'openai/fileParams': ['file'] }),
+        }),
+        expect.objectContaining({
+          name: 'review_publishing_drafts_in_chat',
+          _meta: expect.objectContaining({
+            ui: { resourceUri: 'ui://sightings/publishing-review.html' },
+          }),
+        }),
+        expect.objectContaining({
+          name: 'approve_publishing_from_card',
+          _meta: expect.objectContaining({ ui: { visibility: ['app'] } }),
+        }),
       ]),
     )
 

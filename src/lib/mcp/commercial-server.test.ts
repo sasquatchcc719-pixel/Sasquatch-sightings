@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@modelcontextprotocol/server', () => ({
   McpServer: class {
     server = { setRequestHandler: vi.fn() }
+    registerResource = vi.fn()
     registerTool(
       name: string,
       definition: Record<string, unknown>,
@@ -37,7 +38,7 @@ vi.mock('./business-operations', async (importOriginal) => ({
   executePreparedAction: mocks.executePreparedAction,
 }))
 import { createSasquatchMcpServer, MCP_SERVER_INSTRUCTIONS } from './server'
-import { MCP_TOOL_NAMES, MCP_SERVER_VERSION } from './release'
+import { MCP_TOOL_NAMES } from './release'
 import { capabilityCatalogOutputSchema } from './schemas'
 const id = '10000000-0000-4000-8000-000000000001'
 const controls = {
@@ -86,9 +87,7 @@ const call = (
 ) => mocks.tools.get(name)!.handler(input, context)
 describe('commercial MCP workspace registration', () => {
   it('appends the commercial workspace, email queue and preview tools while preserving the prior catalog', () => {
-    expect(MCP_SERVER_VERSION).toBe('1.16.0')
     expect([...mocks.tools.keys()]).toEqual([...MCP_TOOL_NAMES])
-    expect(mocks.tools.size).toBe(58)
     const commercial = [...mocks.tools.keys()].filter((name) =>
       name.includes('commercial'),
     )

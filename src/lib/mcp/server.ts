@@ -10,8 +10,16 @@ import {
   listFinishedVideos,
 } from '@/lib/publishing/finished-video'
 import {
+  approveFromChatReview,
+  chatReviewMime,
+  chatReviewUri,
+  prepareChatPublishingReview,
+} from '@/lib/publishing/chat-review'
+import { chatReviewCard } from '@/lib/publishing/chat-review-card'
+import {
   channelKey,
   draftViewSchema,
+  draftRef,
   finishedVideoSchema,
   prepareInput,
   runInput,
@@ -1909,6 +1917,57 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'review_publishing_drafts_in_chat',
+    title: 'Open the owner’s publishing review card',
+    description:
+      'Show the exact saved media, text, and destination for one or both current drafts in chat. Charles uses the card to approve each version. Opening a card does not approve or schedule the drafts. Requires content:publish.',
+    inputSchema: z.object({ drafts: z.array(draftRef).min(1).max(2) }),
+    outputSchema: z.object({ drafts: z.array(draftViewSchema) }),
+    meta: {
+      ui: { resourceUri: chatReviewUri },
+      'openai/outputTemplate': chatReviewUri,
+    },
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      const { drafts } = z
+        .object({ drafts: z.array(draftRef).min(1).max(2) })
+        .parse(input)
+      const review = await prepareChatPublishingReview(
+        createAdminClient(),
+        actor.subject,
+        drafts,
+      )
+      return {
+        ...toolResult({ drafts: review.map(({ row }) => row) }),
+        _meta: { publishingReview: review },
+      }
+    },
+  },
+  {
+    name: 'approve_publishing_from_card',
+    title: 'Approve the exact draft shown on the review card',
+    description:
+      'Interactive card only. Requires a private review capability tied to the exact owner, draft, and revision. Approves for later use without scheduling or publishing.',
+    inputSchema: draftRef.extend({
+      approval: z.string().regex(/^\d{10}\.[\w-]{43}$/),
+    }),
+    outputSchema: publishingResult,
+    meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private' },
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      const ref = draftRef.parse(input)
+      return toolResult({
+        draft: await approveFromChatReview(
+          createAdminClient(),
+          actor.subject,
+          ref,
+          input.approval as string,
+        ),
+      })
+    },
+  },
+  {
     name: 'publish_approved_draft',
     title: 'Publish or schedule an owner-approved channel draft',
     description:
@@ -1953,6 +2012,27 @@ export function createSasquatchMcpServer(): McpServer {
     {
       instructions: MCP_SERVER_INSTRUCTIONS,
     },
+  )
+
+  const storage = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const mediaDomains = storage ? [new URL(storage).origin] : []
+  server.registerResource(
+    'sightings-publishing-review',
+    chatReviewUri,
+    { mimeType: chatReviewMime },
+    () => ({
+      contents: [
+        {
+          uri: chatReviewUri,
+          mimeType: chatReviewMime,
+          text: chatReviewCard,
+          _meta: {
+            ui: { csp: { resourceDomains: mediaDomains } },
+            'openai/widgetCSP': { resource_domains: mediaDomains },
+          },
+        },
+      ],
+    }),
   )
 
   for (const tool of toolDefinitions) {
