@@ -19,6 +19,11 @@ import {
 } from '@/lib/publishing/chat-review'
 import { chatReviewCard } from '@/lib/publishing/chat-review-card'
 import {
+  chatConfirmationResult,
+  publishingRequestState,
+  requestDraftConfirmation,
+} from '@/lib/publishing/chat-confirmation'
+import {
   channelKey,
   draftViewSchema,
   draftRef,
@@ -105,6 +110,7 @@ import {
 import {
   McpServer,
   type AuthInfo,
+  type InputRequiredResult,
   type ServerContext,
 } from '@modelcontextprotocol/server'
 import { z } from 'zod'
@@ -748,7 +754,7 @@ type ToolDefinition = {
   handler: (
     input: Record<string, unknown>,
     extra: HandlerExtra,
-  ) => Promise<ReturnType<typeof toolResult>>
+  ) => Promise<ReturnType<typeof toolResult> | InputRequiredResult>
 }
 
 function actorInfo(extra: HandlerExtra): McpActor {
@@ -1995,6 +2001,25 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'request_owner_draft_confirmation',
+    title: 'Ask Charles to approve the exact draft in chat',
+    description:
+      'Show Charles a native ChatGPT confirmation for one exact saved draft and destination after he has seen the media and caption. Charles decides in the form. It has no effect if ChatGPT cannot show the form or if he declines. This never schedules or publishes. Requires content:publish.',
+    inputSchema: draftRef,
+    outputSchema: chatConfirmationResult,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      const result = await requestDraftConfirmation(
+        createAdminClient(),
+        actor.subject,
+        draftRef.parse(input),
+        extra,
+      )
+      return 'resultType' in result ? result : toolResult(result)
+    },
+  },
+  {
     name: 'approve_publishing_from_card',
     title: 'Approve the exact draft shown on the review card',
     description:
@@ -2058,10 +2083,12 @@ const toolDefinitions: ToolDefinition[] = [
 assertMcpToolCatalog(toolDefinitions.map((tool) => tool.name))
 
 export function createSasquatchMcpServer(): McpServer {
+  const state = publishingRequestState()
   const server = new McpServer(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
       instructions: MCP_SERVER_INSTRUCTIONS,
+      ...(state ? { requestState: { verify: state.verify } } : {}),
     },
   )
 
