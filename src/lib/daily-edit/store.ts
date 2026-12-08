@@ -223,6 +223,10 @@ export async function dailyEditView(
             clipEffects: plan.clipEffects ?? [],
             cutaway: plan.cutaway ?? null,
             hasThumbnails: plan.hasThumbnails ?? false,
+            hasYouTubeCovers: plan.hasYouTubeCovers ?? false,
+            brandCharacter: plan.brandCharacter ?? false,
+            thumbnailBrief: plan.thumbnailBrief ?? '',
+            nanoBananaCovers: plan.nanoBananaCovers ?? [],
             shots:
               plan.decision === 'video'
                 ? plan.shots.map(({ asset, start, end }, index) => ({

@@ -10,6 +10,8 @@ import {
   DAILY_EDIT_BUCKET,
   DAILY_EDIT_ROLES,
   dailyEditCommand,
+  youtubeCoverFormat,
+  youtubeCoverPath,
 } from '@/lib/daily-edit/shared'
 import {
   dailyEditView,
@@ -86,6 +88,10 @@ export async function GET(request: NextRequest) {
     const media = request.nextUrl.searchParams.get('media')
     if (media === null) return json({ draft: await dailyEditView(db, row) })
     const download = request.nextUrl.searchParams.has('download')
+    const rawCover = request.nextUrl.searchParams.get('thumbnail')
+    const cover = youtubeCoverFormat.safeParse(rawCover)
+    if (rawCover !== null && !cover.success)
+      return failure('Choose a YouTube thumbnail format.', 400)
     if (
       !row?.artifact ||
       row.revision !== media ||
@@ -96,7 +102,16 @@ export async function GET(request: NextRequest) {
     ) {
       return failure('This media is unavailable for review or download.', 404)
     }
-    if (download && !(await hasSeasonalClearance(row))) return seasonalFailure()
+    if (download && !cover.success && !(await hasSeasonalClearance(row)))
+      return seasonalFailure()
+    if (
+      cover.success &&
+      (row.plan?.decision !== 'video' || !row.plan.hasYouTubeCovers)
+    )
+      return failure(
+        'YouTube thumbnails are unavailable for this version.',
+        404,
+      )
     const extension = row.plan?.decision === 'photo' ? 'jpg' : 'mp4'
     const poster =
       !download &&
@@ -108,17 +123,22 @@ export async function GET(request: NextRequest) {
       request.nextUrl.searchParams.has('strip')
     if (strip && !row.plan?.hasThumbnails)
       return failure('Shot thumbnails are unavailable for this version.', 404)
-    const artifact = poster
-      ? `${row.artifact}.poster.jpg`
-      : strip
-        ? `${row.artifact}.shots.jpg`
-        : row.artifact
+    const artifact = cover.success
+      ? youtubeCoverPath(row.artifact, cover.data)
+      : poster
+        ? `${row.artifact}.poster.jpg`
+        : strip
+          ? `${row.artifact}.shots.jpg`
+          : row.artifact
+    const filename = cover.success
+      ? `sasquatch-${date}-youtube-${cover.data}.jpg`
+      : `sasquatch-${date}.${extension}`
     const { data, error } = await db.storage
       .from(DAILY_EDIT_BUCKET)
       .createSignedUrl(
         artifact,
         60,
-        download ? { download: `sasquatch-${date}.${extension}` } : undefined,
+        download ? { download: filename } : undefined,
       )
     if (error) throw error
     return NextResponse.redirect(data.signedUrl, { headers })

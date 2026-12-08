@@ -1,9 +1,33 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { getCapabilityCatalog } from './operations'
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_NAMES } from './release'
 import { createSasquatchMcpServer, MCP_SERVER_INSTRUCTIONS } from './server'
+
+const thumbnailMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  view: vi.fn(),
+  download: vi.fn(),
+  sign: vi.fn(),
+}))
+
+vi.mock('@/lib/daily-edit/store', async (original) => ({
+  ...(await original<typeof import('@/lib/daily-edit/store')>()),
+  getDailyEdit: thumbnailMocks.get,
+  dailyEditView: thumbnailMocks.view,
+}))
+vi.mock('@/supabase/server', async (original) => ({
+  ...(await original<typeof import('@/supabase/server')>()),
+  createAdminClient: () => ({
+    storage: {
+      from: () => ({
+        download: thumbnailMocks.download,
+        createSignedUrl: thumbnailMocks.sign,
+      }),
+    },
+  }),
+}))
 
 const expectedTools = [...MCP_TOOL_NAMES]
 
@@ -88,6 +112,55 @@ describe('Sasquatch read-only MCP server', () => {
     expect(JSON.stringify(result.content)).toContain(
       'OAuth authorization is required',
     )
+  })
+
+  it('opens the actual thumbnail MCP tool for a scoped, exact and cleared revision', async () => {
+    const revision = '2377fb60-3bc0-48f6-b86d-0243bea1a6e8'
+    const args = { date: '2026-12-03', revision, format: 'short' }
+    const name = 'get_daily_edit_youtube_thumbnail'
+    const client = await connectedClient(['business:read', 'content:edit'])
+    const denied = await connectedClient(['business:read'])
+    const call = (argsOverride = {}) =>
+      client.callTool({ name, arguments: { ...args, ...argsOverride } })
+    const plan = { decision: 'video', hasYouTubeCovers: true }
+    thumbnailMocks.get.mockResolvedValue({ revision, artifact: 'private.mp4' })
+    thumbnailMocks.view.mockResolvedValue({ status: 'review', plan })
+    thumbnailMocks.download.mockResolvedValue({ data: new Blob(['jpeg']) })
+    thumbnailMocks.sign.mockResolvedValue({
+      data: { signedUrl: 'https://private.example.test/cover' },
+    })
+
+    expect((await denied.callTool({ name, arguments: args })).isError).toBe(
+      true,
+    )
+    expect(
+      (await call({ revision: 'c1fe4cb1-93cf-41dd-80c3-db8fa71d9b97' }))
+        .isError,
+    ).toBe(true)
+    expect((await call({ download: true })).isError).toBe(true)
+    expect(thumbnailMocks.sign).not.toHaveBeenCalled()
+    expect(await call()).toMatchObject({
+      structuredContent: { revision, format: 'short' },
+      content: [
+        { type: 'text' },
+        { type: 'image', mimeType: 'image/jpeg', data: 'anBlZw==' },
+      ],
+    })
+    expect(thumbnailMocks.download).toHaveBeenCalledOnce()
+    expect(thumbnailMocks.download).toHaveBeenCalledWith(
+      'private.mp4.youtube-short.jpg',
+    )
+
+    thumbnailMocks.view.mockResolvedValue({ status: 'approved', plan })
+    expect(await call({ download: true })).toMatchObject({
+      structuredContent: {
+        expiresIn: 60,
+        downloadUrl: 'https://private.example.test/cover',
+      },
+    })
+    thumbnailMocks.view.mockResolvedValue({ status: 'held', plan: null })
+    expect((await call()).isError).toBe(true)
+    expect(thumbnailMocks.download).toHaveBeenCalledOnce()
   })
 
   it('offers private Daily Edit tools with owner-scoped access', async () => {

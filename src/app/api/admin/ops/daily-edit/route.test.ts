@@ -108,6 +108,45 @@ describe('daily edit approval boundary', () => {
     expect(mocks.sign).toHaveBeenCalledTimes(1)
   })
 
+  it('only opens YouTube covers for the cleared revision and exports after approval', async () => {
+    const plan = { decision: 'video', hasYouTubeCovers: true }
+    const landscape = `${path}&media=${revision}&thumbnail=landscape`
+    const short = `${path}&media=${revision}&thumbnail=short`
+    const request = (url: string) => GET(new NextRequest(url))
+
+    expect((await request(landscape)).status).toBe(404)
+    mocks.get.mockResolvedValue({ ...row, plan })
+    expect(
+      (await request(`${path}&media=older&thumbnail=landscape`)).status,
+    ).toBe(404)
+    expect(
+      (await request(`${path}&media=${revision}&thumbnail=unrecognized`))
+        .status,
+    ).toBe(400)
+    expect((await request(`${short}&download=1`)).status).toBe(404)
+    expect(mocks.sign).not.toHaveBeenCalled()
+
+    expect((await request(landscape)).status).toBe(307)
+    expect(mocks.sign).toHaveBeenLastCalledWith(
+      'private.mp4.youtube-landscape.jpg',
+      60,
+      undefined,
+    )
+    mocks.get.mockResolvedValue({ ...row, plan, status: 'approved' })
+    expect((await request(`${short}&download=1`)).status).toBe(307)
+    expect(mocks.sign).toHaveBeenLastCalledWith(
+      'private.mp4.youtube-short.jpg',
+      60,
+      { download: 'sasquatch-2026-12-03-youtube-short.jpg' },
+    )
+
+    mocks.cleared.mockResolvedValue(false)
+    expect((await request(landscape)).status).toBe(404)
+    mocks.access.mockRejectedValue(new Error('Not authorized'))
+    expect((await request(landscape)).status).toBe(403)
+    expect(mocks.sign).toHaveBeenCalledTimes(2)
+  })
+
   it('withdraws preview and approved download when the source is no longer cleared', async () => {
     mocks.get.mockResolvedValue({ ...row, status: 'approved' })
     mocks.cleared.mockResolvedValue(false)
@@ -450,6 +489,7 @@ describe('daily edit approval boundary', () => {
           removeMusic: true,
           musicSlot: 3,
           hasThumbnails: true,
+          hasYouTubeCovers: true,
         },
       },
     }
@@ -484,7 +524,12 @@ describe('daily edit approval boundary', () => {
         approved_at: null,
         approved_by: null,
         status: 'review',
-        plan: { ...previous, change: restored.change, hasThumbnails: true },
+        plan: {
+          ...previous,
+          change: restored.change,
+          hasThumbnails: true,
+          hasYouTubeCovers: true,
+        },
       }),
     )
   })

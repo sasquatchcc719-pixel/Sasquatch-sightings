@@ -21,10 +21,15 @@ import {
   framingPreview,
   inspectAsset,
   renderEdit,
+  renderYouTubeCovers,
   shotThumbnails,
   videoPoster,
 } from './render'
-import { DAILY_EDIT_BUCKET } from './shared'
+import {
+  DAILY_EDIT_BUCKET,
+  youtubeCoverPath,
+  type YouTubeCoverFormat,
+} from './shared'
 import {
   DAILY_EDITS_TABLE,
   dailyEditInputs,
@@ -194,11 +199,12 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       ? await resolveCutaway(plan.cutaway, framingBounds(plan.shots).duration)
       : undefined
     if (cutaway) plan.cutaway = cutaway.cutaway
+    const logoPath = join(process.cwd(), 'public/sasquatch-website-logo.png')
     const rendered = await renderEdit(
       cwd,
       plan,
       assets,
-      join(process.cwd(), 'public/sasquatch-website-logo.png'),
+      logoPath,
       musicPath,
       cutaway
         ? await inspectAsset(
@@ -229,11 +235,20 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     if (error) throw error
     uploaded.push(path)
     let hasThumbnails = false
+    let hasYouTubeCovers = false
+    const nanoBananaCovers: YouTubeCoverFormat[] = []
     if (plan.decision === 'video') {
-      const [preview, poster, thumbnails] = await Promise.all([
+      const [preview, poster, thumbnails, covers] = await Promise.all([
         framingPreview(cwd, rendered.path, plan),
         videoPoster(cwd, rendered.path),
         shotThumbnails(cwd, plan).catch(() => null),
+        renderYouTubeCovers(
+          cwd,
+          plan,
+          assets,
+          logoPath,
+          process.env.SIGHTINGS_NANO_BANANA_API_KEY,
+        ).catch(() => null),
       ])
       for (const [suffix, still] of [
         ['.jpg', preview],
@@ -262,8 +277,46 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
           hasThumbnails = true
         }
       }
+      if (covers) {
+        const saved = []
+        for (const format of ['landscape', 'short'] as const) {
+          const coverPath = youtubeCoverPath(path, format)
+          const { error } = await output.upload(
+            coverPath,
+            covers[format].jpeg,
+            {
+              contentType: 'image/jpeg',
+              upsert: false,
+            },
+          )
+          if (!error) {
+            saved.push(coverPath)
+            if (covers[format].nanoBanana) nanoBananaCovers.push(format)
+          }
+        }
+        hasYouTubeCovers = saved.length === 2
+        if (hasYouTubeCovers) uploaded.push(...saved)
+        else if (saved.length) await output.remove(saved)
+      }
+      if (!hasYouTubeCovers)
+        console.warn(
+          '[daily-edit] YouTube covers unavailable',
+          row.service_date,
+        )
     }
 
+    if (
+      hasYouTubeCovers &&
+      !(await sourcesStillCleared(db, row.service_date, selected))
+    ) {
+      await finish({
+        status: 'held',
+        message:
+          'A source capture or customer permission changed during editing.',
+      })
+      return
+    }
+    const coverAsset = plan.cover ? used.indexOf(plan.cover.asset) : -1
     const persisted = await finish({
       status: 'review',
       artifact: path,
@@ -272,6 +325,12 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       plan: {
         ...plan,
         hasThumbnails,
+        hasYouTubeCovers,
+        nanoBananaCovers: hasYouTubeCovers ? nanoBananaCovers : [],
+        cover:
+          plan.cover && coverAsset >= 0
+            ? { ...plan.cover, asset: coverAsset }
+            : null,
         ...(reuse && row.plan?.change && { change: row.plan.change }),
         ...(reuse && row.plan?.undo && { undo: row.plan.undo }),
         shots: plan.shots.map((shot) => ({

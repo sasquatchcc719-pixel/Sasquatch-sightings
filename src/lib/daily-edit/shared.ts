@@ -2,6 +2,20 @@ import { z } from 'zod'
 
 export const DAILY_EDIT_URL = '/api/admin/ops/daily-edit'
 export const DAILY_EDIT_BUCKET = 'daily-edits'
+export const youtubeCoverFormat = z.enum(['landscape', 'short'])
+export const youtubeCoverBrief = z.string().trim().max(250)
+export type YouTubeCoverFormat = z.infer<typeof youtubeCoverFormat>
+
+export function youtubeCoverPath(artifact: string, format: YouTubeCoverFormat) {
+  return `${artifact}.youtube-${format}.jpg`
+}
+
+export const DAILY_EDIT_CHARACTER_PATH = '/proudsquatch-cutout.png'
+export const DAILY_EDIT_BRAND_ASSETS = [
+  { label: 'Sasquatch logo', path: '/sasquatch-website-logo.png' },
+  { label: 'Sasquatch logo · vector', path: '/sasquatch-logo.svg' },
+  { label: 'Sasquatch character', path: DAILY_EDIT_CHARACTER_PATH },
+] as const
 export const DAILY_EDIT_MUSIC_URL = `${DAILY_EDIT_URL}/music`
 export const DAILY_EDIT_ROLES = ['owner', 'admin', 'marketing'] as const
 export const dailyEditLayouts = z.enum(['framed', 'full', 'caption'])
@@ -87,6 +101,20 @@ export const dailyEditPlan = z.object({
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
   cutaway: editCutaway.nullable().optional(),
+  brandCharacter: z.boolean().optional(),
+  thumbnailBrief: youtubeCoverBrief.optional(),
+  cover: z
+    .object({
+      headline: z.string().trim().min(1).max(40),
+      asset: z.number().int().nonnegative(),
+      at: z.number().nonnegative(),
+      focus: z.object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+      }),
+    })
+    .nullable()
+    .optional(),
   hook: z.string().max(MAX_EDIT_HOOK_LENGTH),
   takeaway: z.string().max(MAX_EDIT_TAKEAWAY_LENGTH),
   caption: z.string().max(MAX_POST_CAPTION_LENGTH),
@@ -115,6 +143,8 @@ export type EditSource = {
 export type EditPlan = EditPlanContent & {
   change?: EditChange
   hasThumbnails?: boolean
+  hasYouTubeCovers?: boolean
+  nanoBananaCovers?: YouTubeCoverFormat[]
   undo?: {
     plan: EditPlanContent
     sources: EditSource[]
@@ -122,6 +152,8 @@ export type EditPlan = EditPlanContent & {
     removeMusic: boolean
     musicSlot: number | null
     hasThumbnails?: boolean
+    hasYouTubeCovers?: boolean
+    nanoBananaCovers?: YouTubeCoverFormat[]
   }
 }
 
@@ -139,6 +171,8 @@ export const dailyFramingInput = z.object({
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
   timelineDissolves: dissolveTimes.optional(),
+  thumbnailBrief: youtubeCoverBrief.optional(),
+  brandCharacter: z.boolean().optional(),
   timedText: timedText.optional(),
   clipEffects: clipEffects.optional(),
   cutaway: editCutaway.nullable().optional(),
@@ -236,6 +270,10 @@ export type DailyEditView = {
         clipEffects: ClipEffect[]
         cutaway: EditCutaway | null
         hasThumbnails?: boolean
+        hasYouTubeCovers?: boolean
+        brandCharacter?: boolean
+        thumbnailBrief?: string
+        nanoBananaCovers?: YouTubeCoverFormat[]
         shots: ReviewShot[]
         cuts: number[]
         duration: number

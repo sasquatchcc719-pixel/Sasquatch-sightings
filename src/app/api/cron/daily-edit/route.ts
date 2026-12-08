@@ -41,6 +41,7 @@ export async function GET(request: Request) {
       OPENAI_API_KEY: openAiKey,
       OPENAI_BASE_URL: openAiBaseUrl,
       SIGHTINGS_EDIT_MODEL: model,
+      SIGHTINGS_NANO_BANANA_API_KEY: nanoBananaKey,
     } = process.env
     if (
       !image ||
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
         allow: [
           new URL(supabaseUrl).hostname,
           new URL(openAiBaseUrl || 'https://api.openai.com').hostname,
+          ...(nanoBananaKey ? ['generativelanguage.googleapis.com'] : []),
         ],
       },
     })
@@ -80,6 +82,9 @@ export async function GET(request: Request) {
           SIGHTINGS_EDIT_STORED_LIBRARY: 'true',
           ...(openAiBaseUrl ? { OPENAI_BASE_URL: openAiBaseUrl } : {}),
           ...(model ? { SIGHTINGS_EDIT_MODEL: model } : {}),
+          ...(nanoBananaKey
+            ? { SIGHTINGS_NANO_BANANA_API_KEY: nanoBananaKey }
+            : {}),
         },
       })
       if (result.exitCode !== 0)

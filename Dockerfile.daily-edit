@@ -19,7 +19,7 @@ COPY tsconfig.json ./
 COPY scripts/run-daily-edit.ts ./scripts/
 COPY src/lib ./src/lib
 COPY src/supabase ./src/supabase
-COPY public/sasquatch-website-logo.png ./public/
+COPY public/sasquatch-website-logo.png public/proudsquatch-cutout.png ./public/
 
 USER 10001:10001
 CMD ["node", "--import", "tsx", "scripts/run-daily-edit.ts", "--watch"]

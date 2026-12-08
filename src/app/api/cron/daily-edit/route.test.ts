@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://database.example.com')
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-test')
   vi.stubEnv('OPENAI_API_KEY', 'openai-test')
+  vi.stubEnv('SIGHTINGS_NANO_BANANA_API_KEY', undefined)
   mocks.create.mockResolvedValue({ runCommand: mocks.run, stop: mocks.stop })
   mocks.run.mockResolvedValue({ exitCode: 0 })
 })
@@ -74,6 +75,7 @@ describe('on-demand daily edits', () => {
         image,
         persistent: false,
         resources: { vcpus: 1 },
+        networkPolicy: { allow: ['database.example.com', 'api.openai.com'] },
       }),
     )
     expect(mocks.run).toHaveBeenCalledWith(
@@ -82,6 +84,34 @@ describe('on-demand daily edits', () => {
       }),
     )
     expect(mocks.stop).toHaveBeenCalledOnce()
+  })
+
+  it('allows image generation only when the thumbnail key is configured', async () => {
+    vi.stubEnv('SIGHTINGS_NANO_BANANA_API_KEY', 'test-thumbnail-key')
+    mocks.next.mockResolvedValue({
+      data: { claim_expires_at: null },
+      error: null,
+    })
+
+    expect((await GET(request())).status).toBe(200)
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        networkPolicy: {
+          allow: [
+            'database.example.com',
+            'api.openai.com',
+            'generativelanguage.googleapis.com',
+          ],
+        },
+      }),
+    )
+    expect(mocks.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: expect.objectContaining({
+          SIGHTINGS_NANO_BANANA_API_KEY: 'test-thumbnail-key',
+        }),
+      }),
+    )
   })
 
   it('stops the sandbox even if the worker fails', async () => {

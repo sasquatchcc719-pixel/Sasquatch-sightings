@@ -1,8 +1,14 @@
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
+import {
+  cropYouTubeFrame,
+  finishNanoBananaCover,
+  makeYouTubeCover,
+} from './youtube-thumbnails'
+import { generateNanoBananaCover } from './nano-banana'
 import {
   dissolveWindows,
   EDIT_FPS,
@@ -10,6 +16,7 @@ import {
   shotFraming,
 } from './framing'
 import {
+  DAILY_EDIT_CHARACTER_PATH,
   dailyEditLayoutLabels,
   type DailyEditLayout,
   type EditPlan,
@@ -418,14 +425,26 @@ export async function renderEdit(
   const duration = framingBounds(plan.shots).duration
   const windows = dissolveWindows(plan)
   const frameCount = Math.round(duration * EDIT_FPS)
-  const video = windows.length
+  const characterPath = plan.brandCharacter
+    ? join(dirname(logoPath), DAILY_EDIT_CHARACTER_PATH)
+    : null
+  const filters = windows.length ? [dissolveFilter(windows, frameCount)] : []
+  if (characterPath) {
+    const character = musicPath ? '2:v' : '1:v'
+    const base = windows.length ? 'v' : '0:v'
+    filters.push(
+      `[${character}]scale=-1:106[mascot]`,
+      `[${base}][mascot]overlay=x=main_w-overlay_w-42:y=40:enable='gte(t,${duration - 2})'[branded]`,
+    )
+  }
+  const video = filters.length
     ? [
         '-filter_complex_threads',
         '1',
         '-filter_complex',
-        dissolveFilter(windows, frameCount),
+        filters.join(';'),
         '-map',
-        '[v]',
+        characterPath ? '[branded]' : '[v]',
         '-frames:v',
         String(frameCount),
         ...encode,
@@ -457,6 +476,7 @@ export async function renderEdit(
             ...input(musicPath),
           ]
         : []),
+      ...(characterPath ? input(characterPath) : []),
       ...video,
       ...soundtrack,
       '-map_metadata',
@@ -490,6 +510,88 @@ export async function videoPoster(cwd: string, path: string) {
     cwd,
   )
   return readFile(poster)
+}
+
+export async function renderYouTubeCovers(
+  cwd: string,
+  plan: EditPlan,
+  assets: LocalAsset[],
+  logoPath: string,
+  nanoBananaKey?: string,
+) {
+  const suggested = plan.cover
+  const inCut =
+    suggested &&
+    plan.shots.some(
+      ({ asset, start, end }) =>
+        asset === suggested.asset &&
+        suggested.at >= start &&
+        suggested.at < end,
+    )
+  const [opening] = plan.shots
+  const frame = inCut
+    ? suggested
+    : { asset: opening.asset, at: (opening.start + opening.end) / 2 }
+  const source = assets[frame.asset]
+  const path = join(cwd, 'youtube-cover-frame.jpg')
+  await convert(
+    [
+      '-ss',
+      frame.at.toFixed(3),
+      ...captureInput(source.path),
+      '-vf',
+      `${source.hdr ? hdrToSdr : ''}scale=1920:1920:force_original_aspect_ratio=decrease,setsar=1`,
+      '-frames:v',
+      '1',
+      '-q:v',
+      '2',
+      path,
+    ],
+    cwd,
+  )
+  const input = await readFile(path)
+  const headline = inCut ? suggested.headline : plan.hook
+  const focus = inCut ? suggested.focus : undefined
+  async function renderCover(format: 'landscape' | 'short') {
+    if (nanoBananaKey) {
+      try {
+        const cropped = await cropYouTubeFrame(input, format, focus)
+        const frame = await cropped
+          .resize({
+            width: 1024,
+            height: 1024,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .jpeg({ quality: 85 })
+          .toBuffer()
+        const result = await generateNanoBananaCover({
+          key: nanoBananaKey,
+          frame,
+          headline,
+          brief: plan.thumbnailBrief,
+          format,
+        })
+        const jpeg = await finishNanoBananaCover(result, logoPath, format)
+        return { jpeg, nanoBanana: true }
+      } catch {
+        console.warn('[daily-edit] Nano Banana cover unavailable', format)
+      }
+    }
+    const jpeg = await makeYouTubeCover(
+      input,
+      headline,
+      logoPath,
+      format,
+      focus,
+    )
+    return { jpeg, nanoBanana: false }
+  }
+  const [landscape, short] = await Promise.all([
+    renderCover('landscape'),
+    renderCover('short'),
+  ])
+  return { landscape, short }
 }
 
 export async function shotThumbnails(cwd: string, plan: EditPlan) {

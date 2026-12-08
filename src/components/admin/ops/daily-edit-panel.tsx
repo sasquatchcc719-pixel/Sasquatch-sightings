@@ -41,6 +41,7 @@ import {
 import { useCutAudition } from './daily-edit-audition'
 import {
   DAILY_EDIT_URL,
+  DAILY_EDIT_BRAND_ASSETS,
   DAILY_EDIT_MUSIC_URL,
   clipEffectLabels,
   dailyEditLayoutLabels,
@@ -137,7 +138,13 @@ function FramingEditor({
   )
   const [musicTrack, setMusicTrack] = useState(plan.musicTrack)
   const [cutaway, setCutaway] = useState(plan.cutaway)
+  const [brandCharacter, setBrandCharacter] = useState(
+    plan.brandCharacter ?? false,
+  )
   const [caption, setCaption] = useState(plan.caption)
+  const [thumbnailBrief, setThumbnailBrief] = useState(
+    plan.thumbnailBrief ?? '',
+  )
   const [removeMusic, setRemoveMusic] = useState(plan.musicMuted)
   const [musicStart, setMusicStart] = useState(plan.musicStart ?? 0)
   const [musicLength, setMusicLength] = useState<number>()
@@ -176,6 +183,8 @@ function FramingEditor({
     })
   const pending =
     shotsChanged ||
+    brandCharacter !== (plan.brandCharacter ?? false) ||
+    thumbnailBrief.trim() !== (plan.thumbnailBrief ?? '') ||
     layout !== plan.layout ||
     hook !== plan.hook ||
     takeaway !== plan.takeaway ||
@@ -766,6 +775,12 @@ function FramingEditor({
             takeaway,
             ...(caption !== plan.caption && { caption }),
           },
+          ...(thumbnailBrief.trim() !== (plan.thumbnailBrief ?? '') && {
+            thumbnailBrief: thumbnailBrief.trim(),
+          }),
+          ...(brandCharacter !== (plan.brandCharacter ?? false) && {
+            brandCharacter,
+          }),
           ...(JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) && {
             cutaway,
           }),
@@ -1707,7 +1722,62 @@ function FramingEditor({
           </section>
         </div>
       </div>
+      <details className="rounded-xl border p-3 sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Thumbnail direction
+        </summary>
+        <label className="mt-3 grid gap-1.5 text-sm">
+          Nano Banana brief
+          <textarea
+            className="border-input bg-background min-h-16 w-full rounded-md border px-3 py-2"
+            value={thumbnailBrief}
+            maxLength={250}
+            placeholder="Example: Make the blue cleaning head the focus, with huge white and gold lettering."
+            onChange={(event) => setThumbnailBrief(event.target.value)}
+            disabled={busy}
+          />
+        </label>
+      </details>
+      <BrandAssets
+        characterControl={
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={brandCharacter}
+              disabled={busy}
+              onChange={(event) => setBrandCharacter(event.target.checked)}
+            />
+            Add Sasquatch to the final two seconds
+          </label>
+        }
+      />
     </form>
+  )
+}
+
+function BrandAssets({
+  characterControl,
+}: {
+  characterControl?: React.ReactNode
+}) {
+  return (
+    <details className="rounded-xl border p-3 sm:p-4">
+      <summary className="cursor-pointer text-sm font-semibold">
+        Brand assets
+      </summary>
+      <div className="mt-3 space-y-3">
+        <div className="flex flex-wrap gap-3">
+          {DAILY_EDIT_BRAND_ASSETS.map(({ label, path }) => (
+            <Button key={path} asChild size="sm" variant="outline">
+              <a href={path} download>
+                <Download aria-hidden="true" /> {label}
+              </a>
+            </Button>
+          ))}
+        </div>
+        {characterControl}
+      </div>
+    </details>
   )
 }
 
@@ -1926,6 +1996,61 @@ export function DailyEditPanel({
                 </div>
               </div>
             </div>
+          )}
+          {draft.status === 'approved' && draft.plan.decision === 'video' && (
+            <BrandAssets />
+          )}
+          {draft.plan.decision === 'video' && draft.plan.hasYouTubeCovers && (
+            <details className="rounded-xl border p-3 sm:p-4">
+              <summary className="cursor-pointer text-sm font-semibold">
+                YouTube thumbnails
+              </summary>
+              <div className="mt-4 grid items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                {(
+                  [
+                    {
+                      format: 'landscape',
+                      label: 'YouTube video',
+                      aspect: 'aspect-video',
+                    },
+                    {
+                      format: 'short',
+                      label: 'YouTube Short',
+                      aspect: 'aspect-[9/16]',
+                    },
+                  ] as const
+                ).map(({ format, label, aspect }) => (
+                  <figure className="grid gap-2" key={format}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- authenticated private artifact */}
+                    <img
+                      src={`${mediaUrl}&thumbnail=${format}`}
+                      alt={`${label} thumbnail`}
+                      loading="lazy"
+                      className={`w-full rounded-lg border bg-black object-contain ${aspect}`}
+                    />
+                    <figcaption className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>
+                        {label}
+                        <span className="text-muted-foreground block text-xs">
+                          {draft.plan?.nanoBananaCovers?.includes(format)
+                            ? 'Nano Banana'
+                            : 'Sightings template'}
+                        </span>
+                      </span>
+                      {draft.status === 'approved' && (
+                        <Button variant="outline" size="sm" asChild>
+                          <a
+                            href={`${mediaUrl}&thumbnail=${format}&download=1`}
+                          >
+                            <Download aria-hidden="true" /> Download JPEG
+                          </a>
+                        </Button>
+                      )}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </details>
           )}
           <div className="space-y-3 rounded-xl border p-3 sm:p-4">
             <div>

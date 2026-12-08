@@ -66,6 +66,14 @@ export async function queueReframe(
     plan = {
       ...row.plan,
       ...input.story,
+      ...(input.thumbnailBrief !== undefined && {
+        thumbnailBrief: input.thumbnailBrief,
+      }),
+      ...(input.brandCharacter !== undefined && {
+        brandCharacter: input.brandCharacter,
+      }),
+      ...(input.story?.hook &&
+        input.story.hook !== row.plan.hook && { cover: null }),
       layout: input.layout,
       frames,
       dissolves,
@@ -88,7 +96,13 @@ export async function queueReframe(
     plan.change = input.shots
       ? describeShotEdit(row.plan.shots, input.shots)
       : {
-          summary: 'Updated edit settings',
+          summary:
+            input.brandCharacter !== undefined &&
+            input.brandCharacter !== (row.plan.brandCharacter ?? false)
+              ? input.brandCharacter
+                ? 'Added Sasquatch to the ending'
+                : 'Removed Sasquatch from the ending'
+              : 'Updated edit settings',
           at: input.frames?.[0]?.at ?? input.timedText?.[0]?.start ?? 0,
         }
     if (row.artifact) {
@@ -99,6 +113,8 @@ export async function queueReframe(
         removeMusic: row.remove_music,
         musicSlot: row.music_slot,
         hasThumbnails: row.plan.hasThumbnails,
+        hasYouTubeCovers: row.plan.hasYouTubeCovers,
+        nanoBananaCovers: row.plan.nanoBananaCovers,
       }
     }
     const revisedDuration = framingBounds(plan.shots).duration
@@ -207,6 +223,10 @@ export async function undoDailyEdit(
       ...previous.plan,
       change,
       hasThumbnails: previous.hasThumbnails ?? false,
+      hasYouTubeCovers: previous.hasYouTubeCovers ?? false,
+      ...(previous.nanoBananaCovers && {
+        nanoBananaCovers: previous.nanoBananaCovers,
+      }),
     },
     sources: previous.sources,
     artifact: previous.artifact,
