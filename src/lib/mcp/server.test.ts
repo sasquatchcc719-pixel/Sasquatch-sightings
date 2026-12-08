@@ -198,6 +198,14 @@ describe('Sasquatch read-only MCP server', () => {
         })
       ).isError,
     ).toBe(true)
+    const savedVideo = {
+      format: args.format,
+      headline: args.headline,
+      finishedVideo: '2026-12-08_04930d51-e1e6-4cac-8eb5-19789d57ff08_Fan.mp4',
+    }
+    expect(
+      (await client.callTool({ name, arguments: savedVideo })).isError,
+    ).toBe(true)
     expect(thumbnailMocks.makeStandalone).not.toHaveBeenCalled()
     thumbnailMocks.makeStandalone.mockResolvedValue({
       jpeg: Buffer.from('jpeg'),
@@ -223,6 +231,19 @@ describe('Sasquatch read-only MCP server', () => {
       expect.anything(),
       'test-owner',
       args,
+    )
+    const publisher = await connectedClient([
+      'business:read',
+      'content:edit',
+      'content:publish',
+    ])
+    expect(
+      (await publisher.callTool({ name, arguments: savedVideo })).isError,
+    ).not.toBe(true)
+    expect(thumbnailMocks.makeStandalone).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'test-owner',
+      savedVideo,
     )
   })
 

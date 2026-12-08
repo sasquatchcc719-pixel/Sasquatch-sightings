@@ -1792,17 +1792,19 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'generate_youtube_thumbnail',
     title: 'Make a private YouTube thumbnail from your image or finished video',
     description:
-      'Make a private thumbnail using one of: a ChatGPT JPEG, PNG, or WebP attachment in file; a JPEG you uploaded from your cloud workspace in imageUpload; or an exact saved MP4 key from list_finished_publishing_videos in finishedVideo. For MP4 optionally pass at in seconds. Supply a short headline, optional creative brief, and landscape or short format. Use nano-banana to require that generator, auto to allow the template fallback, or template for the built-in cover. Returns an inline preview and a short-lived JPEG download. Requires content:edit.',
+      'Make a private thumbnail using one of: a ChatGPT JPEG, PNG, or WebP attachment in file; a JPEG you uploaded from your cloud workspace in imageUpload; or an exact saved MP4 key from list_finished_publishing_videos in finishedVideo. For MP4 optionally pass at in seconds. Supply a short headline, optional creative brief, and landscape or short format. Use nano-banana to require that generator, auto to allow the template fallback, or template for the built-in cover. Returns an inline preview and a short-lived JPEG download. Requires content:edit. A saved publishing MP4 also requires content:publish.',
     inputSchema: standaloneThumbnailInput,
     outputSchema: standaloneThumbnailOutput,
     meta: { 'openai/fileParams': ['file'] },
     annotations: { ...stateChangeAnnotations, openWorldHint: true },
     async handler(input, extra) {
       const actor = contentActor(extra)
+      const request = standaloneThumbnailInput.parse(input)
+      if (request.finishedVideo) publishingActor(extra)
       const { jpeg, view } = await makeStandaloneThumbnail(
         createAdminClient(),
         actor.subject,
-        standaloneThumbnailInput.parse(input),
+        request,
       )
       return toolResult(view, jpeg.toString('base64'))
     },
