@@ -651,16 +651,63 @@ export async function publishingMedia(
     throw new PublishingError('This media version is unavailable.', 404)
   await revalidateMedia(db, row)
   if (download) await revalidateDestination(db, row)
+  return signPublishingMedia(
+    db,
+    row.media_path,
+    expiresIn,
+    download
+      ? `sasquatch-${row.source_date}-${row.channel}.${row.media_kind === 'video' ? 'mp4' : 'jpg'}`
+      : undefined,
+  )
+}
+
+export async function getPublishingVideoForChat(
+  db: Db,
+  id: string,
+  revision: string,
+) {
+  const row = await getRow(db, id)
+  if (row.revision !== revision || row.media_kind !== 'video')
+    throw new PublishingError(
+      'This finished video version is unavailable.',
+      404,
+    )
+  await revalidateMedia(db, row)
+
+  const fileName =
+    !row.test_mode && row.media_path.startsWith(finishedVideoPrefix)
+      ? row.media_path.slice(row.media_path.lastIndexOf('_') + 1)
+      : `sightings-finished-${row.source_date}.mp4`
+  const expiresInSeconds = 5 * 60
+  const downloadUrl = await signPublishingMedia(
+    db,
+    row.media_path,
+    expiresInSeconds,
+    fileName,
+  )
+
+  return {
+    id: row.id,
+    revision: row.revision,
+    fileName,
+    mimeType: 'video/mp4' as const,
+    downloadUrl,
+    expiresInSeconds,
+  }
+}
+
+async function signPublishingMedia(
+  db: Db,
+  path: string,
+  expiresIn: number,
+  fileName?: string,
+) {
   const { data, error } = await db.storage
     .from(DAILY_EDIT_BUCKET)
     .createSignedUrl(
-      row.media_path,
+      path,
       expiresIn,
-      download
-        ? {
-            download: `sasquatch-${row.source_date}-${row.channel}.${row.media_kind === 'video' ? 'mp4' : 'jpg'}`,
-          }
-        : undefined,
+      fileName ? { download: fileName } : undefined,
     )
   dbError(error)
   return data!.signedUrl

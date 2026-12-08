@@ -1,6 +1,7 @@
 import {
   channelsForPublishing,
   getPublishingDraft,
+  getPublishingVideoForChat,
   listPublishingDrafts,
   preparePublishingDraft,
   requestPublishing,
@@ -2004,6 +2005,32 @@ const toolDefinitions: ToolDefinition[] = [
         ...toolResult({ drafts: review.map(({ row }) => row) }),
         _meta: { publishingReview: review },
       }
+    },
+  },
+  {
+    name: 'get_publishing_video_for_chat',
+    title: 'Retrieve the exact saved MP4 for playback in this chat',
+    description:
+      'Find the draft with get_publishing_draft and use its exact ID and revision. Download the finished MP4 to your cloud workspace using the temporary URL, then return that file as a playable chat attachment. Do not show or forward the temporary URL, reattach source footage, or substitute a different cut. If the URL expires, request it again for the same current revision. This is for playback only. Requires content:publish.',
+    inputSchema: draftRef,
+    outputSchema: z.object({
+      video: draftRef.extend({
+        fileName: z.string(),
+        mimeType: z.literal('video/mp4'),
+        downloadUrl: z.url({ protocol: /^https$/ }),
+        expiresInSeconds: z.number().int().positive(),
+      }),
+    }),
+    async handler(input, extra) {
+      publishingActor(extra)
+      const { id, revision } = draftRef.parse(input)
+      return toolResult({
+        video: await getPublishingVideoForChat(
+          createAdminClient(),
+          id,
+          revision,
+        ),
+      })
     },
   },
   {

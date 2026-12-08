@@ -31,13 +31,22 @@ const rpc = vi.fn().mockResolvedValue({
   data: [{ allowed: true, retry_after_seconds: 0 }],
   error: null,
 })
+const publishingDraft = vi.fn()
+const storageInfo = vi.fn()
+const signMedia = vi.fn()
 
 vi.mock('@/supabase/server', () => ({
   createAdminClient: () => ({
     rpc,
-    from: () => ({
+    from: (table: string) => ({
       insert,
+      ...(table === 'content_publishing_drafts'
+        ? { select: () => ({ eq: () => ({ maybeSingle: publishingDraft }) }) }
+        : {}),
     }),
+    storage: {
+      from: () => ({ info: storageInfo, createSignedUrl: signMedia }),
+    },
   }),
 }))
 
@@ -87,8 +96,12 @@ const modernMeta = {
 
 describe('/mcp authentication', () => {
   beforeEach(() => {
+    authorization.scopes = ['business:read']
     insert.mockClear()
     rpc.mockClear()
+    publishingDraft.mockReset()
+    storageInfo.mockReset()
+    signMedia.mockReset()
   })
 
   it('delivers the private publishing review card as an MCP Apps resource', async () => {
@@ -275,5 +288,102 @@ describe('/mcp authentication', () => {
     expect((await rpcPayload(list)).result.tools).toHaveLength(
       MCP_TOOL_NAMES.length,
     )
+  })
+})
+
+describe('finished video transfer to chat', () => {
+  const id = 'aec1cc05-a7ec-4434-8606-2ed31209111b'
+  const revision = 'fe35fa35-2bcb-4544-8ea3-e88b73332925'
+  const sourceRevision = 'e0cc43d9-791f-41df-8de2-1f49ca8feea8'
+  const path = `publishing-uploads/2026-12-08_${sourceRevision}_Synthetic cut.mp4`
+  const downloadUrl = 'https://storage.example.test/finished.mp4?token=mock'
+  const name = 'get_publishing_video_for_chat'
+  const row = {
+    id,
+    revision,
+    source_revision: sourceRevision,
+    source_date: '2026-12-08',
+    test_mode: false,
+    media_kind: 'video',
+    media_path: path,
+    status: 'draft',
+  }
+
+  async function transfer(ref = { id, revision }) {
+    return rpcPayload(
+      await POST(
+        request(
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: ref, _meta: modernMeta },
+          },
+          {
+            'MCP-Protocol-Version': '2026-07-28',
+            'MCP-Method': 'tools/call',
+            'MCP-Name': name,
+          },
+        ),
+      ),
+    )
+  }
+
+  beforeEach(() => {
+    authorization.scopes = ['business:read', 'content:publish']
+    publishingDraft.mockReset().mockResolvedValue({ data: row, error: null })
+    storageInfo.mockReset().mockResolvedValue({
+      data: { contentType: 'video/mp4', size: 100 },
+      error: null,
+    })
+    signMedia
+      .mockReset()
+      .mockResolvedValue({ data: { signedUrl: downloadUrl }, error: null })
+  })
+
+  it('returns an expiring download of the exact draft video before approval', async () => {
+    const result = await transfer()
+    expect(result.result.structuredContent).toEqual({
+      video: {
+        id,
+        revision,
+        fileName: 'Synthetic cut.mp4',
+        mimeType: 'video/mp4',
+        downloadUrl,
+        expiresInSeconds: 300,
+      },
+    })
+    expect(signMedia).toHaveBeenCalledTimes(1)
+    expect(signMedia).toHaveBeenCalledWith(path, 300, {
+      download: 'Synthetic cut.mp4',
+    })
+  })
+
+  it('refuses stale revisions, photos, and invalid MP4 metadata without signing', async () => {
+    const stale = await transfer({ id, revision: sourceRevision })
+    expect(stale.result).toMatchObject({ isError: true })
+
+    publishingDraft.mockResolvedValueOnce({
+      data: { ...row, media_kind: 'photo' },
+      error: null,
+    })
+    const photo = await transfer()
+    expect(photo.result).toMatchObject({ isError: true })
+
+    storageInfo.mockResolvedValueOnce({
+      data: { contentType: 'text/html', size: 100 },
+      error: null,
+    })
+    const wrongFile = await transfer()
+    expect(wrongFile.result).toMatchObject({ isError: true })
+    expect(signMedia).not.toHaveBeenCalled()
+  })
+
+  it('requires the existing publishing grant before reading the asset', async () => {
+    authorization.scopes = ['business:read']
+    const result = await transfer()
+    expect(result.result).toMatchObject({ isError: true })
+    expect(publishingDraft).not.toHaveBeenCalled()
+    expect(signMedia).not.toHaveBeenCalled()
   })
 })
