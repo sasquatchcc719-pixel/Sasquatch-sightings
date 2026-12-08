@@ -3,7 +3,7 @@ import {
   canAuthorize,
   MetaPublishingAccessError,
 } from './authorization'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createAdminClient } from '@/supabase/server'
 import { getDailyEdit, sourcesStillCleared } from '@/lib/daily-edit/store'
 import { DAILY_EDIT_BUCKET } from '@/lib/daily-edit/shared'
@@ -586,14 +586,58 @@ export async function approvePublishingDraft(
   owner: string,
 ) {
   const { row } = await approvalCandidate(db, id, revision)
+  return saveApproval(db, row, owner)
+}
+
+async function saveApproval(db: Db, row: Row, owner: string) {
   const updated = await change(db, row, {
     status: 'approved',
-    approved_revision: revision,
+    approved_revision: row.revision,
     approved_by: owner,
     approved_at: new Date().toISOString(),
   })
   if (!updated) throw new PublishingError('The draft changed.', 409)
   return view(updated)
+}
+
+export async function approvePublishingDraftFromChat(
+  db: Db,
+  input: {
+    id: string
+    revision: string
+    destinationRevision: string
+    test: boolean
+    ownerMessage: string
+  },
+  owner: string,
+  clientId: string,
+) {
+  const { row, target } = await approvalCandidate(db, input.id, input.revision)
+  if (
+    row.test_mode !== input.test ||
+    target.revision !== input.destinationRevision
+  )
+    throw new PublishingError(
+      'Review the exact draft and destination again.',
+      409,
+    )
+
+  const { error } = await db.from('mcp_action_audit').insert({
+    actor_user_id: owner,
+    action_type: 'publishing_approval_relay',
+    status: 'requested',
+    target_ids: {
+      draft_id: row.id,
+      draft_revision: row.revision,
+      destination_revision: target.revision,
+    },
+    payload_hash: createHash('sha256')
+      .update(JSON.stringify(input))
+      .digest('hex'),
+    result: { source: 'chat_relay', client_id: clientId, test: row.test_mode },
+  })
+  dbError(error)
+  return saveApproval(db, row, owner)
 }
 
 export async function requestPublishing(

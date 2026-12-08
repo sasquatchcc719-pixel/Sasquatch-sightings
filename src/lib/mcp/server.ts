@@ -1,4 +1,5 @@
 import {
+  approvePublishingDraftFromChat,
   channelsForPublishing,
   getPublishingDraft,
   getPublishingVideoForChat,
@@ -680,6 +681,12 @@ const channelView = z.object({
   credentialsReady: z.boolean(),
 })
 const publishingResult = z.object({ draft: draftViewSchema })
+const publishingChatApprovalInput = draftRef.extend({
+  destinationRevision: z.uuid(),
+  test: z.boolean(),
+  ownerApproved: z.literal(true),
+  ownerMessage: z.string().trim().min(1).max(500),
+})
 const finishedVideoChecksum = z.string().regex(/^[0-9a-f]{64}$/)
 const finishedVideoUploadTool = z.object({
   title: z.string().trim().min(1).max(100),
@@ -2050,6 +2057,26 @@ const toolDefinitions: ToolDefinition[] = [
         extra,
       )
       return 'resultType' in result ? result : toolResult(result)
+    },
+  },
+  {
+    name: 'record_publishing_chat_approval',
+    title: 'Record Charles’s explicit approval from this chat',
+    description:
+      'After showing Charles the exact saved media, caption, and destination, use this only when he explicitly approves that version in his own message in this chat. Use the reviewed draft ID, draft revision, destination revision, and test flag. Pass the approving words from his direct message as ownerMessage. An earlier instruction, request to prepare or test, silence, or your own assessment is not approval. This relays his decision and only marks the exact draft approved. It never schedules or publishes. If the result is unclear, read the exact draft before retrying. Requires content:publish.',
+    inputSchema: publishingChatApprovalInput,
+    outputSchema: publishingResult,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      return toolResult({
+        draft: await approvePublishingDraftFromChat(
+          createAdminClient(),
+          publishingChatApprovalInput.parse(input),
+          actor.subject,
+          authInfo(extra).clientId,
+        ),
+      })
     },
   },
   {

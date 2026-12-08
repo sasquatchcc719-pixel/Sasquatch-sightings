@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { AuthInfo } from '@modelcontextprotocol/server'
 
@@ -32,6 +32,15 @@ const rpc = vi.fn().mockResolvedValue({
   error: null,
 })
 const publishingDraft = vi.fn()
+const publishingUpdateResult = vi.fn()
+const publishingUpdate = vi.fn(() => {
+  const query = {
+    eq: () => query,
+    select: () => ({ maybeSingle: publishingUpdateResult }),
+  }
+  return query
+})
+const approvalAudit = vi.fn()
 const storageInfo = vi.fn()
 const signMedia = vi.fn()
 
@@ -39,9 +48,12 @@ vi.mock('@/supabase/server', () => ({
   createAdminClient: () => ({
     rpc,
     from: (table: string) => ({
-      insert,
+      insert: table === 'mcp_action_audit' ? approvalAudit : insert,
       ...(table === 'content_publishing_drafts'
-        ? { select: () => ({ eq: () => ({ maybeSingle: publishingDraft }) }) }
+        ? {
+            select: () => ({ eq: () => ({ maybeSingle: publishingDraft }) }),
+            update: publishingUpdate,
+          }
         : {}),
     }),
     storage: {
@@ -92,6 +104,26 @@ const modernMeta = {
     version: '1',
   },
   'io.modelcontextprotocol/clientCapabilities': {},
+}
+
+async function callTool(name: string, args: Record<string, unknown>) {
+  return rpcPayload(
+    await POST(
+      request(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: args, _meta: modernMeta },
+        },
+        {
+          'MCP-Protocol-Version': '2026-07-28',
+          'MCP-Method': 'tools/call',
+          'MCP-Name': name,
+        },
+      ),
+    ),
+  )
 }
 
 describe('/mcp authentication', () => {
@@ -310,23 +342,7 @@ describe('finished video transfer to chat', () => {
   }
 
   async function transfer(ref = { id, revision }) {
-    return rpcPayload(
-      await POST(
-        request(
-          {
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/call',
-            params: { name, arguments: ref, _meta: modernMeta },
-          },
-          {
-            'MCP-Protocol-Version': '2026-07-28',
-            'MCP-Method': 'tools/call',
-            'MCP-Name': name,
-          },
-        ),
-      ),
-    )
+    return callTool(name, ref)
   }
 
   beforeEach(() => {
@@ -385,5 +401,125 @@ describe('finished video transfer to chat', () => {
     expect(result.result).toMatchObject({ isError: true })
     expect(publishingDraft).not.toHaveBeenCalled()
     expect(signMedia).not.toHaveBeenCalled()
+  })
+})
+
+describe('publishing approval relayed from chat', () => {
+  const name = 'record_publishing_chat_approval'
+  const id = 'aec1cc05-a7ec-4434-8606-2ed31209111b'
+  const revision = 'fe35fa35-2bcb-4544-8ea3-e88b73332925'
+  const destinationRevision = 'e0cc43d9-791f-41df-8de2-1f49ca8feea8'
+  const approval = {
+    id,
+    revision,
+    destinationRevision,
+    test: true,
+    ownerApproved: true,
+    ownerMessage: 'I approve this private mock draft.',
+  }
+  const mockDraft = {
+    id,
+    revision,
+    version: 0,
+    source_date: '2026-12-08',
+    test_mode: true,
+    channel: 'youtube',
+    media_kind: 'video',
+    media_path: 'publishing-mock/sample.mp4',
+    visibility: 'private',
+    title: 'Synthetic draft',
+    caption: 'Private mock review only.',
+    link: null,
+    destination: {
+      revision: destinationRevision,
+      mode: 'mock',
+      channelLabel: 'YouTube',
+      accountId: 'mock-youtube',
+      accountLabel: 'Mock YouTube business account',
+      composerUrl: 'https://studio.youtube.com',
+    },
+    status: 'draft',
+    scheduled_at: null,
+    platform_id: null,
+    permalink: null,
+    message: null,
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('SIGHTINGS_PUBLISHING_ALLOW_MOCK', 'true')
+    authorization.scopes = ['business:read', 'content:publish']
+    publishingDraft
+      .mockReset()
+      .mockResolvedValue({ data: mockDraft, error: null })
+    publishingUpdate.mockClear()
+    publishingUpdateResult.mockReset().mockResolvedValue({
+      data: { ...mockDraft, status: 'approved' },
+      error: null,
+    })
+    approvalAudit.mockReset().mockResolvedValue({ error: null })
+  })
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('audits the relay and approves the exact mock revision without scheduling', async () => {
+    const result = await callTool(name, approval)
+    expect(result.result.structuredContent.draft).toMatchObject({
+      id,
+      revision,
+      status: 'approved',
+      schedule: null,
+      platformId: null,
+    })
+    expect(approvalAudit).toHaveBeenCalledWith({
+      actor_user_id: owner,
+      action_type: 'publishing_approval_relay',
+      status: 'requested',
+      target_ids: {
+        draft_id: id,
+        draft_revision: revision,
+        destination_revision: destinationRevision,
+      },
+      payload_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      result: { source: 'chat_relay', client_id: 'chatgpt-test', test: true },
+    })
+    expect(publishingUpdate.mock.calls).toEqual([
+      [
+        {
+          status: 'approved',
+          approved_revision: revision,
+          approved_by: owner,
+          approved_at: expect.any(String),
+          updated_at: expect.any(String),
+          version: 1,
+        },
+      ],
+    ])
+  })
+
+  it('rejects a decline, stale draft, changed destination, or mock/live mismatch', async () => {
+    for (const changed of [
+      { ownerApproved: false },
+      { revision: destinationRevision },
+      { destinationRevision: revision },
+      { test: false },
+    ]) {
+      const result = await callTool(name, { ...approval, ...changed })
+      expect(result.result).toMatchObject({ isError: true })
+    }
+    expect(approvalAudit).not.toHaveBeenCalled()
+    expect(publishingUpdate).not.toHaveBeenCalled()
+  })
+
+  it('requires publishing access and preserves the draft if the audit fails', async () => {
+    authorization.scopes = ['business:read']
+    const denied = await callTool(name, approval)
+    expect(denied.result).toMatchObject({ isError: true })
+    expect(publishingDraft).not.toHaveBeenCalled()
+
+    authorization.scopes = ['business:read', 'content:publish']
+    approvalAudit.mockResolvedValueOnce({ error: { code: 'test-error' } })
+    const failed = await callTool(name, approval)
+    expect(failed.result).toMatchObject({ isError: true })
+    expect(publishingUpdate).not.toHaveBeenCalled()
   })
 })

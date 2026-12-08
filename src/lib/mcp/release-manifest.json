@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -76,6 +76,7 @@
     "review_publishing_drafts_in_chat",
     "get_publishing_video_for_chat",
     "request_owner_draft_confirmation",
+    "record_publishing_chat_approval",
     "approve_publishing_from_card",
     "request_publishing_telegram_review",
     "get_publishing_telegram_review",
