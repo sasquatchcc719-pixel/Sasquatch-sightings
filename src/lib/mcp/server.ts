@@ -60,6 +60,12 @@ import {
   dailyEditView,
   draftFieldNotes,
 } from '@/lib/daily-edit/store'
+import {
+  createThumbnailReferenceUpload,
+  makeStandaloneThumbnail,
+  standaloneThumbnailInput,
+  standaloneThumbnailOutput,
+} from '@/lib/daily-edit/standalone-thumbnail'
 import { startDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
 import { cutawayCatalogItem, listCutaways } from '@/lib/daily-edit/cutaways'
@@ -1761,10 +1767,51 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'get_private_thumbnail_image_upload',
+    title: 'Get a private upload link for a thumbnail reference image',
+    description:
+      'Use when your reference image already exists in your cloud workspace. Convert it to JPEG if needed, PUT the image bytes to the temporary upload URL with Content-Type image/jpeg, then call generate_youtube_thumbnail with the returned key as imageUpload. Keep the temporary URL out of chat. Requires content:edit.',
+    inputSchema: z.object({}),
+    outputSchema: z.object({
+      key: z.uuid(),
+      uploadUrl: z.url(),
+      contentType: z.literal('image/jpeg'),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(_input, extra) {
+      const actor = contentActor(extra)
+      return toolResult(
+        await createThumbnailReferenceUpload(
+          createAdminClient(),
+          actor.subject,
+        ),
+      )
+    },
+  },
+  {
+    name: 'generate_youtube_thumbnail',
+    title: 'Make a private YouTube thumbnail from your image or finished video',
+    description:
+      'Make a private thumbnail using one of: a ChatGPT JPEG, PNG, or WebP attachment in file; a JPEG you uploaded from your cloud workspace in imageUpload; or an exact saved MP4 key from list_finished_publishing_videos in finishedVideo. For MP4 optionally pass at in seconds. Supply a short headline, optional creative brief, and landscape or short format. Use nano-banana to require that generator, auto to allow the template fallback, or template for the built-in cover. Returns an inline preview and a short-lived JPEG download. Requires content:edit.',
+    inputSchema: standaloneThumbnailInput,
+    outputSchema: standaloneThumbnailOutput,
+    meta: { 'openai/fileParams': ['file'] },
+    annotations: { ...stateChangeAnnotations, openWorldHint: true },
+    async handler(input, extra) {
+      const actor = contentActor(extra)
+      const { jpeg, view } = await makeStandaloneThumbnail(
+        createAdminClient(),
+        actor.subject,
+        standaloneThumbnailInput.parse(input),
+      )
+      return toolResult(view, jpeg.toString('base64'))
+    },
+  },
+  {
     name: 'get_daily_edit_youtube_thumbnail',
     title: 'Preview a private YouTube thumbnail for a Daily Edit',
     description:
-      'Show the finished YouTube cover as an image from the exact Daily Edit revision. Use landscape for a regular video and short for a YouTube Short. Request a temporary JPEG download only after approval. Requires content:edit.',
+      'Show the finished YouTube cover as an image from the exact Daily Edit revision. For your own reference image or a finished MP4 outside Daily Edit, use generate_youtube_thumbnail. Use landscape for a regular video and short for a YouTube Short. Request a temporary JPEG download only after approval. Requires content:edit.',
     inputSchema: z.object({
       date: dateSchema,
       revision: z.uuid(),
@@ -2016,7 +2063,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'list_finished_publishing_videos',
     title: 'List finished videos uploaded to the publishing queue',
     description:
-      'List private finished-video uploads by title. Use the returned date and key as finishedVideo in prepare_publishing_draft. Requires content:publish.',
+      'List private finished-video uploads by title. Use the returned key for generate_youtube_thumbnail or the date and key for prepare_publishing_draft. Requires content:publish.',
     inputSchema: z.object({}),
     outputSchema: z.object({ videos: z.array(finishedVideoSchema) }),
     async handler(_input, extra) {

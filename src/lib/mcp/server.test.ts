@@ -10,12 +10,17 @@ const thumbnailMocks = vi.hoisted(() => ({
   view: vi.fn(),
   download: vi.fn(),
   sign: vi.fn(),
+  makeStandalone: vi.fn(),
 }))
 
 vi.mock('@/lib/daily-edit/store', async (original) => ({
   ...(await original<typeof import('@/lib/daily-edit/store')>()),
   getDailyEdit: thumbnailMocks.get,
   dailyEditView: thumbnailMocks.view,
+}))
+vi.mock('@/lib/daily-edit/standalone-thumbnail', async (original) => ({
+  ...(await original<typeof import('@/lib/daily-edit/standalone-thumbnail')>()),
+  makeStandaloneThumbnail: thumbnailMocks.makeStandalone,
 }))
 vi.mock('@/supabase/server', async (original) => ({
   ...(await original<typeof import('@/supabase/server')>()),
@@ -161,6 +166,64 @@ describe('Sasquatch read-only MCP server', () => {
     thumbnailMocks.view.mockResolvedValue({ status: 'held', plan: null })
     expect((await call()).isError).toBe(true)
     expect(thumbnailMocks.download).toHaveBeenCalledOnce()
+  })
+
+  it('accepts native image attachments in the standalone thumbnail tool', async () => {
+    const name = 'generate_youtube_thumbnail'
+    const args = {
+      format: 'landscape',
+      headline: 'See the fan',
+      file: {
+        file_id: 'image-ref',
+        download_url: 'https://files.oaiusercontent.com/test.png',
+      },
+    }
+    const denied = await connectedClient(['business:read'])
+    const client = await connectedClient(['business:read', 'content:edit'])
+    const { tools } = await client.listTools()
+    expect(
+      tools.find((tool) => tool.name === name)?._meta?.['openai/fileParams'],
+    ).toEqual(['file'])
+    expect((await denied.callTool({ name, arguments: args })).isError).toBe(
+      true,
+    )
+    expect(
+      (
+        await client.callTool({
+          name,
+          arguments: {
+            ...args,
+            imageUpload: '04930d51-e1e6-4cac-8eb5-19789d57ff08',
+          },
+        })
+      ).isError,
+    ).toBe(true)
+    expect(thumbnailMocks.makeStandalone).not.toHaveBeenCalled()
+    thumbnailMocks.makeStandalone.mockResolvedValue({
+      jpeg: Buffer.from('jpeg'),
+      view: {
+        source: 'nano-banana',
+        format: 'landscape',
+        downloadUrl: 'https://private.example.test/cover',
+        expiresIn: 300,
+      },
+    })
+    expect(await client.callTool({ name, arguments: args })).toMatchObject({
+      structuredContent: {
+        source: 'nano-banana',
+        format: 'landscape',
+        expiresIn: 300,
+      },
+      content: [
+        { type: 'text' },
+        { type: 'image', mimeType: 'image/jpeg', data: 'anBlZw==' },
+      ],
+    })
+    expect(thumbnailMocks.makeStandalone).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-owner',
+      args,
+    )
   })
 
   it('offers private Daily Edit tools with owner-scoped access', async () => {
