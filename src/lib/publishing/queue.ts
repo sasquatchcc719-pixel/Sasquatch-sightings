@@ -548,17 +548,44 @@ export async function preparePublishingDraft(
   return view(inserted.data as Row)
 }
 
+async function approvalCandidate(db: Db, id: string, revision: string) {
+  const row = await getRow(db, id)
+  if (row.revision !== revision || row.status !== 'draft')
+    throw new PublishingError('Review the current draft before approving.', 409)
+  await revalidateMedia(db, row)
+  const target = await revalidateDestination(db, row)
+  return { row, target }
+}
+
+export async function publishingApprovalSnapshot(
+  db: Db,
+  id: string,
+  revision: string,
+) {
+  const { row, target } = await approvalCandidate(db, id, revision)
+  return {
+    test: row.test_mode,
+    item: {
+      id: row.id,
+      revision: row.revision,
+      channel: row.channel,
+      destination: target,
+      mediaPath: row.media_path,
+      mediaKind: row.media_kind,
+      title: row.title,
+      caption: row.caption,
+      link: row.link,
+    },
+  }
+}
+
 export async function approvePublishingDraft(
   db: Db,
   id: string,
   revision: string,
   owner: string,
 ) {
-  const row = await getRow(db, id)
-  if (row.revision !== revision || row.status !== 'draft')
-    throw new PublishingError('Review the current draft before approving.', 409)
-  await revalidateMedia(db, row)
-  await revalidateDestination(db, row)
+  const { row } = await approvalCandidate(db, id, revision)
   const updated = await change(db, row, {
     status: 'approved',
     approved_revision: revision,

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   rememberRelayGroup: vi.fn(),
   relayTopicReplyToSms: vi.fn(),
+  publishingCallback: vi.fn(),
 }))
 
 vi.mock('@/supabase/server', () => ({
@@ -25,6 +26,10 @@ vi.mock('@/lib/ops/tomorrow-fill', () => ({
 
 vi.mock('@/lib/ops/commercial-ach-approval', () => ({
   handleCommercialAchTelegramCallback: vi.fn().mockResolvedValue(false),
+}))
+
+vi.mock('@/lib/publishing/telegram-review', () => ({
+  handlePublishingTelegramCallback: mocks.publishingCallback,
 }))
 
 import { POST } from './route'
@@ -81,6 +86,50 @@ describe('Telegram relay webhook', () => {
     const response = await POST(request)
 
     expect(response.status).toBe(200)
+    expect(mocks.relayTopicReplyToSms).not.toHaveBeenCalled()
+  })
+
+  it('routes the publishing prefix only after verifying the Telegram webhook secret', async () => {
+    const request = (secret: string) =>
+      new NextRequest(
+        'https://sightings.sasquatchcarpet.com/api/telegram/relay',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-telegram-bot-api-secret-token': secret,
+          },
+          body: JSON.stringify({
+            callback_query: {
+              id: 'mock-callback',
+              data: 'pr:a:mock',
+              from: { id: 42 },
+              message: {
+                message_id: 7,
+                chat: { id: 42, type: 'private' },
+                forward_origin: { type: 'user' },
+              },
+            },
+          }),
+        },
+      )
+    expect((await POST(request('wrong-secret'))).status).toBe(401)
+    expect(mocks.publishingCallback).not.toHaveBeenCalled()
+    expect((await POST(request('test-relay-secret'))).status).toBe(200)
+    expect(mocks.publishingCallback).toHaveBeenCalledTimes(1)
+    expect(mocks.publishingCallback).toHaveBeenCalledWith(
+      {},
+      {
+        id: 'mock-callback',
+        data: 'pr:a:mock',
+        userId: 42,
+        chatId: 42,
+        chatType: 'private',
+        messageId: 7,
+        forwarded: true,
+        inaccessible: false,
+      },
+    )
     expect(mocks.relayTopicReplyToSms).not.toHaveBeenCalled()
   })
 })

@@ -19,6 +19,12 @@ import {
 } from '@/lib/publishing/chat-review'
 import { chatReviewCard } from '@/lib/publishing/chat-review-card'
 import {
+  getPublishingTelegramReview,
+  requestPublishingTelegramReview,
+  telegramReviewInput,
+  telegramReviewReceipt,
+} from '@/lib/publishing/telegram-review'
+import {
   chatConfirmationResult,
   publishingRequestState,
   requestDraftConfirmation,
@@ -2044,10 +2050,47 @@ const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    name: 'request_publishing_telegram_review',
+    title: 'Ask Charles to approve two exact drafts in private Telegram',
+    description:
+      'Preferred when Charles asks for Telegram review. Send the shared finished video once, with both exact captions and business destinations, to the verified owner’s private chat. Use only on an explicit owner request for those drafts. Approve both drafts and Skip are separate options. Approval never schedules or publishes. Use a synthetic private mock only when asked to test. Requires content:publish.',
+    inputSchema: telegramReviewInput,
+    outputSchema: z.object({ review: telegramReviewReceipt }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      return toolResult({
+        review: await requestPublishingTelegramReview(
+          createAdminClient(),
+          actor.subject,
+          telegramReviewInput.parse(input),
+        ),
+      })
+    },
+  },
+  {
+    name: 'get_publishing_telegram_review',
+    title: 'Check the owner’s private Telegram review decision',
+    description:
+      'Read the exact draft revisions and whether Charles approved, skipped, or needs to review again. Pending means no approval. Approved means the owner approved both exact drafts for later use. Do not publish without a separate explicit owner instruction. Requires content:publish.',
+    inputSchema: publicDraftKey,
+    outputSchema: z.object({ review: telegramReviewReceipt }),
+    async handler(input, extra) {
+      const actor = publishingActor(extra)
+      return toolResult({
+        review: await getPublishingTelegramReview(
+          createAdminClient(),
+          actor.subject,
+          publicDraftKey.parse(input).id,
+        ),
+      })
+    },
+  },
+  {
     name: 'publish_approved_draft',
     title: 'Publish or schedule an owner-approved channel draft',
     description:
-      'Ask Sightings to deliver the exact owner-approved ID and revision. Omit at to queue now or provide an ISO date and time with timezone. Use the returned status and check the receipt. Manual channels return a posting pack. Mock drafts never reach a real provider. Requires content:publish.',
+      'Only after a separate explicit owner instruction to post, ask Sightings to deliver the exact owner-approved ID and revision. Approval alone is not a request to publish. Omit at to queue now or provide an ISO date and time with timezone. Use the returned status and check the receipt. Manual channels return a posting pack. Mock drafts never reach a real provider. Requires content:publish.',
     inputSchema: runInput,
     outputSchema: publishingResult,
     annotations: stateChangeAnnotations,

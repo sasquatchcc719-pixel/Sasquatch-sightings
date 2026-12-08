@@ -10,6 +10,8 @@ import {
 } from '@/lib/telegram/relay'
 import { handleTomorrowFillTelegramCallback } from '@/lib/ops/tomorrow-fill'
 import { handleCommercialAchTelegramCallback } from '@/lib/ops/commercial-ach-approval'
+import { answerTelegramCallback } from '@/lib/telegram'
+import { handlePublishingTelegramCallback } from '@/lib/publishing/telegram-review'
 
 export const maxDuration = 30
 
@@ -40,6 +42,10 @@ type TgMessage = {
   text?: string
   message_thread_id?: number
   is_topic_message?: boolean
+  date?: number
+  forward_origin?: unknown
+  forward_date?: number
+  is_automatic_forward?: boolean
   // Service-message markers we must ignore (topic created/closed, etc.)
   forum_topic_created?: unknown
   forum_topic_edited?: unknown
@@ -100,6 +106,35 @@ export async function POST(request: NextRequest) {
       callbackMessage &&
       typeof callbackMessage.message_id === 'number'
     ) {
+      if (callback.data.startsWith('pr:')) {
+        try {
+          await handlePublishingTelegramCallback(supabase, {
+            id: callback.id,
+            data: callback.data,
+            userId: callback.from.is_bot ? 0 : callback.from.id,
+            chatId: callbackMessage.chat.id,
+            chatType: callbackMessage.chat.type,
+            messageId: callbackMessage.message_id,
+            forwarded: Boolean(
+              callbackMessage.forward_origin ||
+              callbackMessage.forward_date ||
+              callbackMessage.is_automatic_forward,
+            ),
+            inaccessible: callbackMessage.date === 0,
+          })
+        } catch (error) {
+          console.error(
+            '[relay] Publishing review callback failed',
+            error instanceof Error ? error.name : 'UnknownError',
+          )
+          await answerTelegramCallback(
+            callback.id,
+            'The decision could not be confirmed. Check the review receipt before retrying.',
+            true,
+          )
+        }
+        return ok
+      }
       const achHandled = await handleCommercialAchTelegramCallback({
         callbackQueryId: callback.id,
         callbackData: callback.data,
