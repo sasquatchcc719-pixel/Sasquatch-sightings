@@ -45,6 +45,45 @@ export const MAX_TIMED_TEXT_LENGTH = 64
 export const MAX_EDIT_HOOK_LENGTH = 55
 export const MAX_EDIT_TAKEAWAY_LENGTH = 85
 export const MAX_POST_CAPTION_LENGTH = 800
+export const MAX_VOICEOVER_LENGTH = 240
+export const voiceoverVoice = z.enum([
+  'meridian',
+  'gleam',
+  'vesper',
+  'marin',
+  'pearl',
+  'cedar',
+])
+export type VoiceoverVoice = z.infer<typeof voiceoverVoice>
+export const voiceoverVoiceLabels: Record<VoiceoverVoice, string> = {
+  meridian: 'Meridian · Harry’s phone voice',
+  gleam: 'Gleam',
+  vesper: 'Vesper',
+  marin: 'Marin',
+  pearl: 'Pearl',
+  cedar: 'Cedar',
+}
+export const voiceoverInput = z.object({
+  script: z.string().trim().min(1).max(MAX_VOICEOVER_LENGTH),
+  voice: voiceoverVoice.default('meridian'),
+  at: z.number().min(0).max(MAX_EDIT_DURATION),
+})
+export type VoiceoverInput = z.infer<typeof voiceoverInput>
+const voiceoverTake = z.object({
+  revision: z.uuid(),
+  id: z.uuid(),
+  duration: z.number().positive().max(MAX_EDIT_DURATION),
+})
+export type VoiceoverTake = z.infer<typeof voiceoverTake>
+export function voiceoverTakePath(
+  date: string,
+  { revision, id }: VoiceoverTake,
+) {
+  return `narration/${date}/${revision}/${id}.mp3`
+}
+export const voiceoverView = voiceoverInput.extend({
+  duration: voiceoverTake.shape.duration.optional(),
+})
 export const textEntrance = z.enum([
   'none',
   'drop',
@@ -117,6 +156,10 @@ export const dailyEditPlan = z.object({
   frames: frameChanges.optional(),
   dissolves: dissolveTimes.optional(),
   timedText: timedText.optional(),
+  voiceover: voiceoverInput
+    .extend({ take: voiceoverTake.optional() })
+    .nullable()
+    .optional(),
   clipEffects: clipEffects.optional(),
   cutaway: editCutaway.nullable().optional(),
   brandCharacter: z.boolean().optional(),
@@ -192,6 +235,7 @@ export const dailyFramingInput = z.object({
   thumbnailBrief: youtubeCoverBrief.optional(),
   brandCharacter: z.boolean().optional(),
   timedText: timedText.optional(),
+  voiceover: voiceoverInput.nullable().optional(),
   clipEffects: clipEffects.optional(),
   cutaway: editCutaway.nullable().optional(),
   story: z
@@ -285,6 +329,7 @@ export type DailyEditView = {
         frames: FrameChange[]
         dissolves: number[]
         timedText: TimedText[]
+        voiceover?: z.infer<typeof voiceoverView>
         clipEffects: ClipEffect[]
         cutaway: EditCutaway | null
         hasThumbnails?: boolean

@@ -155,6 +155,80 @@ describe('daily edit approval boundary', () => {
     expect(mocks.sign).not.toHaveBeenCalled()
   })
 
+  it('signs only the saved narration for the current cleared draft', async () => {
+    const voiceover = new NextRequest(`${path}&media=${revision}&voiceover=1`)
+    expect((await GET(voiceover)).status).toBe(404)
+    const take = {
+      revision,
+      id: '8ac49f93-c56e-419a-b549-e02803dda44c',
+      duration: 2.5,
+    }
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan: { decision: 'video', voiceover: { take } },
+    })
+    expect((await GET(voiceover)).status).toBe(307)
+    expect(mocks.sign).toHaveBeenCalledWith(
+      `narration/2026-12-03/${take.revision}/${take.id}.mp3`,
+      60,
+    )
+    mocks.cleared.mockResolvedValue(false)
+    expect((await GET(voiceover)).status).toBe(404)
+    expect(mocks.sign).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses the narration when moving it and requests a new take when the voice changes', async () => {
+    const take = {
+      revision,
+      id: '8ac49f93-c56e-419a-b549-e02803dda44c',
+      duration: 3,
+    }
+    const voiceover = {
+      script: 'Watch the first pass.',
+      voice: 'meridian',
+      at: 1,
+    }
+    const plan = {
+      decision: 'video',
+      layout: 'full',
+      hook: 'Hook',
+      takeaway: 'Takeaway',
+      caption: 'Caption',
+      reason: 'Job footage.',
+      track: null,
+      shots: [{ asset: 0, start: 0, end: 8 }],
+      voiceover: { ...voiceover, take },
+    }
+    mocks.get.mockResolvedValue({
+      ...row,
+      plan,
+      posts: {},
+      service_date: '2026-12-03',
+    })
+    const edit = (newVoiceover: object | null) =>
+      POST(
+        command('rerender', {
+          layout: 'full',
+          removeMusic: true,
+          voiceover: newVoiceover,
+        }),
+      )
+    expect((await edit({ ...voiceover, at: 6 })).status).toBe(400)
+    expect((await edit({ ...voiceover, at: 2 })).status).toBe(202)
+    expect(mocks.update.mock.lastCall?.[2].plan.voiceover).toEqual({
+      ...voiceover,
+      at: 2,
+      take,
+    })
+    expect((await edit({ ...voiceover, voice: 'cedar' })).status).toBe(202)
+    expect(mocks.update.mock.lastCall?.[2].plan.voiceover).toEqual({
+      ...voiceover,
+      voice: 'cedar',
+    })
+    expect((await edit(null)).status).toBe(202)
+    expect(mocks.update.mock.lastCall?.[2].plan.voiceover).toBeNull()
+  })
+
   it('queues framing and transition changes and keeps the original shots and words', async () => {
     const plan = {
       decision: 'video',

@@ -348,9 +348,12 @@ export async function renderEdit(
   logoPath: string,
   musicPath?: string,
   cutawayAsset?: LocalAsset,
+  voiceoverPath?: string,
 ) {
   if (plan.cutaway && !cutawayAsset)
     throw new Error('The selected cutaway is missing.')
+  if (plan.voiceover && (!plan.voiceover.take || !voiceoverPath))
+    throw new Error('The selected voiceover is missing.')
   const logo = await sharp(logoPath)
     .trim()
     .resize({ width: 175, height: 65, fit: 'inside' })
@@ -485,37 +488,62 @@ export async function renderEdit(
     ? join(dirname(logoPath), DAILY_EDIT_CHARACTER_PATH)
     : null
   const filters = windows.length ? [dissolveFilter(windows, frameCount)] : []
+  const mapVideo = windows.length || characterPath ? '[v]' : '0:v:0'
+  let audioMap: string[]
   if (characterPath) {
-    const character = musicPath ? '2:v' : '1:v'
+    const character = `${1 + Number(!!musicPath) + Number(!!voiceoverPath)}:v`
     const base = windows.length ? 'v' : '0:v'
     filters.push(
       `[${character}]scale=-1:106[mascot]`,
       `[${base}][mascot]overlay=x=main_w-overlay_w-42:y=40:enable='gte(t,${duration - 2})'[branded]`,
     )
   }
-  const video = filters.length
-    ? [
-        '-filter_complex_threads',
-        '1',
-        '-filter_complex',
-        filters.join(';'),
-        '-map',
-        characterPath ? '[branded]' : '[v]',
-        '-frames:v',
-        String(frameCount),
-        ...encode,
-      ]
-    : ['-map', '0:v:0', '-c:v', 'copy']
-  const soundtrack = musicPath
-    ? [
-        '-map',
-        '1:a:0',
-        '-af',
-        `afade=t=in:d=0.12,afade=t=out:st=${Math.max(0, duration - 0.35)}:d=0.35,alimiter=limit=0.93:level=0`,
-        '-shortest',
-        ...audio,
-      ]
-    : ['-an']
+  const video = [
+    '-map',
+    characterPath ? '[branded]' : mapVideo,
+    ...(mapVideo === '0:v:0'
+      ? ['-c:v', 'copy']
+      : ['-frames:v', String(frameCount), ...encode]),
+  ]
+  const fades = `afade=t=in:d=0.12,afade=t=out:st=${Math.max(0, duration - 0.35)}:d=0.35`
+  const limiter = 'alimiter=limit=0.93:level=0:latency=1'
+  const voiceover = plan.voiceover
+  if (voiceoverPath && voiceover?.take) {
+    const voice = musicPath ? '2:a:0' : '1:a:0'
+    const startMs = Math.round(voiceover.at * 1000)
+    const end = startMs / 1000 + voiceover.take.duration
+    filters.push(
+      `[${voice}]adelay=${startMs}:all=1,apad,atrim=duration=${duration}[voice]`,
+    )
+    if (musicPath) {
+      const start = startMs / 1000
+      const ramp = '0.18'
+      const fadeDown = `min(1,max(0,1+(t-${start})/${ramp}))`
+      const fadeUp = `min(1,max(0,1+(${end}-t)/${ramp}))`
+      filters.push(
+        `[1:a:0]${fades},volume='1-0.76*${fadeDown}*${fadeUp}':eval=frame[bed]`,
+        `[voice][bed]amix=inputs=2:duration=first:normalize=0,${limiter}[mix]`,
+      )
+    }
+    audioMap = [
+      '-map',
+      musicPath ? '[mix]' : '[voice]',
+      '-t',
+      String(duration),
+      ...audio,
+    ]
+  } else {
+    audioMap = musicPath
+      ? [
+          '-map',
+          '1:a:0',
+          '-af',
+          `${fades},alimiter=limit=0.93:level=0`,
+          '-shortest',
+          ...audio,
+        ]
+      : ['-an']
+  }
   await convert(
     [
       '-f',
@@ -532,9 +560,13 @@ export async function renderEdit(
             ...input(musicPath),
           ]
         : []),
+      ...(voiceoverPath ? input(voiceoverPath) : []),
       ...(characterPath ? input(characterPath) : []),
+      ...(filters.length
+        ? ['-filter_complex_threads', '1', '-filter_complex', filters.join(';')]
+        : []),
       ...video,
-      ...soundtrack,
+      ...audioMap,
       '-map_metadata',
       '-1',
       '-map_chapters',
@@ -546,6 +578,34 @@ export async function renderEdit(
     cwd,
   )
   return { path, mime: 'video/mp4', extension: 'mp4' }
+}
+
+export async function encodeVoiceover(
+  cwd: string,
+  pcm: Buffer,
+  sampleRate: number,
+) {
+  const raw = join(cwd, 'narration.pcm')
+  const path = join(cwd, 'narration.mp3')
+  await writeFile(raw, pcm, { mode: 0o600 })
+  await convert(
+    [
+      '-f',
+      's16le',
+      '-ar',
+      String(sampleRate),
+      '-ac',
+      '1',
+      ...input(raw),
+      '-c:a',
+      'libmp3lame',
+      '-b:a',
+      '96k',
+      path,
+    ],
+    cwd,
+  )
+  return path
 }
 
 export async function videoPoster(cwd: string, path: string) {

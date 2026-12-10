@@ -5,11 +5,13 @@ import { queueDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
 import { listCutaways } from '@/lib/daily-edit/cutaways'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
+import { dailyEditLibraryBucket } from '@/lib/daily-edit/library-storage'
 import { createAdminClient } from '@/supabase/server'
 import {
   DAILY_EDIT_BUCKET,
   DAILY_EDIT_ROLES,
   dailyEditCommand,
+  voiceoverTakePath,
   youtubeCoverFormat,
   youtubeCoverPath,
 } from '@/lib/daily-edit/shared'
@@ -104,6 +106,16 @@ export async function GET(request: NextRequest) {
     }
     if (download && !cover.success && !(await hasSeasonalClearance(row)))
       return seasonalFailure()
+    if (!download && request.nextUrl.searchParams.has('voiceover')) {
+      const take = row.plan?.voiceover?.take
+      if (!take)
+        return failure('This voiceover is unavailable for review.', 404)
+      const { data, error } = await db.storage
+        .from(dailyEditLibraryBucket)
+        .createSignedUrl(voiceoverTakePath(date, take), 60)
+      if (error) throw error
+      return NextResponse.redirect(data.signedUrl, { headers })
+    }
     if (
       cover.success &&
       (row.plan?.decision !== 'video' || !row.plan.hasYouTubeCovers)

@@ -220,6 +220,14 @@ export async function dailyEditView(
             frames: plan.frames ?? [],
             dissolves: plan.dissolves ?? [],
             timedText: plan.timedText ?? [],
+            ...(plan.voiceover && {
+              voiceover: {
+                script: plan.voiceover.script,
+                voice: plan.voiceover.voice,
+                at: plan.voiceover.at,
+                duration: plan.voiceover.take?.duration,
+              },
+            }),
             clipEffects: plan.clipEffects ?? [],
             cutaway: plan.cutaway ?? null,
             hasThumbnails: plan.hasThumbnails ?? false,

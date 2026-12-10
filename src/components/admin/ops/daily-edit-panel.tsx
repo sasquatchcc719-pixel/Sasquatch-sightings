@@ -47,6 +47,8 @@ import {
   dailyEditLayoutLabels,
   textEntrance,
   textEntranceLabels,
+  voiceoverVoice,
+  voiceoverVoiceLabels,
   MAX_EDIT_DURATION,
   MAX_FRAME_CHANGES,
   MAX_TIMED_TEXT,
@@ -54,6 +56,7 @@ import {
   MAX_EDIT_HOOK_LENGTH,
   MAX_EDIT_TAKEAWAY_LENGTH,
   MAX_POST_CAPTION_LENGTH,
+  MAX_VOICEOVER_LENGTH,
   type ClipEffect,
   type DailyEditLayout,
   type DailyEditLibrary,
@@ -63,6 +66,7 @@ import {
   type EditCommand,
   type EditChange,
   type TimedText,
+  type VoiceoverInput,
 } from '@/lib/daily-edit/shared'
 
 const channels = {
@@ -71,7 +75,13 @@ const channels = {
   nextdoor: 'Nextdoor',
 } as const
 type Channel = keyof typeof channels
-type EditorSection = 'shots' | 'framing' | 'text' | 'audio' | 'cutaway'
+type EditorSection =
+  | 'shots'
+  | 'framing'
+  | 'text'
+  | 'audio'
+  | 'cutaway'
+  | 'voiceover'
 const emptyLibrary: DailyEditLibrary = { music: [], cutaways: [] }
 
 function FramingEditor({
@@ -151,6 +161,20 @@ function FramingEditor({
   const [musicStart, setMusicStart] = useState(plan.musicStart ?? 0)
   const [musicLength, setMusicLength] = useState<number>()
   const soundtrack = useRef<HTMLAudioElement>(null)
+  const sampleAudio = useRef<HTMLAudioElement>(null)
+  const takeAudio = useRef<HTMLAudioElement>(null)
+  const [voicePreviewError, setVoicePreviewError] = useState('')
+  const [voiceover, setVoiceover] = useState<VoiceoverInput>(
+    () => plan.voiceover ?? { script: '', voice: 'meridian', at: 0 },
+  )
+  const script = voiceover.script.trim()
+  const sameRead =
+    script === plan.voiceover?.script &&
+    voiceover.voice === plan.voiceover.voice
+  const voiceoverDuration = sameRead ? plan.voiceover?.duration : undefined
+  const voiceoverChanged = script
+    ? !sameRead || voiceover.at !== plan.voiceover?.at
+    : !!plan.voiceover
   const stopAudition = useRef<number | null>(null)
   const [dissolves, setDissolves] = useState(
     () =>
@@ -194,6 +218,7 @@ function FramingEditor({
     musicTrack !== plan.musicTrack ||
     JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) ||
     musicStart !== plan.musicStart ||
+    voiceoverChanged ||
     removeMusic !== plan.musicMuted ||
     !plan.dissolves.every((at) => dissolves.has(Math.round(at * EDIT_FPS))) ||
     dissolves.size !== plan.dissolves.length ||
@@ -255,6 +280,12 @@ function FramingEditor({
     musicLength === undefined
       ? undefined
       : Math.max(0, Math.floor((musicLength - duration) * 100) / 100)
+  const latestVoiceoverStart = Math.max(
+    0,
+    Math.floor((duration - (voiceoverDuration ?? 1 / EDIT_FPS)) * 1000) / 1000,
+  )
+  const canRender =
+    !busy && pending && duration >= 4 && duration <= MAX_EDIT_DURATION
 
   const mapTime = (time: number) => {
     const frame = Math.round(time * EDIT_FPS)
@@ -637,6 +668,20 @@ function FramingEditor({
     audition.start(cutPlaybackRanges(spans, center))
   }
 
+  function playVoiceSample() {
+    const audio = sampleAudio.current
+    if (!audio) return
+    setVoicePreviewError('')
+    audition.stop()
+    player.current?.pause()
+    soundtrack.current?.pause()
+    takeAudio.current?.pause()
+    audio.currentTime = 0
+    void audio
+      .play()
+      .catch(() => setVoicePreviewError('Could not play the voice preview.'))
+  }
+
   const tracks: TimelineTracks = {
     framing: [{ at: 0, layout: timelineLayout }, ...resultingFrames].map(
       ({ at, layout: frameLayout }, index) => {
@@ -754,6 +799,28 @@ function FramingEditor({
         onSelect: () => inspectItem('audio', 'soundtrack'),
       },
     ],
+    voiceover: [
+      {
+        id: 'voiceover',
+        label: script
+          ? `Voiceover · ${voiceoverVoiceLabels[voiceover.voice]}`
+          : 'Add voiceover',
+        display: script
+          ? voiceoverVoiceLabels[voiceover.voice]
+          : 'Add voiceover',
+        start: script ? Math.min(voiceover.at, latestVoiceoverStart) : 0,
+        end:
+          script && voiceoverDuration
+            ? Math.min(duration, voiceover.at + voiceoverDuration)
+            : duration,
+        onSelect: () =>
+          inspectItem(
+            'voiceover',
+            'voiceover',
+            script ? voiceover.at : undefined,
+          ),
+      },
+    ],
   }
 
   return (
@@ -798,6 +865,9 @@ function FramingEditor({
             cutaway,
           }),
           ...(musicTrack && musicTrack !== plan.musicTrack && { musicTrack }),
+          ...(voiceoverChanged && {
+            voiceover: script ? { ...voiceover, script } : null,
+          }),
           clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
           removeMusic,
           ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
@@ -811,6 +881,7 @@ function FramingEditor({
           tab === 'framing' ||
           tab === 'text' ||
           tab === 'audio' ||
+          tab === 'voiceover' ||
           tab === 'cutaway'
         ) {
           setSection(tab)
@@ -829,9 +900,7 @@ function FramingEditor({
         </div>
         <Button
           type="submit"
-          disabled={
-            busy || !pending || duration < 4 || duration > MAX_EDIT_DURATION
-          }
+          disabled={!canRender}
           className="bg-emerald-800 text-white hover:bg-emerald-900 dark:bg-emerald-300 dark:text-emerald-950 dark:hover:bg-emerald-200"
         >
           Render preview
@@ -890,6 +959,8 @@ function FramingEditor({
                     audition.advance(video.currentTime)
                 }}
                 onPlay={() => {
+                  sampleAudio.current?.pause()
+                  takeAudio.current?.pause()
                   setPlaying(true)
                   setRestoredPlayhead(null)
                 }}
@@ -1038,6 +1109,7 @@ function FramingEditor({
                 ['shots', 'Shots'],
                 ['framing', 'Frame'],
                 ['text', 'Text'],
+                ['voiceover', 'Voiceover'],
                 ['audio', 'Music'],
                 ['cutaway', 'Cutaway'],
               ] as const
@@ -1613,6 +1685,144 @@ function FramingEditor({
                 ))}
               </div>
             )}
+          </section>
+          <section
+            id="daily-edit-section-voiceover"
+            data-edit-section="voiceover"
+            hidden={section !== 'voiceover'}
+            className="space-y-3 p-3 sm:p-4"
+          >
+            <fieldset
+              id="edit-inspect-voiceover"
+              disabled={busy}
+              className="space-y-3"
+            >
+              <label className="grid gap-1 text-sm">
+                Narration voice
+                <select
+                  className={control}
+                  value={voiceover.voice}
+                  onChange={(event) => {
+                    sampleAudio.current?.pause()
+                    takeAudio.current?.pause()
+                    setVoicePreviewError('')
+                    setVoiceover({
+                      ...voiceover,
+                      voice: voiceoverVoice.parse(event.target.value),
+                    })
+                  }}
+                >
+                  {voiceoverVoice.options.map((voice) => (
+                    <option key={voice} value={voice}>
+                      {voiceoverVoiceLabels[voice]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={playVoiceSample}
+                >
+                  <Play aria-hidden="true" /> Preview voice
+                </Button>
+              </div>
+              <audio
+                ref={sampleAudio}
+                src={`/daily-edit-voices/${voiceover.voice}.mp3`}
+                preload="none"
+              />
+              {voiceoverDuration !== undefined && (
+                <audio
+                  ref={takeAudio}
+                  src={`${endpoint}&media=${revision}&voiceover=1`}
+                  preload="none"
+                  controls
+                  aria-label="Saved narration"
+                  className="w-full"
+                  onPlay={() => {
+                    sampleAudio.current?.pause()
+                    audition.stop()
+                    player.current?.pause()
+                    soundtrack.current?.pause()
+                  }}
+                />
+              )}
+              {voicePreviewError && (
+                <p role="status" className="text-muted-foreground text-xs">
+                  {voicePreviewError}
+                </p>
+              )}
+              <label className="grid gap-1 text-sm">
+                Script
+                <textarea
+                  className="border-input bg-background min-h-20 w-full rounded-md border px-2 py-1.5"
+                  value={voiceover.script}
+                  maxLength={MAX_VOICEOVER_LENGTH}
+                  placeholder="Watch what happens on the first pass."
+                  onChange={(event) =>
+                    setVoiceover({ ...voiceover, script: event.target.value })
+                  }
+                />
+              </label>
+              {script && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="grid gap-1 text-sm">
+                    Start (seconds)
+                    <input
+                      type="number"
+                      min={0}
+                      max={latestVoiceoverStart}
+                      step="any"
+                      required
+                      className={`${control} w-24`}
+                      value={voiceover.at}
+                      onChange={(event) =>
+                        setVoiceover({
+                          ...voiceover,
+                          at: Number(event.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const at = Math.min(
+                        timelinePlayhead ?? 0,
+                        latestVoiceoverStart,
+                      )
+                      setVoiceover({ ...voiceover, at: Number(at.toFixed(3)) })
+                    }}
+                  >
+                    Use playhead
+                  </Button>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!canRender || !script || sameRead}
+                >
+                  Generate voiceover
+                </Button>
+                {script && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setVoiceover({ ...voiceover, script: '' })}
+                  >
+                    Remove voiceover
+                  </Button>
+                )}
+              </div>
+            </fieldset>
           </section>
           <section
             id="daily-edit-section-audio"

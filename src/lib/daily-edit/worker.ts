@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -10,7 +10,12 @@ import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
 import { framingBounds } from './framing'
-import { stageLibraryAsset } from './library-storage'
+import { dailyEditLibraryBucket, stageLibraryAsset } from './library-storage'
+import {
+  generateNarration,
+  NarrationError,
+  voiceoverSampleRate,
+} from './live-narration'
 import {
   chooseMusicStart,
   makePlan,
@@ -19,6 +24,7 @@ import {
 } from './planner'
 import {
   framingPreview,
+  encodeVoiceover,
   inspectAsset,
   renderEdit,
   renderYouTubeCovers,
@@ -27,6 +33,7 @@ import {
 } from './render'
 import {
   DAILY_EDIT_BUCKET,
+  voiceoverTakePath,
   youtubeCoverPath,
   type YouTubeCoverFormat,
 } from './shared'
@@ -85,7 +92,9 @@ async function downloadAsset(
 export async function runDailyEdit(db: EditDb, row: EditRow) {
   const cwd = await mkdtemp(join(tmpdir(), 'sightings-daily-edit-'))
   const output = db.storage.from(DAILY_EDIT_BUCKET)
+  const narrationStorage = db.storage.from(dailyEditLibraryBucket)
   const uploaded: string[] = []
+  let uploadedNarration: string | undefined
   const finish = (patch: Partial<EditRow>) =>
     updateDailyEdit(db, row, { ...patch, claim_expires_at: null })
   try {
@@ -199,6 +208,48 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       ? await resolveCutaway(plan.cutaway, framingBounds(plan.shots).duration)
       : undefined
     if (cutaway) plan.cutaway = cutaway.cutaway
+    let voiceoverPath: string | undefined
+    if (plan.decision === 'video' && plan.voiceover) {
+      const voiceover = plan.voiceover
+      const take = voiceover.take
+      if (take) {
+        const { data, error } = await narrationStorage.download(
+          voiceoverTakePath(row.service_date, take),
+        )
+        if (error || !data)
+          throw new NarrationError('The saved voiceover could not be loaded.')
+        voiceoverPath = join(cwd, 'narration.mp3')
+        await writeFile(
+          voiceoverPath,
+          new Uint8Array(await data.arrayBuffer()),
+          { mode: 0o600 },
+        )
+      } else {
+        const pcm = await generateNarration(voiceover)
+        const duration = pcm.length / (2 * voiceoverSampleRate)
+        if (voiceover.at + duration > framingBounds(plan.shots).duration)
+          throw new NarrationError(
+            'The read was too long for this video. Shorten the script or start it earlier.',
+          )
+        voiceoverPath = await encodeVoiceover(cwd, pcm, voiceoverSampleRate)
+        voiceover.take = { revision: row.revision, id: randomUUID(), duration }
+        const path = voiceoverTakePath(row.service_date, voiceover.take)
+        const { error } = await narrationStorage.upload(
+          path,
+          await readFile(voiceoverPath),
+          {
+            contentType: 'audio/mpeg',
+            cacheControl: '0',
+            upsert: false,
+          },
+        )
+        if (error)
+          throw new NarrationError(
+            'The voiceover could not be saved. Try again.',
+          )
+        uploadedNarration = path
+      }
+    }
     const logoPath = join(process.cwd(), 'public/sasquatch-website-logo.png')
     const rendered = await renderEdit(
       cwd,
@@ -212,6 +263,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
             'video',
           )
         : undefined,
+      voiceoverPath,
     )
     const used = [...new Set(plan.shots.map(({ asset }) => asset))]
     const selected = used.map((asset) => ({
@@ -339,7 +391,10 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         })),
       },
     })
-    if (persisted) uploaded.length = 0
+    if (persisted) {
+      uploaded.length = 0
+      uploadedNarration = undefined
+    }
   } catch (error) {
     // SDK and media errors can include original paths or signed input URLs.
     console.error(
@@ -350,10 +405,13 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     await finish({
       status: 'failed',
       message:
-        'Could not make the draft. Check the source files and worker configuration, then try again.',
+        error instanceof NarrationError
+          ? error.message
+          : 'Could not make the draft. Check the source files and worker configuration, then try again.',
     })
   } finally {
     if (uploaded.length) await output.remove(uploaded)
+    if (uploadedNarration) await narrationStorage.remove([uploadedNarration])
     await rm(cwd, { recursive: true, force: true })
   }
 }

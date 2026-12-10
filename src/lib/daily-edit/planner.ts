@@ -173,6 +173,7 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
       plan.track ||
       !!plan.dissolves?.length ||
       !!plan.timedText?.length ||
+      !!plan.voiceover ||
       !!plan.clipEffects?.length ||
       !!plan.cutaway ||
       plan.layout !== 'framed' ||

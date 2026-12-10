@@ -60,9 +60,12 @@ export async function GET(request: Request) {
       timeout: 12 * 60_000,
       networkPolicy: {
         allow: [
-          new URL(supabaseUrl).hostname,
-          new URL(openAiBaseUrl || 'https://api.openai.com').hostname,
-          ...(nanoBananaKey ? ['generativelanguage.googleapis.com'] : []),
+          ...new Set([
+            new URL(supabaseUrl).hostname,
+            new URL(openAiBaseUrl || 'https://api.openai.com').hostname,
+            'api.openai.com',
+            ...(nanoBananaKey ? ['generativelanguage.googleapis.com'] : []),
+          ]),
         ],
       },
     })

@@ -63,6 +63,19 @@ export async function queueReframe(
     const clipEffects = input.clipEffects ?? row.plan.clipEffects
     const cutaway =
       input.cutaway === undefined ? row.plan.cutaway : input.cutaway
+    const requestedVoiceover = input.voiceover
+    const previousVoiceover = row.plan.voiceover
+    const voiceover =
+      requestedVoiceover === undefined
+        ? previousVoiceover
+        : requestedVoiceover && {
+            ...requestedVoiceover,
+            ...(previousVoiceover?.take &&
+              previousVoiceover.script === requestedVoiceover.script &&
+              previousVoiceover.voice === requestedVoiceover.voice && {
+                take: previousVoiceover.take,
+              }),
+          }
     plan = {
       ...row.plan,
       ...input.story,
@@ -82,6 +95,7 @@ export async function queueReframe(
         clipEffects: normalizeClipEffects(clipEffects, row.plan.shots.length),
       }),
       ...(cutaway === undefined ? {} : { cutaway }),
+      ...(voiceover === undefined ? {} : { voiceover }),
       track: input.musicTrack ?? row.plan.track,
       ...(trackChanged || input.musicStart !== undefined
         ? { musicStart: input.musicStart ?? 0 }
@@ -97,13 +111,21 @@ export async function queueReframe(
       ? describeShotEdit(row.plan.shots, input.shots)
       : {
           summary:
-            input.brandCharacter !== undefined &&
-            input.brandCharacter !== (row.plan.brandCharacter ?? false)
-              ? input.brandCharacter
-                ? 'Added Sasquatch to the ending'
-                : 'Removed Sasquatch from the ending'
-              : 'Updated edit settings',
-          at: input.frames?.[0]?.at ?? input.timedText?.[0]?.start ?? 0,
+            requestedVoiceover === null
+              ? 'Removed the voiceover'
+              : requestedVoiceover
+                ? 'Updated the voiceover'
+                : input.brandCharacter !== undefined &&
+                    input.brandCharacter !== (row.plan.brandCharacter ?? false)
+                  ? input.brandCharacter
+                    ? 'Added Sasquatch to the ending'
+                    : 'Removed Sasquatch from the ending'
+                  : 'Updated edit settings',
+          at:
+            requestedVoiceover?.at ??
+            input.frames?.[0]?.at ??
+            input.timedText?.[0]?.start ??
+            0,
         }
     if (row.artifact) {
       plan.undo = {
@@ -118,6 +140,14 @@ export async function queueReframe(
       }
     }
     const revisedDuration = framingBounds(plan.shots).duration
+    if (
+      voiceover &&
+      (voiceover.at >= revisedDuration ||
+        voiceover.at + (voiceover.take?.duration ?? 0) > revisedDuration)
+    )
+      throw new Error(
+        'Move the voiceover earlier or shorten it to fit the video.',
+      )
     plan.dissolves = dissolveWindows({
       ...plan,
       dissolves: input.timelineDissolves ?? plan.dissolves,

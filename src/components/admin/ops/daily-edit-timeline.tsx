@@ -1,6 +1,15 @@
 'use client'
 
-import { Blend, Film, Frame, Image, Music2, Scissors, Type } from 'lucide-react'
+import {
+  Blend,
+  Film,
+  Frame,
+  Image,
+  Mic2,
+  Music2,
+  Scissors,
+  Type,
+} from 'lucide-react'
 import { useRef } from 'react'
 import { EDIT_FPS } from '@/lib/daily-edit/framing'
 import type { TrimMode } from '@/lib/daily-edit/shot-timeline'
@@ -17,7 +26,13 @@ export type TimelineItem = {
   row?: number
   onSelect: () => void
 }
-type Track = 'framing' | 'transitions' | 'text' | 'cutaway' | 'music'
+type Track =
+  | 'framing'
+  | 'transitions'
+  | 'text'
+  | 'cutaway'
+  | 'music'
+  | 'voiceover'
 export type TimelineTracks = Record<Track, TimelineItem[]>
 
 const trackLabels = [
@@ -42,6 +57,13 @@ const trackLabels = [
     Icon: Image,
     rows: 1,
     color: 'bg-[#4d476b]',
+  },
+  {
+    key: 'voiceover',
+    label: 'Voiceover',
+    Icon: Mic2,
+    rows: 1,
+    color: 'bg-[#6b4735]',
   },
   {
     key: 'music',
