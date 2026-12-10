@@ -1,7 +1,13 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { FileVideo, ImageIcon, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -83,21 +89,27 @@ export function StudioUploads({
   files,
   activeFile,
   selectFile,
+  preview,
 }: {
   project: string
   files: StudioFile[]
   activeFile?: string
   selectFile: (file: string) => void
+  preview?: ReactNode
 }) {
   const router = useRouter()
   const picker = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
 
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
+  function upload(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget
-    const selected = Array.from(input.files ?? [])
+    void uploadFiles(Array.from(input.files ?? []))
     input.value = ''
+  }
+
+  async function uploadFiles(selected: File[]) {
+    if (progress) return
     setError('')
     if (!selected.length) return
     if (selected.length + files.length > studioMaximumFiles) {
@@ -145,7 +157,15 @@ export function StudioUploads({
   return (
     <section
       aria-label="Media library"
-      className="bg-card min-w-0 rounded-xl border p-4"
+      className="bg-card min-w-0 rounded-xl border p-3"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files.length) return
+        event.preventDefault()
+        void uploadFiles(Array.from(event.dataTransfer.files))
+      }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Media library</h3>
@@ -197,9 +217,10 @@ export function StudioUploads({
         </ul>
       ) : (
         <p className="text-muted-foreground mt-4 rounded-lg border border-dashed p-4 text-center text-sm">
-          Upload a clip or photo to start.
+          Drop clips or photos here.
         </p>
       )}
+      {preview}
       {progress && (
         <p role="status" className="text-muted-foreground mt-2 text-sm">
           {progress}

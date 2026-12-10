@@ -70,16 +70,12 @@ export function MusicPreviewList({ tracks }: { tracks: MusicPreview[] }) {
   )
 }
 
-export function MusicLibraryDropdown({ endpoint }: { endpoint: string }) {
-  const control = useRef<HTMLButtonElement>(null)
-  const wrapper = useRef<HTMLDivElement>(null)
-  const panelId = useId()
-  const [open, setOpen] = useState(false)
+function useMusicPreviews(endpoint: string, enabled: boolean) {
   const [tracks, setTracks] = useState<MusicPreview[]>()
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    if (!open || tracks) return
+    if (!enabled || tracks) return
     const cancel = new AbortController()
     async function load() {
       try {
@@ -88,14 +84,55 @@ export function MusicLibraryDropdown({ endpoint }: { endpoint: string }) {
         })
         if (!response.ok) throw new Error('Music library unavailable')
         const result = await response.json()
-        if (!cancel.signal.aborted) setTracks(result.tracks)
+        if (!cancel.signal.aborted) {
+          setFailed(false)
+          setTracks(result.tracks)
+        }
       } catch {
         if (!cancel.signal.aborted) setFailed(true)
       }
     }
     void load()
     return () => cancel.abort()
-  }, [endpoint, open, tracks])
+  }, [endpoint, enabled, tracks])
+
+  return { tracks, failed }
+}
+
+function MusicPreviewContent({
+  tracks,
+  failed,
+}: {
+  tracks: MusicPreview[] | undefined
+  failed: boolean
+}) {
+  return tracks?.length ? (
+    <MusicPreviewList tracks={tracks} />
+  ) : (
+    <p
+      role={failed ? 'alert' : 'status'}
+      className="text-muted-foreground p-2 text-sm"
+    >
+      {failed
+        ? 'Could not load the music library. Reopen it to try again.'
+        : tracks
+          ? 'No tracks are available.'
+          : 'Loading tracks…'}
+    </p>
+  )
+}
+
+export function StudioMusicPreviews({ endpoint }: { endpoint: string }) {
+  const { tracks, failed } = useMusicPreviews(endpoint, true)
+  return <MusicPreviewContent tracks={tracks} failed={failed} />
+}
+
+export function MusicLibraryDropdown({ endpoint }: { endpoint: string }) {
+  const control = useRef<HTMLButtonElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+  const panelId = useId()
+  const [open, setOpen] = useState(false)
+  const { tracks, failed } = useMusicPreviews(endpoint, open)
 
   useEffect(() => {
     if (!open) return
@@ -129,7 +166,6 @@ export function MusicLibraryDropdown({ endpoint }: { endpoint: string }) {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => {
-          setFailed(false)
           setOpen(!open)
         }}
       >
@@ -145,20 +181,7 @@ export function MusicLibraryDropdown({ endpoint }: { endpoint: string }) {
           aria-label="Music previews"
           className="bg-popover text-popover-foreground absolute top-full right-0 z-40 mt-2 max-h-[min(26rem,55vh)] w-[min(22rem,calc(100vw-5rem))] overflow-y-auto overscroll-contain rounded-lg border p-2.5 shadow-lg"
         >
-          {tracks?.length ? (
-            <MusicPreviewList tracks={tracks} />
-          ) : (
-            <p
-              role={failed ? 'alert' : 'status'}
-              className="text-muted-foreground p-2 text-sm"
-            >
-              {failed
-                ? 'Could not load the music library. Close it and try again.'
-                : tracks
-                  ? 'No tracks are available.'
-                  : 'Loading tracks…'}
-            </p>
-          )}
+          <MusicPreviewContent tracks={tracks} failed={failed} />
         </section>
       )}
     </div>

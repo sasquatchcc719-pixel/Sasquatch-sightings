@@ -6,6 +6,10 @@ import { publishingPage } from '@/lib/publishing/shared'
 import type { EditSelection, StudioFile } from '@/lib/daily-edit/studio-shared'
 import { StudioWorkspace } from '@/components/admin/marketing/StudioWorkspace'
 import {
+  StudioUploads,
+  studioMediaEndpoint,
+} from '@/components/admin/marketing/StudioProjectControls'
+import {
   ArrowDown,
   ArrowUp,
   Clapperboard,
@@ -44,6 +48,11 @@ import {
 import { useCutAudition } from './daily-edit-audition'
 import { MusicLibraryDropdown } from './daily-edit-music-library'
 import {
+  EditorToolStrip,
+  studioWorkspaceGrid,
+  type EditorSection,
+} from './daily-edit-tools'
+import {
   DAILY_EDIT_URL,
   DAILY_EDIT_BRAND_ASSETS,
   DAILY_EDIT_MUSIC_URL,
@@ -79,13 +88,6 @@ const channels = {
   nextdoor: 'Nextdoor',
 } as const
 type Channel = keyof typeof channels
-type EditorSection =
-  | 'shots'
-  | 'framing'
-  | 'text'
-  | 'audio'
-  | 'cutaway'
-  | 'voiceover'
 const emptyLibrary: DailyEditLibrary = { music: [], cutaways: [] }
 
 function FramingEditor({
@@ -101,6 +103,8 @@ function FramingEditor({
   endpoint,
   trimMode,
   setTrimMode,
+  studio,
+  initialSection,
 }: {
   plan: NonNullable<DailyEditView['plan']>
   revision: string
@@ -109,11 +113,13 @@ function FramingEditor({
   change?: EditChange
   canUndo: boolean
   undo: () => void
-  save: (input: DailyFramingInput) => void
+  save: (input: DailyFramingInput, section: EditorSection) => void
   reportPending: (revision: string | null) => void
   endpoint: string
   trimMode: TrimMode
   setTrimMode: (mode: TrimMode) => void
+  studio?: { project: string; files: StudioFile[] }
+  initialSection: EditorSection
 }) {
   const player = useRef<HTMLVideoElement>(null)
   function setPlayerTime(time: number) {
@@ -125,7 +131,13 @@ function FramingEditor({
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [playerError, setPlayerError] = useState(false)
-  const [section, setSection] = useState<EditorSection>('shots')
+  const [section, setSection] = useState(initialSection)
+  const [sourceFile, setSourceFile] = useState<string>()
+  const source = studio?.files.find(({ file }) => file === sourceFile)
+  const sourcePreviewUrl =
+    source && studio
+      ? `${studioMediaEndpoint}?${new URLSearchParams({ project: studio.project, file: source.file })}`
+      : undefined
   const [selectedItem, setSelectedItem] = useState<string | null>(null)
   const [library, setLibrary] = useState(emptyLibrary)
   useEffect(() => {
@@ -547,7 +559,7 @@ function FramingEditor({
     const index = shots.findIndex((item) => item.id === id)
     if (index < 0) return
     setSelectedId(id)
-    setSection('shots')
+    setSection((current) => (current === 'effects' ? current : 'shots'))
     setSelectedItem(null)
     setTrimError('')
     if (inspect) seekTimeline(spans[index]!.start / EDIT_FPS)
@@ -722,7 +734,7 @@ function FramingEditor({
       label: `${dissolve ? 'Dissolve' : 'Cut'} · ${label} at ${(frame / EDIT_FPS).toFixed(2)}s`,
       transition: dissolve ? 'dissolve' : 'cut',
       start: frame / EDIT_FPS,
-      onSelect: () => inspectItem('framing', id, frame / EDIT_FPS),
+      onSelect: () => inspectItem('transitions', id, frame / EDIT_FPS),
     })),
     text: [
       {
@@ -832,50 +844,53 @@ function FramingEditor({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault()
-        save({
-          revision,
-          layout,
-          ...(shotsChanged
-            ? {
-                shots: shots.map(({ clip, start, end }) => ({
-                  clip,
-                  start,
-                  end,
-                })),
-              }
-            : {}),
-          frames: changes.map(({ at, layout }) => ({ at, layout })),
-          timelineDissolves: transitions
-            .filter(({ dissolve }) => dissolve)
-            .map(({ frame }) => frame / EDIT_FPS),
-          timedText: storyText.map(({ start, end, text, animation }) => ({
-            start,
-            end,
-            text,
-            ...(animation && animation !== 'none' && { animation }),
-          })),
-          story: {
-            hook,
-            takeaway,
-            ...(caption !== plan.caption && { caption }),
+        save(
+          {
+            revision,
+            layout,
+            ...(shotsChanged
+              ? {
+                  shots: shots.map(({ clip, start, end }) => ({
+                    clip,
+                    start,
+                    end,
+                  })),
+                }
+              : {}),
+            frames: changes.map(({ at, layout }) => ({ at, layout })),
+            timelineDissolves: transitions
+              .filter(({ dissolve }) => dissolve)
+              .map(({ frame }) => frame / EDIT_FPS),
+            timedText: storyText.map(({ start, end, text, animation }) => ({
+              start,
+              end,
+              text,
+              ...(animation && animation !== 'none' && { animation }),
+            })),
+            story: {
+              hook,
+              takeaway,
+              ...(caption !== plan.caption && { caption }),
+            },
+            ...(thumbnailBrief.trim() !== (plan.thumbnailBrief ?? '') && {
+              thumbnailBrief: thumbnailBrief.trim(),
+            }),
+            ...(brandCharacter !== (plan.brandCharacter ?? false) && {
+              brandCharacter,
+            }),
+            ...(JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) && {
+              cutaway,
+            }),
+            ...(musicTrack && musicTrack !== plan.musicTrack && { musicTrack }),
+            ...(voiceoverChanged && {
+              voiceover: script ? { ...voiceover, script } : null,
+            }),
+            clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
+            removeMusic,
+            ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
           },
-          ...(thumbnailBrief.trim() !== (plan.thumbnailBrief ?? '') && {
-            thumbnailBrief: thumbnailBrief.trim(),
-          }),
-          ...(brandCharacter !== (plan.brandCharacter ?? false) && {
-            brandCharacter,
-          }),
-          ...(JSON.stringify(cutaway) !== JSON.stringify(plan.cutaway) && {
-            cutaway,
-          }),
-          ...(musicTrack && musicTrack !== plan.musicTrack && { musicTrack }),
-          ...(voiceoverChanged && {
-            voiceover: script ? { ...voiceover, script } : null,
-          }),
-          clipEffects: effects.filter(({ zoom, shadows }) => zoom || shadows),
-          removeMusic,
-          ...(musicStart === (plan.musicStart ?? 0) ? {} : { musicStart }),
-        })
+          section,
+        )
       }}
       onInvalidCapture={(event) => {
         const target = event.target as HTMLElement
@@ -926,7 +941,56 @@ function FramingEditor({
           )}
         </div>
       )}
-      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(245px,0.44fr)]">
+      <EditorToolStrip
+        active={section}
+        onSelect={(tool) => {
+          setSection(tool)
+          setSelectedItem(null)
+        }}
+      />
+      <div
+        className={
+          studio
+            ? studioWorkspaceGrid
+            : 'grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(245px,0.44fr)]'
+        }
+      >
+        {studio && (
+          <StudioUploads
+            project={studio.project}
+            files={studio.files}
+            activeFile={sourceFile}
+            selectFile={setSourceFile}
+            preview={
+              source &&
+              sourcePreviewUrl && (
+                <div key={source.file} className="mt-3 border-t pt-3">
+                  <p className="text-muted-foreground mb-1 truncate text-xs">
+                    {source.name}
+                  </p>
+                  {source.kind === 'video' ? (
+                    <video
+                      src={sourcePreviewUrl}
+                      aria-label={`Source clip ${source.name}`}
+                      controls
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="aspect-video w-full rounded-md bg-black object-contain"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element -- this is an authenticated source preview
+                    <img
+                      src={sourcePreviewUrl}
+                      alt={source.name}
+                      className="aspect-video w-full rounded-md bg-black object-contain"
+                    />
+                  )}
+                </div>
+              )
+            }
+          />
+        )}
         <div className="grid min-w-0 gap-2">
           <div className="overflow-hidden rounded-xl border border-[#344744] bg-[#101b1a] text-[#eaf4ee]">
             <div className="flex items-center justify-between gap-2 border-b border-[#273936] px-3 py-2 text-xs">
@@ -941,10 +1005,10 @@ function FramingEditor({
                       : '9:16'}
               </span>
             </div>
-            <div className="flex min-h-60 justify-center bg-[radial-gradient(ellipse_at_top,#263b34,#111b1a_74%)] p-3 sm:p-4">
+            <div className="flex min-h-60 items-center justify-center bg-[radial-gradient(ellipse_at_top,#263b34,#111b1a_74%)] p-2 sm:p-3">
               <video
                 ref={player}
-                className="aspect-[9/16] h-auto max-h-[43vh] w-44 max-w-full rounded-md bg-black object-contain shadow-xl ring-1 ring-white/10 sm:w-52"
+                className="aspect-[9/16] h-[clamp(14rem,42vh,24rem)] w-auto max-w-full rounded-md bg-black object-contain shadow-xl ring-1 ring-white/10"
                 src={mediaUrl}
                 poster={`${mediaUrl}&poster=1`}
                 playsInline
@@ -1001,12 +1065,15 @@ function FramingEditor({
               <input
                 type="range"
                 min={0}
-                max={plan.duration}
-                step={1 / EDIT_FPS}
-                value={playhead}
+                max={Math.round(plan.duration * EDIT_FPS)}
+                step={1}
+                value={Math.round(playhead * EDIT_FPS)}
                 aria-label="Preview playhead"
+                aria-valuetext={`${playhead.toFixed(2)} seconds`}
                 className="min-w-0 flex-1 accent-[#bce9cf]"
-                onChange={(event) => seek(event.target.valueAsNumber)}
+                onChange={(event) =>
+                  seek(event.target.valueAsNumber / EDIT_FPS)
+                }
               />
               <span className="text-[11px] text-[#b6c8c2] tabular-nums">
                 {plan.duration.toFixed(2)}s
@@ -1073,68 +1140,16 @@ function FramingEditor({
               </p>
             )}
           </div>
-          <DailyEditTimeline
-            shots={shots}
-            selectedId={selectedId}
-            duration={duration}
-            extent={Math.max(duration, plan.duration)}
-            playhead={timelinePlayhead}
-            tracks={tracks}
-            selectedItem={selectedItem}
-            trimMode={trimMode}
-            setTrimMode={(mode) => {
-              setTrimError('')
-              setTrimMode(mode)
-            }}
-            editAt={shownChange?.at}
-            thumbnails={
-              plan.hasThumbnails
-                ? { url: `${mediaUrl}&strip=1`, count: plan.shots.length }
-                : undefined
-            }
-            busy={busy}
-            selectShot={selectShot}
-            moveShot={moveShot}
-            trimShot={trimShot}
-            seek={seekTimeline}
-          />
-          {shotsChanged && (
-            <p role="status" className="text-muted-foreground px-1 text-xs">
-              {duration < 4
-                ? 'Keep at least four seconds of footage to render.'
-                : 'Render preview to check the new cut with updated text, transitions, and music.'}
-            </p>
-          )}
         </div>
-        <div className="bg-card min-w-0 rounded-xl border">
-          <div className="bg-muted/40 flex flex-wrap gap-1 rounded-t-xl border-b p-1.5">
-            {(
-              [
-                ['shots', 'Shots'],
-                ['framing', 'Frame'],
-                ['text', 'Text'],
-                ['voiceover', 'Voiceover'],
-                ['audio', 'Music'],
-                ['cutaway', 'Cutaway'],
-              ] as const
-            ).map(([key, label]) => (
-              <Button
-                key={key}
-                type="button"
-                size="sm"
-                variant={section === key ? 'default' : 'ghost'}
-                className="min-w-0 px-2"
-                aria-controls={`daily-edit-section-${key}`}
-                aria-pressed={section === key}
-                onClick={() => {
-                  setSection(key)
-                  setSelectedItem(null)
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+        <div
+          aria-label="Editing controls"
+          role="region"
+          className={
+            studio
+              ? 'bg-card min-w-0 rounded-xl border lg:col-span-full xl:col-span-1 xl:max-h-[33rem] xl:overflow-y-auto'
+              : 'bg-card min-w-0 rounded-xl border'
+          }
+        >
           <section
             id="daily-edit-section-shots"
             hidden={section !== 'shots'}
@@ -1274,29 +1289,6 @@ function FramingEditor({
                 <ArrowDown aria-hidden="true" /> Later
               </Button>
             </div>
-            <fieldset
-              className="flex flex-wrap gap-3 border-t pt-2"
-              disabled={busy}
-            >
-              <legend className="pr-2 text-xs font-semibold">
-                Shot effects
-              </legend>
-              {(['zoom', 'shadows'] as const).map((effect) => (
-                <label
-                  key={effect}
-                  className="flex items-center gap-1.5 text-xs"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedEffect?.[effect] ?? false}
-                    onChange={(event) =>
-                      toggleEffect(selectedClip, effect, event.target.checked)
-                    }
-                  />
-                  {clipEffectLabels[effect]}
-                </label>
-              ))}
-            </fieldset>
             {shotsChanged && (
               <Button
                 type="button"
@@ -1317,12 +1309,44 @@ function FramingEditor({
             )}
           </section>
           <section
+            id="daily-edit-section-effects"
+            hidden={section !== 'effects'}
+            className="space-y-3 p-3 sm:p-4"
+          >
+            <p className="text-muted-foreground text-xs">
+              Shot {selectedIndex + 1} of {shots.length}
+            </p>
+            <fieldset className="grid gap-3" disabled={busy}>
+              <legend className="mb-2 text-sm font-semibold">
+                Shot effects
+              </legend>
+              {(['zoom', 'shadows'] as const).map((effect) => (
+                <label
+                  key={effect}
+                  className="flex items-center gap-1.5 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedEffect?.[effect] ?? false}
+                    onChange={(event) =>
+                      toggleEffect(selectedClip, effect, event.target.checked)
+                    }
+                  />
+                  {clipEffectLabels[effect]}
+                </label>
+              ))}
+            </fieldset>
+            <p className="text-muted-foreground text-xs">
+              Select another shot on the timeline to change its effects.
+            </p>
+          </section>
+          <section
             id="daily-edit-section-framing"
             data-edit-section="framing"
             hidden={section !== 'framing'}
             className="space-y-3 p-3 sm:p-4"
           >
-            <h4 className="text-sm font-semibold">Framing and transitions</h4>
+            <h4 className="text-sm font-semibold">Framing</h4>
             <label
               id="edit-inspect-opening-frame"
               className="grid w-fit scroll-mt-16 gap-1 text-sm"
@@ -1422,9 +1446,15 @@ function FramingEditor({
             >
               Add change at playhead
             </Button>
-            {transitions.length > 0 && (
-              <div className="grid gap-2 border-t pt-3">
-                <h5 className="text-sm font-semibold">Transitions</h5>
+          </section>
+          <section
+            id="daily-edit-section-transitions"
+            hidden={section !== 'transitions'}
+            className="space-y-2 p-3 sm:p-4"
+          >
+            <h4 className="text-sm font-semibold">Transitions</h4>
+            {transitions.length > 0 ? (
+              <div className="grid gap-2">
                 {transitions.map(
                   ({ id, frame, label, canDissolve, dissolve }) => (
                     <label
@@ -1460,6 +1490,10 @@ function FramingEditor({
                   ),
                 )}
               </div>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                Add a second shot or a framing change to place a transition.
+              </p>
             )}
           </section>
           <section
@@ -1967,6 +2001,38 @@ function FramingEditor({
           </section>
         </div>
       </div>
+      <DailyEditTimeline
+        shots={shots}
+        selectedId={selectedId}
+        duration={duration}
+        extent={Math.max(duration, plan.duration)}
+        playhead={timelinePlayhead}
+        tracks={tracks}
+        selectedItem={selectedItem}
+        trimMode={trimMode}
+        setTrimMode={(mode) => {
+          setTrimError('')
+          setTrimMode(mode)
+        }}
+        editAt={shownChange?.at}
+        thumbnails={
+          plan.hasThumbnails
+            ? { url: `${mediaUrl}&strip=1`, count: plan.shots.length }
+            : undefined
+        }
+        busy={busy}
+        selectShot={selectShot}
+        moveShot={moveShot}
+        trimShot={trimShot}
+        seek={seekTimeline}
+      />
+      {shotsChanged && (
+        <p role="status" className="text-muted-foreground px-1 text-xs">
+          {duration < 4
+            ? 'Keep at least four seconds of footage to render.'
+            : 'Render preview to check the new cut with updated text, transitions, and music.'}
+        </p>
+      )}
       <details className="rounded-xl border p-3 sm:p-4">
         <summary className="cursor-pointer text-sm font-semibold">
           Thumbnail direction
@@ -2043,6 +2109,7 @@ export function DailyEditPanel({
   const [draft, setDraft] = useState<DailyEditView | null>()
   const [fault, setFault] = useState('')
   const [assemble, setAssemble] = useState(false)
+  const [initialSection, setInitialSection] = useState<EditorSection>('shots')
   const [busy, setBusy] = useState(false)
   const [trimMode, setTrimMode] = useState<TrimMode>('ripple')
   const [note, setNote] = useState('')
@@ -2198,10 +2265,11 @@ export function DailyEditPanel({
           project={project}
           files={studioFiles}
           busy={busy || working || !draft?.revision}
-          render={(shots) =>
-            draft &&
+          render={(shots, section) => {
+            if (!draft) return
+            setInitialSection(section)
             void send({ action: 'assemble', revision: draft.revision, shots })
-          }
+          }}
         />
       )}
 
@@ -2213,9 +2281,7 @@ export function DailyEditPanel({
           className="self-start"
           onClick={() => setAssemble(!assemble)}
         >
-          {assemble
-            ? 'Back to saved preview'
-            : 'Open media library and assemble a cut'}
+          {assemble ? 'Back to saved preview' : 'Assemble a new cut'}
         </Button>
       )}
 
@@ -2232,9 +2298,18 @@ export function DailyEditPanel({
               undo={() =>
                 void send({ action: 'undo', revision: draft.revision })
               }
-              save={(input) => void send({ action: 'rerender', ...input })}
+              save={(input, section) => {
+                setInitialSection(section)
+                void send({ action: 'rerender', ...input })
+              }}
               reportPending={setPendingRevision}
               endpoint={endpoint}
+              studio={
+                project && studioFiles
+                  ? { project, files: studioFiles }
+                  : undefined
+              }
+              initialSection={initialSection}
               trimMode={trimMode}
               setTrimMode={setTrimMode}
             />

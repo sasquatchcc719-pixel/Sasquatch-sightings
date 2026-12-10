@@ -208,12 +208,15 @@ export function DailyEditTimeline({
                 type="range"
                 aria-label="Timeline playhead"
                 min={0}
-                max={extent}
-                step={1 / EDIT_FPS}
-                value={playhead ?? 0}
+                max={Math.round(extent * EDIT_FPS)}
+                step={1}
+                value={Math.round((playhead ?? 0) * EDIT_FPS)}
+                aria-valuetext={`${(playhead ?? 0).toFixed(2)} seconds`}
                 disabled={!shots.length}
                 className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
-                onChange={(event) => seek(event.target.valueAsNumber)}
+                onChange={(event) =>
+                  seek(event.target.valueAsNumber / EDIT_FPS)
+                }
               />
             </div>
             <div ref={shotTrack} className="flex h-[3.75rem]">

@@ -62,7 +62,7 @@ export default async function ContentStudioPage({
       : ''
 
     return (
-      <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+      <main className="mx-auto w-full max-w-[90rem] space-y-4 p-3 md:p-5">
         <header>
           <Link
             href={contentStudioPage}

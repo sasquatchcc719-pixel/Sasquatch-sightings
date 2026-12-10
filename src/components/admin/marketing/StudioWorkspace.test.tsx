@@ -1,5 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 import { StudioWorkspace } from './StudioWorkspace'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
@@ -24,6 +30,16 @@ it('opens the media library, preview and timeline before there are any files or 
     screen.getByRole('region', { name: 'Edit timeline' }),
   ).toHaveTextContent('Add media to the timeline')
   expect(screen.getByRole('button', { name: 'Render preview' })).toBeDisabled()
+  const tools = screen.getByRole('navigation', { name: 'Video editing tools' })
+  fireEvent.click(within(tools).getByRole('button', { name: 'Effects' }))
+  expect(
+    within(screen.getByRole('region', { name: 'Editing controls' })).getByRole(
+      'heading',
+      { name: 'Effects' },
+    ),
+  ).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Media library' })).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Edit timeline' })).toBeVisible()
 })
 
 it('previews private project media, arranges photos and renders the chosen timeline without an automatic draft', () => {
@@ -61,9 +77,52 @@ it('previews private project media, arranges photos and renders the chosen timel
     within(timeline).getByRole('button', { name: 'Drag shot end to trim' }),
     { key: 'ArrowLeft', shiftKey: true },
   )
+  fireEvent.click(screen.getByRole('button', { name: 'Transitions' }))
   fireEvent.click(screen.getByRole('button', { name: 'Render preview' }))
-  expect(renderCut).toHaveBeenCalledWith([
-    { file: 'rug-after.jpg', start: 0, end: 5.8 },
-    { file: 'rug-before.jpg', start: 0, end: 6 },
-  ])
+  expect(renderCut).toHaveBeenCalledWith(
+    [
+      { file: 'rug-after.jpg', start: 0, end: 5.8 },
+      { file: 'rug-before.jpg', start: 0, end: 6 },
+    ],
+    'transitions',
+  )
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('uploads a dropped photo into the current project through the existing media upload route', async () => {
+  const photo = new File(['synthetic'], 'rug.jpg', { type: 'image/jpeg' })
+  const fetchUpload = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        url: 'https://storage.example.test/upload',
+        method: 'PUT',
+        contentType: 'image/jpeg',
+      }),
+    })
+    .mockResolvedValueOnce({ ok: true })
+  vi.stubGlobal('fetch', fetchUpload)
+  render(
+    <StudioWorkspace
+      project={project}
+      files={[]}
+      busy={false}
+      render={vi.fn()}
+    />,
+  )
+  fireEvent.drop(screen.getByRole('region', { name: 'Media library' }), {
+    dataTransfer: { files: [photo] },
+  })
+  await waitFor(() => expect(fetchUpload).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(fetchUpload.mock.calls[0][1].body)).toMatchObject({
+    project,
+    action: 'upload',
+    file: { name: 'rug.jpg', bytes: photo.size },
+  })
+  expect(fetchUpload.mock.calls[1][1]).toMatchObject({
+    method: 'PUT',
+    body: photo,
+  })
 })

@@ -4,11 +4,18 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Film, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
+  EditorToolStrip,
+  editorSectionLabel,
+  studioWorkspaceGrid,
+  type EditorSection,
+} from '@/components/admin/ops/daily-edit-tools'
+import { StudioMusicPreviews } from '@/components/admin/ops/daily-edit-music-library'
+import {
   DailyEditTimeline,
   type TimelineShot,
 } from '@/components/admin/ops/daily-edit-timeline'
 import { EDIT_FPS, shotTimeBounds } from '@/lib/daily-edit/framing'
-import { MAX_EDIT_DURATION } from '@/lib/daily-edit/shared'
+import { DAILY_EDIT_URL, MAX_EDIT_DURATION } from '@/lib/daily-edit/shared'
 import {
   studioMaximumFiles,
   studioPhotoSeconds,
@@ -30,12 +37,13 @@ export function StudioWorkspace({
   project: string
   files: StudioFile[]
   busy: boolean
-  render: (shots: StudioTimeline) => void
+  render: (shots: StudioTimeline, section: EditorSection) => void
 }) {
   const player = useRef<HTMLVideoElement>(null)
   const requestedTime = useRef(0)
   const nextId = useRef(1)
   const [selectedFile, setSelectedFile] = useState<string>()
+  const [section, setSection] = useState<EditorSection>('shots')
   const [selectedId, setSelectedId] = useState(0)
   const [shots, setShots] = useState<Cut[]>([])
   const [lengths, setLengths] = useState<Record<string, number>>({})
@@ -44,6 +52,7 @@ export function StudioWorkspace({
 
   const active = files.find(({ file }) => file === selectedFile) ?? files[0]
   const selected = shots.find(({ id }) => id === selectedId)
+  const selectedName = files.find(({ file }) => file === selected?.file)?.name
   const position = shots.findIndex(({ id }) => id === selectedId)
   const sourceDuration =
     active?.kind === 'photo' ? studioPhotoSeconds : lengths[active?.file ?? '']
@@ -77,6 +86,7 @@ export function StudioWorkspace({
     const shot = shots.find((item) => item.id === id)
     if (!shot) return
     setSelectedId(id)
+    setSection('shots')
     show(shot.file, shot.start)
   }
 
@@ -95,6 +105,7 @@ export function StudioWorkspace({
       },
     ])
     setSelectedId(id)
+    setSection('shots')
     show(active.file)
   }
 
@@ -159,7 +170,8 @@ export function StudioWorkspace({
     : ''
   return (
     <div className="grid gap-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(245px,1fr)_minmax(0,2fr)]">
+      <EditorToolStrip active={section} onSelect={setSection} />
+      <div className={studioWorkspaceGrid}>
         <StudioUploads
           project={project}
           files={files}
@@ -187,7 +199,7 @@ export function StudioWorkspace({
               </Button>
             )}
           </div>
-          <div className="flex aspect-video max-h-[22rem] w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#0b1115]">
+          <div className="flex aspect-video max-h-[24rem] w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#0b1115]">
             {active?.kind === 'video' ? (
               <video
                 key={active.file}
@@ -246,6 +258,76 @@ export function StudioWorkspace({
             </p>
           )}
         </section>
+        <section
+          aria-label="Editing controls"
+          className="bg-card min-w-0 rounded-xl border p-3 lg:col-span-full xl:col-span-1 xl:max-h-[28rem] xl:overflow-y-auto"
+        >
+          {section === 'shots' ? (
+            <>
+              <h3 className="font-semibold">Shot details</h3>
+              {selected ? (
+                <div className="mt-3 space-y-3">
+                  <p className="truncate text-sm" title={selectedName}>
+                    {selectedName}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label="Move selected clip earlier"
+                      disabled={busy || position < 1}
+                      onClick={() => moveShot(selectedId, position - 1)}
+                    >
+                      <ArrowLeft aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label="Move selected clip later"
+                      disabled={busy || position >= shots.length - 1}
+                      onClick={() => moveShot(selectedId, position + 1)}
+                    >
+                      <ArrowRight aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      disabled={busy}
+                      onClick={removeShot}
+                    >
+                      <Trash2 aria-hidden="true" /> Remove clip
+                    </Button>
+                    <span className="text-muted-foreground ml-1 text-xs tabular-nums">
+                      {selected.start.toFixed(2)}–{selected.end.toFixed(2)} s
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-muted-foreground mt-2 text-sm">
+                  Select a shot on the timeline to see its trim points and move
+                  it in the cut.
+                </p>
+              )}
+            </>
+          ) : section === 'audio' ? (
+            <>
+              <h3 className="mb-2 font-semibold">Music previews</h3>
+              <StudioMusicPreviews
+                endpoint={`${DAILY_EDIT_URL}?project=${project}`}
+              />
+            </>
+          ) : (
+            <>
+              <h3 className="font-semibold">{editorSectionLabel(section)}</h3>
+              <p className="text-muted-foreground mt-2 text-sm">
+                Render a preview to open these controls.
+              </p>
+            </>
+          )}
+        </section>
       </div>
       <DailyEditTimeline
         shots={shots}
@@ -260,45 +342,7 @@ export function StudioWorkspace({
         trimShot={trimShot}
         seek={seek}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1">
-          {selected ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                aria-label="Move selected clip earlier"
-                disabled={busy || position < 1}
-                onClick={() => moveShot(selectedId, position - 1)}
-              >
-                <ArrowLeft aria-hidden="true" />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                aria-label="Move selected clip later"
-                disabled={busy || position >= shots.length - 1}
-                onClick={() => moveShot(selectedId, position + 1)}
-              >
-                <ArrowRight aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                disabled={busy}
-                onClick={removeShot}
-              >
-                <Trash2 aria-hidden="true" /> Remove clip
-              </Button>
-              <span className="text-muted-foreground ml-1 text-xs tabular-nums">
-                {selected.start.toFixed(2)}–{selected.end.toFixed(2)} s
-              </span>
-            </>
-          ) : null}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {shots.length > 0 &&
             (duration < 4 || duration > MAX_EDIT_DURATION) && (
@@ -312,6 +356,7 @@ export function StudioWorkspace({
             onClick={() =>
               render(
                 shots.map(({ file, start, end }) => ({ file, start, end })),
+                section,
               )
             }
           >
