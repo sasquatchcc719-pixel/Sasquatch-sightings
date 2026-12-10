@@ -5,7 +5,12 @@ import {
 } from './authorization'
 import { createHash, randomUUID } from 'node:crypto'
 import { createAdminClient } from '@/supabase/server'
-import { getDailyEdit, sourcesStillCleared } from '@/lib/daily-edit/store'
+import {
+  getDailyEdit,
+  getStudioEdit,
+  editSourcesStillCleared,
+} from '@/lib/daily-edit/store'
+import { mountainDateKey } from '@/lib/ops/calendar-dates'
 import { DAILY_EDIT_BUCKET } from '@/lib/daily-edit/shared'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
 import { finishedVideoPrefix, finishedVideoSource } from './finished-video'
@@ -30,7 +35,7 @@ import {
   type prepareInput,
   type runInput,
 } from './shared'
-import type { z } from 'zod'
+import { z } from 'zod'
 
 const drafts = 'content_publishing_drafts'
 const destinations = 'content_publishing_destinations'
@@ -248,8 +253,22 @@ export async function configureDestination(
   dbError(error)
   return { verified }
 }
-async function source(db: Db, date: string, revision?: string) {
-  const row = await getDailyEdit(db, date)
+function studioProjectFromMedia(path: string) {
+  const [prefix, id] = path.split('/')
+  return prefix === 'studio' && z.uuid().safeParse(id).success ? id : undefined
+}
+
+async function source(
+  db: Db,
+  date: string | undefined,
+  revision?: string,
+  studioProject?: string,
+) {
+  const row = studioProject
+    ? await getStudioEdit(db, studioProject)
+    : date
+      ? await getDailyEdit(db, date)
+      : null
   if (
     !row ||
     row.status !== 'approved' ||
@@ -257,7 +276,7 @@ async function source(db: Db, date: string, revision?: string) {
     !row.plan ||
     !['photo', 'video'].includes(row.plan.decision) ||
     (revision && row.revision !== revision) ||
-    !(await sourcesStillCleared(db, date, row.sources))
+    !(await editSourcesStillCleared(db, row))
   )
     throw new PublishingError(
       'This Daily Edit must be approved and cleared for publication.',
@@ -275,6 +294,7 @@ async function source(db: Db, date: string, revision?: string) {
   }
   return {
     artifact: row.artifact,
+    date: row.service_date ?? mountainDateKey(new Date(row.requested_at)),
     revision: row.revision,
     kind: row.plan.decision as Row['media_kind'],
   }
@@ -296,7 +316,12 @@ async function revalidateMedia(db: Db, row: Row) {
       )
     return
   }
-  const ready = await source(db, row.source_date, row.source_revision)
+  const ready = await source(
+    db,
+    row.source_date,
+    row.source_revision,
+    studioProjectFromMedia(row.media_path),
+  )
   if (
     row.media_path !==
     (ready.kind === 'video' && row.media_kind === 'photo'
@@ -363,6 +388,10 @@ function view(row: Row): DraftView {
     id: row.id,
     revision: row.revision,
     date: row.source_date,
+    ...(studioProjectFromMedia(row.media_path) && {
+      studioProject: studioProjectFromMedia(row.media_path),
+      sourceRevision: row.source_revision,
+    }),
     finishedVideo: row.media_path.startsWith(finishedVideoPrefix)
       ? row.media_path.slice(finishedVideoPrefix.length)
       : undefined,
@@ -419,6 +448,14 @@ export async function preparePublishingDraft(
 ) {
   assertTestEnabled(input.test)
   if (
+    input.studioProject
+      ? input.test || input.finishedVideo || input.date || !input.sourceRevision
+      : !input.date
+  )
+    throw new PublishingError(
+      'Choose a service date or the exact approved Content Studio project revision.',
+    )
+  if (
     input.finishedVideo &&
     (input.test ||
       input.sourceRevision ||
@@ -429,15 +466,23 @@ export async function preparePublishingDraft(
       'Use a finished video with a video draft in the business queue.',
     )
   const ready = input.test
-    ? { revision: demoSource, artifact: '', kind: 'video' as const }
+    ? {
+        revision: demoSource,
+        artifact: '',
+        kind: 'video' as const,
+        date: input.date!,
+      }
     : input.finishedVideo
-      ? await finishedVideoSource(db, input.finishedVideo, input.date)
-      : await source(db, input.date, input.sourceRevision)
+      ? await finishedVideoSource(db, input.finishedVideo, input.date!)
+      : await source(db, input.date, input.sourceRevision, input.studioProject)
   if (!ready)
     throw new PublishingError(
       'The finished video could not be found for that date.',
       404,
     )
+  const sourceDate = input.date ?? ('date' in ready ? ready.date : undefined)
+  if (!sourceDate)
+    throw new PublishingError('The edit has no valid source date.')
   const kind =
     input.mediaKind ??
     (input.channel === 'google_business' ? 'photo' : ready.kind)
@@ -484,7 +529,7 @@ export async function preparePublishingDraft(
     .from(drafts)
     .select('*')
     .eq('test_mode', input.test)
-    .eq('source_date', input.date)
+    .eq('source_date', sourceDate)
     .eq('source_revision', ready.revision)
     .eq('channel', input.channel)
     .maybeSingle()
@@ -533,7 +578,7 @@ export async function preparePublishingDraft(
     .insert({
       ...patch,
       test_mode: input.test,
-      source_date: input.date,
+      source_date: sourceDate,
       source_revision: ready.revision,
       channel: input.channel,
     })

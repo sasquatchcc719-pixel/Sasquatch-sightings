@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { studioFiles } from './studio'
+import { studioMaximumFiles } from './studio-shared'
 import {
   DAILY_EDITS_TABLE,
   dailyEditInputs,
@@ -12,7 +14,7 @@ import {
 
 export async function queueDailyEdit(
   db: EditDb,
-  date: string,
+  date: string | null,
   requestedBy: string,
   row: EditRow | null,
   note: string | null = null,
@@ -35,6 +37,15 @@ export async function queueDailyEdit(
     approved_by: null,
   } satisfies Partial<EditRow>
 
+  if (date === null) {
+    if (!row?.id || row.service_date !== null)
+      return { error: 'Open a saved project first.' }
+    const files = await studioFiles(db, row.id)
+    if (!files.length)
+      return { error: 'Add a video or photo before generating a draft.' }
+    if (files.length > studioMaximumFiles)
+      return { error: 'Use up to eight clips or photos in a project.' }
+  }
   if (row) {
     if (isWorking(row) || Object.keys(row.posts).length) {
       return {

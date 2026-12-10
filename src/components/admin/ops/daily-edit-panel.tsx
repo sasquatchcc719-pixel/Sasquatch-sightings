@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { publishingPage } from '@/lib/publishing/shared'
+import type { EditSelection } from '@/lib/daily-edit/studio-shared'
 import {
   ArrowDown,
   ArrowUp,
@@ -2023,15 +2025,17 @@ function BrandAssets({
 }
 
 export function DailyEditPanel({
-  date,
+  selection,
   eligible,
   canApprove,
 }: {
-  date: string
+  selection: EditSelection
   eligible: number
   canApprove: boolean
 }) {
-  const endpoint = `${DAILY_EDIT_URL}?date=${date}`
+  const { project, date } = selection
+  const query = project ? `project=${project}` : `date=${date}`
+  const endpoint = `${DAILY_EDIT_URL}?${query}`
   const [draft, setDraft] = useState<DailyEditView | null>()
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
@@ -2132,15 +2136,21 @@ export function DailyEditPanel({
         </span>
         <div className="flex-1">
           <h2 id="daily-edit-title" className="font-semibold">
-            Daily Edit
+            {project ? 'Video editor' : 'Daily Edit'}
           </h2>
           <p className="text-muted-foreground text-sm">
-            {eligible} {eligible === 1 ? 'capture' : 'captures'} cleared for
-            editing
+            {eligible}{' '}
+            {project
+              ? eligible === 1
+                ? 'source file'
+                : 'source files'
+              : eligible === 1
+                ? 'cleared capture'
+                : 'cleared captures'}
           </p>
         </div>
         <Button asChild size="sm" variant="outline">
-          <Link href={`/admin/operations/invoices/capture/music?date=${date}`}>
+          <Link href={`/admin/marketing/content-studio/music?${query}`}>
             Music library
           </Link>
         </Button>
@@ -2371,11 +2381,24 @@ export function DailyEditPanel({
               </div>
             )}
             {draft.status === 'approved' && (
-              <Button asChild variant="outline">
-                <a href={`${mediaUrl}&download=1`}>
-                  <Download aria-hidden="true" /> Download approved draft
-                </a>
-              </Button>
+              <>
+                <Button asChild variant="outline">
+                  <a href={`${mediaUrl}&download=1`}>
+                    <Download aria-hidden="true" /> Download approved draft
+                  </a>
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link
+                    href={
+                      project
+                        ? `${publishingPage}?project=${project}`
+                        : publishingPage
+                    }
+                  >
+                    Open Publishing Queue
+                  </Link>
+                </Button>
+              </>
             )}
           </div>
         </div>

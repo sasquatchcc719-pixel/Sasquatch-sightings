@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const publishingPage = '/admin/operations/publishing'
+export const publishingPage = '/admin/marketing/publishing'
 export const publishingApi = '/api/admin/ops/publishing'
 export const channelKey = z.enum([
   'google_business',
@@ -143,7 +143,8 @@ export const finishedVideoSchema = z.object({
 })
 export type FinishedVideo = z.infer<typeof finishedVideoSchema>
 export const prepareInput = z.object({
-  date: z.iso.date(),
+  date: z.iso.date().optional(),
+  studioProject: z.uuid().optional(),
   sourceRevision: z.uuid().optional(),
   finishedVideo: finishedVideoKey.optional(),
   channel: channelKey,
@@ -171,6 +172,8 @@ export const draftViewSchema = z.object({
   id: z.uuid(),
   revision: z.uuid(),
   date: z.iso.date(),
+  studioProject: z.uuid().optional(),
+  sourceRevision: z.uuid().optional(),
   finishedVideo: finishedVideoKey.optional(),
   channel: channelKey,
   test: z.boolean(),

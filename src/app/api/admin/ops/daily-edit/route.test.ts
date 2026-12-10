@@ -22,9 +22,10 @@ vi.mock('@/supabase/server', () => ({
   }),
 }))
 vi.mock('@/lib/daily-edit/store', () => ({
-  getDailyEdit: mocks.get,
+  getSelectedEdit: mocks.get,
   updateDailyEdit: mocks.update,
-  sourcesStillCleared: mocks.cleared,
+  editSourcesStillCleared: mocks.cleared,
+  editStorageKey: () => '2026-12-03',
 }))
 
 import { GET, POST } from './route'
@@ -584,7 +585,7 @@ describe('daily edit approval boundary', () => {
     })
     expect(mocks.cleared).toHaveBeenLastCalledWith(
       expect.anything(),
-      draft.service_date,
+      draft,
       sources,
     )
     expect(mocks.update).toHaveBeenCalledWith(

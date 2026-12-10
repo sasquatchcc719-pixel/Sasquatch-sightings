@@ -56,6 +56,45 @@ async function convert(args: string[], cwd: string) {
   })
 }
 
+export async function studioPhotoClip(
+  cwd: string,
+  path: string,
+  index: number,
+) {
+  const frame = join(cwd, `studio-photo-${index}.jpg`)
+  const video = join(cwd, `studio-photo-${index}.mp4`)
+  await sharp(path)
+    .rotate()
+    .resize(1920, 1920, { fit: 'inside', withoutEnlargement: true })
+    .flatten({ background: '#000' })
+    .jpeg()
+    .toFile(frame)
+  await convert(
+    [
+      '-protocol_whitelist',
+      'file,pipe',
+      '-loop',
+      '1',
+      '-i',
+      frame,
+      '-t',
+      '6',
+      '-vf',
+      'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+      '-an',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'fast',
+      '-pix_fmt',
+      'yuv420p',
+      video,
+    ],
+    cwd,
+  )
+  return inspectAsset(video, 'video')
+}
+
 export async function inspectAsset(
   path: string,
   kind: LocalAsset['kind'],

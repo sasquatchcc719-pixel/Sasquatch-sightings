@@ -1,6 +1,9 @@
+import { studioFiles } from './studio'
+import type { EditSelection } from './studio-shared'
 import { framingBounds } from './framing'
 import type { createAdminClient } from '@/supabase/server'
 import { loadJobCaptureMedia } from '@/lib/ops/job-capture.server'
+import { DAILY_EDITS_TABLE } from './shared'
 import type {
   DailyEditStatus,
   DailyEditView,
@@ -13,7 +16,9 @@ export type EditDb = ReturnType<typeof createAdminClient>
 export type { EditSource } from './shared'
 
 export type EditRow = {
-  service_date: string
+  service_date: string | null
+  id?: string
+  project_title?: string | null
   revision: string
   version: number
   status: DailyEditStatus
@@ -33,7 +38,7 @@ export type EditRow = {
   posts: OrganicPosts
 }
 
-export const DAILY_EDITS_TABLE = 'ops_daily_edits'
+export { DAILY_EDITS_TABLE } from './shared'
 
 export async function getDailyEdit(db: EditDb, date: string) {
   const { data, error } = await db
@@ -45,15 +50,39 @@ export async function getDailyEdit(db: EditDb, date: string) {
   return data as EditRow | null
 }
 
+export async function getStudioEdit(db: EditDb, project: string) {
+  const { data, error } = await db
+    .from(DAILY_EDITS_TABLE)
+    .select('*')
+    .eq('id', project)
+    .is('service_date', null)
+    .maybeSingle()
+  if (error) throw error
+  return data as EditRow | null
+}
+
+export function getSelectedEdit(db: EditDb, selection: EditSelection) {
+  return selection.date !== undefined
+    ? getDailyEdit(db, selection.date)
+    : getStudioEdit(db, selection.project)
+}
+
+export function editStorageKey(row: EditRow) {
+  return row.service_date ?? `studio/${row.id}`
+}
+
 export async function updateDailyEdit(
   db: EditDb,
   row: EditRow,
   patch: Partial<EditRow>,
 ) {
-  const { data, error } = await db
+  const update = db
     .from(DAILY_EDITS_TABLE)
     .update({ ...patch, version: row.version + 1 })
-    .eq('service_date', row.service_date)
+  const selected = row.service_date
+    ? update.eq('service_date', row.service_date)
+    : update.eq('id', row.id!).is('service_date', null)
+  const { data, error } = await selected
     .eq('version', row.version)
     .select('*')
     .maybeSingle()
@@ -114,8 +143,9 @@ export async function sourcesStillCleared(
   date: string,
   sources: EditSource[],
 ) {
-  if (!sources.length) return false
-  const ids = [...new Set(sources.map((source) => source.appointmentId))]
+  if (!sources.length || !sources.every((source) => !!source.appointmentId))
+    return false
+  const ids = [...new Set(sources.map((source) => source.appointmentId!))]
   const { data, error } = await db
     .from('ops_appointments')
     .select(
@@ -133,7 +163,8 @@ export async function sourcesStillCleared(
   )
   if (
     sources.some(
-      (source) => permissions.get(source.appointmentId) !== source.permissionAt,
+      (source) =>
+        permissions.get(source.appointmentId!) !== source.permissionAt,
     )
   )
     return false
@@ -144,8 +175,29 @@ export async function sourcesStillCleared(
   const media = new Map(entries)
   return sources.every((source) =>
     media
-      .get(source.appointmentId)
+      .get(source.appointmentId!)
       ?.some((file) => file.name === source.file && file.kind === source.kind),
+  )
+}
+
+export async function editSourcesStillCleared(
+  db: EditDb,
+  row: EditRow,
+  sources = row.sources,
+) {
+  if (row.service_date)
+    return sourcesStillCleared(db, row.service_date, sources)
+  if (
+    !row.id ||
+    !sources.length ||
+    sources.some((source) => source.projectId !== row.id)
+  )
+    return false
+  const files = await studioFiles(db, row.id)
+  return sources.every((source) =>
+    files.some(
+      (file) => file.file === source.file && file.kind === source.kind,
+    ),
   )
 }
 
@@ -154,12 +206,11 @@ export async function draftFieldNotes(
   db: EditDb,
   row: Pick<EditRow, 'service_date' | 'plan' | 'sources'>,
 ) {
-  if (!row.plan || !row.sources.length) return []
+  if (!row.service_date || !row.plan || !row.sources.length) return []
   const permissions = new Map(
-    row.sources.map(({ appointmentId, permissionAt }) => [
-      appointmentId,
-      permissionAt,
-    ]),
+    row.sources.flatMap(({ appointmentId, permissionAt }) =>
+      appointmentId ? [[appointmentId, permissionAt] as const] : [],
+    ),
   )
   const { data, error } = await db
     .from('ops_appointments')
@@ -191,7 +242,7 @@ export async function dailyEditView(
   const { revision, status, message, posts, plan } = row
   if (
     (status === 'review' || status === 'approved') &&
-    !(await sourcesStillCleared(db, row.service_date, row.sources))
+    !(await editSourcesStillCleared(db, row))
   ) {
     return {
       revision,

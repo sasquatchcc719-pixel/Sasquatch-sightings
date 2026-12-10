@@ -12,7 +12,7 @@ import { describeShotEdit, reviseShots } from './shot-timeline'
 import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
 import {
-  sourcesStillCleared,
+  editSourcesStillCleared,
   updateDailyEdit,
   type EditDb,
   type EditRow,
@@ -30,7 +30,7 @@ export async function queueReframe(
     row.status !== 'review' ||
     row.plan?.decision !== 'video' ||
     Object.keys(row.posts).length ||
-    !(await sourcesStillCleared(db, row.service_date, row.sources))
+    !(await editSourcesStillCleared(db, row))
   ) {
     return {
       error:
@@ -226,7 +226,7 @@ export async function undoDailyEdit(
     row.revision !== revision ||
     (row.status !== 'review' && row.status !== 'failed') ||
     Object.keys(row.posts).length ||
-    !(await sourcesStillCleared(db, row.service_date, previous.sources))
+    !(await editSourcesStillCleared(db, row, previous.sources))
   ) {
     return {
       status: 409,

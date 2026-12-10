@@ -6,6 +6,8 @@ import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
+import { studioFiles } from './studio'
+import { studioInputsBucket, studioMaximumFiles } from './studio-shared'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, musicIsInSeason } from './music'
 import { resolveCutaway } from './cutaways'
@@ -29,6 +31,7 @@ import {
   renderEdit,
   renderYouTubeCovers,
   shotThumbnails,
+  studioPhotoClip,
   videoPoster,
 } from './render'
 import {
@@ -40,7 +43,8 @@ import {
 import {
   DAILY_EDITS_TABLE,
   dailyEditInputs,
-  sourcesStillCleared,
+  editSourcesStillCleared,
+  editStorageKey,
   updateDailyEdit,
   type EditDb,
   type EditRow,
@@ -71,8 +75,11 @@ async function downloadAsset(
   source: EditSource,
   index: number,
 ) {
-  const { data, error } = await jobCaptureBucket(db).createSignedUrl(
-    `${source.appointmentId}/${source.file}`,
+  const bucket = source.projectId
+    ? db.storage.from(studioInputsBucket)
+    : jobCaptureBucket(db)
+  const { data, error } = await bucket.createSignedUrl(
+    `${source.projectId ?? source.appointmentId}/${source.file}`,
     120,
   )
   if (error) throw error
@@ -86,6 +93,8 @@ async function downloadAsset(
     Readable.fromWeb(response.body as ReadableStream<Uint8Array>),
     createWriteStream(path, { mode: 0o600 }),
   )
+  if (source.projectId && source.kind === 'photo')
+    return studioPhotoClip(cwd, path, index)
   return inspectAsset(path, source.kind)
 }
 
@@ -99,7 +108,19 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     updateDailyEdit(db, row, { ...patch, claim_expires_at: null })
   try {
     const reuse = row.plan?.decision === 'video'
-    const jobs = reuse ? [] : await dailyEditInputs(db, row.service_date)
+    const jobs =
+      reuse || !row.service_date
+        ? []
+        : await dailyEditInputs(db, row.service_date)
+    if (!reuse && !row.service_date && row.id) {
+      const projectId = row.id
+      const files = await studioFiles(db, projectId)
+      if (files.length <= studioMaximumFiles)
+        jobs.push({
+          note: row.project_title ?? '',
+          sources: files.map(({ file, kind }) => ({ file, kind, projectId })),
+        })
+    }
     const inputs = reuse
       ? row.sources.map((source) => ({ source, note: '', job: 0 }))
       : jobs.flatMap(({ sources, note }, job) =>
@@ -108,13 +129,14 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     if (!inputs.length) {
       await finish({
         status: 'skipped',
-        message:
-          'No footage or photos with customer permission for this service date.',
+        message: row.service_date
+          ? 'No footage or photos with customer permission for this service date.'
+          : 'Add one to eight video clips or photos to this project.',
       })
       return
     }
     const sources = inputs.map(({ source }) => source)
-    if (!(await sourcesStillCleared(db, row.service_date, sources))) {
+    if (!(await editSourcesStillCleared(db, row, sources))) {
       await finish({
         status: 'held',
         message:
@@ -129,6 +151,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         ...(await downloadAsset(db, cwd, source, index)),
         note,
         job,
+        ...(source.projectId && source.kind === 'photo' && { still: true }),
         cameraFile: source.file
           .slice(37)
           .match(
@@ -136,7 +159,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
           )?.[0],
       })
     }
-    if (!(await sourcesStillCleared(db, row.service_date, sources))) {
+    if (!(await editSourcesStillCleared(db, row, sources))) {
       await finish({
         status: 'held',
         message: 'Customer permission changed before editing.',
@@ -153,7 +176,12 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
             },
             assets,
           )
-        : await makePlan(cwd, assets, row.revision_note)
+        : await makePlan(
+            cwd,
+            assets,
+            row.revision_note,
+            row.service_date === null,
+          )
 
     if (plan.decision === 'skip' || plan.decision === 'hold') {
       await finish({
@@ -214,7 +242,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       const take = voiceover.take
       if (take) {
         const { data, error } = await narrationStorage.download(
-          voiceoverTakePath(row.service_date, take),
+          voiceoverTakePath(editStorageKey(row), take),
         )
         if (error || !data)
           throw new NarrationError('The saved voiceover could not be loaded.')
@@ -233,7 +261,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
           )
         voiceoverPath = await encodeVoiceover(cwd, pcm, voiceoverSampleRate)
         voiceover.take = { revision: row.revision, id: randomUUID(), duration }
-        const path = voiceoverTakePath(row.service_date, voiceover.take)
+        const path = voiceoverTakePath(editStorageKey(row), voiceover.take)
         const { error } = await narrationStorage.upload(
           path,
           await readFile(voiceoverPath),
@@ -270,7 +298,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       ...sources[asset]!,
       duration: assets[asset]!.duration,
     }))
-    if (!(await sourcesStillCleared(db, row.service_date, selected))) {
+    if (!(await editSourcesStillCleared(db, row, selected))) {
       await finish({
         status: 'held',
         message:
@@ -279,7 +307,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
       return
     }
 
-    const path = `${row.service_date}/${row.revision}/${randomUUID()}.${rendered.extension}`
+    const path = `${editStorageKey(row)}/${row.revision}/${randomUUID()}.${rendered.extension}`
     const { error } = await output.upload(path, await readFile(rendered.path), {
       contentType: rendered.mime,
       upsert: false,
@@ -359,7 +387,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
 
     if (
       hasYouTubeCovers &&
-      !(await sourcesStillCleared(db, row.service_date, selected))
+      !(await editSourcesStillCleared(db, row, selected))
     ) {
       await finish({
         status: 'held',

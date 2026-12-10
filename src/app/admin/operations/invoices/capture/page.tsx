@@ -3,7 +3,7 @@ import { ArrowLeft, Download, Film, ImageIcon } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { DailyEditPanel } from '@/components/admin/ops/daily-edit-panel'
+import { studioUrl } from '@/lib/daily-edit/studio-shared'
 import { Badge } from '@/components/ui/badge'
 import { requireAnyRole } from '@/lib/auth'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
@@ -114,15 +114,11 @@ export default async function DailyCapturePage({
       </div>
 
       {access.role !== 'dispatcher' && (
-        <DailyEditPanel
-          key={date}
-          date={date}
-          eligible={jobs.reduce(
-            (sum, job) => sum + (job.permissionAt ? job.media.length : 0),
-            0,
-          )}
-          canApprove={access.role === 'admin' || access.role === 'owner'}
-        />
+        <Button asChild variant="outline" id="daily-edit-title">
+          <Link href={studioUrl({ date })}>
+            Edit cleared footage in Content Studio
+          </Link>
+        </Button>
       )}
 
       {jobs.length === 0 && (

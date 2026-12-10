@@ -80,6 +80,8 @@ it('groups by service date and offers downloads only for permission-confirmed ca
   ])
   expect(query.eq).toHaveBeenCalledWith('appointment_date', date)
   expect(html).toContain('The grout was visibly lighter.')
+  expect(html).toContain(`/admin/marketing/content-studio?date=${date}`)
+  expect(html).not.toContain('Music library')
   expect(html).toContain('download=confirmed.mov')
   expect(html).toContain('Held for customer permission')
   expect(html).not.toContain('download=held.mov')

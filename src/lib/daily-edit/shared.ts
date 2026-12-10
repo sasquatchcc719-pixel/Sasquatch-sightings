@@ -194,9 +194,12 @@ export const dailyEditPlan = z.object({
 })
 
 type EditPlanContent = z.infer<typeof dailyEditPlan>
-export type EditSource = {
-  appointmentId: string
-  permissionAt: string
+export const DAILY_EDITS_TABLE = 'ops_daily_edits'
+
+export type EditSource = (
+  | { appointmentId: string; permissionAt: string; projectId?: never }
+  | { projectId: string; appointmentId?: never; permissionAt?: never }
+) & {
   file: string
   kind: 'photo' | 'video'
   duration?: number

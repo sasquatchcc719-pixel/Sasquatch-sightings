@@ -15,7 +15,7 @@ const thumbnailMocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/daily-edit/store', async (original) => ({
   ...(await original<typeof import('@/lib/daily-edit/store')>()),
-  getDailyEdit: thumbnailMocks.get,
+  getSelectedEdit: thumbnailMocks.get,
   dailyEditView: thumbnailMocks.view,
 }))
 vi.mock('@/lib/daily-edit/standalone-thumbnail', async (original) => ({

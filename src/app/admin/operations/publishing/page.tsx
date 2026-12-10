@@ -1,24 +1,15 @@
-import { requireAnyRole } from '@/lib/auth'
-import { PublishingQueue } from '@/components/admin/ops/publishing-queue'
+import { redirect } from 'next/navigation'
+import { publishingPage } from '@/lib/publishing/shared'
 
-export default async function PublishingPage({
+export default async function OldPublishingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ test?: string; draft?: string; connection?: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const actor = await requireAnyRole(['owner', 'admin', 'marketing'])
-  const params = await searchParams
-  return (
-    <PublishingQueue
-      key={`${params.test ?? 'business'}:${params.draft ?? ''}`}
-      owner={actor.role === 'owner'}
-      test={params.test === '1'}
-      initialDraft={params.draft}
-      connection={
-        params.connection === 'authorized' || params.connection === 'failed'
-          ? params.connection
-          : undefined
-      }
-    />
-  )
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries(await searchParams)) {
+    for (const entry of Array.isArray(value) ? value : [value])
+      if (entry !== undefined) query.append(name, entry)
+  }
+  redirect(query.size ? `${publishingPage}?${query}` : publishingPage)
 }

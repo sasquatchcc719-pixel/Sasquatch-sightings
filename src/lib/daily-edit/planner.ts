@@ -24,6 +24,7 @@ export type PlanningAsset = LocalAsset & {
   job: number
   note: string
   cameraFile?: string
+  still?: boolean
 }
 
 const instructions = `You edit short organic posts for Sasquatch Carpet Cleaning from a single day of real work.
@@ -37,6 +38,7 @@ export async function makePlan(
   cwd: string,
   assets: PlanningAsset[],
   request: string | null,
+  customProject = false,
 ): Promise<EditPlan> {
   const content: ResponseInput = [
     {
@@ -60,6 +62,7 @@ export async function makePlan(
             asset: index,
             job: asset.job,
             kind: asset.kind,
+            ...(asset.still && { still: true }),
             portrait: asset.portrait,
             duration: Number(asset.duration.toFixed(2)),
             fieldNote: asset.note,
@@ -84,7 +87,10 @@ export async function makePlan(
   const response = await client.responses.parse({
     model: process.env.SIGHTINGS_EDIT_MODEL || 'gpt-4.1-mini',
     store: false,
-    instructions,
+    instructions: customProject
+      ? `${instructions}
+This is a custom project using uploaded media. The project name is a topic, not proof of what is shown. Still frames are supplied as six-second video holds. Use them when they help the story, including when every source is a still. Do not imply movement or present different places as a before and after.`
+      : instructions,
     input: content,
     text: {
       format: zodTextFormat(

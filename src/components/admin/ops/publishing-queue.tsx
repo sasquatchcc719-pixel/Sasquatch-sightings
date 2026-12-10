@@ -28,6 +28,7 @@ import {
 } from '@/lib/publishing/shared'
 import type { channelsForPublishing } from '@/lib/publishing/queue'
 
+type ApprovedProject = { id: string; title: string; revision: string }
 type Target = Awaited<ReturnType<typeof channelsForPublishing>>[number]
 type QueueData = {
   channels: Target[]
@@ -76,16 +77,22 @@ export function PublishingQueue({
   owner,
   test,
   initialDraft,
+  initialProject,
+  approvedProjects = [],
   connection,
 }: {
   owner: boolean
   test: boolean
   initialDraft?: string
+  initialProject?: string
+  approvedProjects?: ApprovedProject[]
   connection?: 'authorized' | 'failed'
 }) {
   const cache = useQueryClient()
   const [selected, select] = useState(initialDraft)
-  const [form, setForm] = useState<'new' | 'edit' | null>(null)
+  const [form, setForm] = useState<'new' | 'edit' | null>(
+    initialProject && !initialDraft ? 'new' : null,
+  )
   const [channel, setChannel] = useState<Channel>()
   const [when, setWhen] = useState('')
   const [copied, setCopied] = useState(false)
@@ -289,6 +296,8 @@ export function PublishingQueue({
               draft={form === 'edit' ? draft : undefined}
               channels={data.channels}
               finishedVideos={data.finishedVideos}
+              approvedProjects={approvedProjects}
+              initialProject={initialProject}
               test={test}
               defaultChannel={channel}
               pending={action.isPending}
@@ -599,6 +608,8 @@ function DraftForm({
   draft,
   channels,
   finishedVideos,
+  approvedProjects,
+  initialProject,
   test,
   defaultChannel,
   pending,
@@ -608,6 +619,8 @@ function DraftForm({
   draft?: DraftView
   channels: Target[]
   finishedVideos: FinishedVideo[]
+  approvedProjects: ApprovedProject[]
+  initialProject?: string
   test: boolean
   defaultChannel?: Channel
   pending: boolean
@@ -617,7 +630,20 @@ function DraftForm({
   const [channel, setChannel] = useState(
     draft?.channel ?? defaultChannel ?? 'google_business',
   )
-  const [finishedVideo, setFinishedVideo] = useState(draft?.finishedVideo ?? '')
+  const [source, setSource] = useState(
+    draft
+      ? draft.studioProject
+        ? `project:${draft.studioProject}`
+        : (draft.finishedVideo ?? '')
+      : initialProject
+        ? `project:${initialProject}`
+        : '',
+  )
+  const studioProject = source.startsWith('project:')
+    ? source.slice(8)
+    : undefined
+  const project = approvedProjects.find(({ id }) => id === studioProject)
+  const finishedVideo = studioProject ? '' : source
   const upload = finishedVideos.find(({ key }) => key === finishedVideo)
   return (
     <form
@@ -628,8 +654,12 @@ function DraftForm({
         const value = (key: string) => String(fields.get(key) ?? '')
         onSave({
           action: 'prepare',
-          date:
-            (draft?.finishedVideo ? draft.date : upload?.date) ?? value('date'),
+          date: studioProject
+            ? undefined
+            : ((draft?.finishedVideo ? draft.date : upload?.date) ??
+              value('date')),
+          studioProject,
+          sourceRevision: draft?.sourceRevision ?? project?.revision,
           finishedVideo: finishedVideo || undefined,
           channel,
           test,
@@ -640,7 +670,12 @@ function DraftForm({
               : channel === 'youtube' || finishedVideo
                 ? 'video'
                 : value('mediaKind') || undefined,
-          title: value('title') || draft?.title || upload?.title || undefined,
+          title:
+            value('title') ||
+            draft?.title ||
+            upload?.title ||
+            project?.title ||
+            undefined,
           caption: value('caption'),
           link: value('link') || undefined,
           visibility: test
@@ -651,26 +686,38 @@ function DraftForm({
         })
       }}
     >
-      {!test && channel !== 'google_business' && finishedVideos.length > 0 && (
-        <label className="block space-y-1 text-sm">
-          <span>Media source</span>
-          <select
-            className={field}
-            value={finishedVideo}
-            disabled={Boolean(draft)}
-            onChange={(event) => setFinishedVideo(event.target.value)}
-          >
-            <option value="">Approved Daily Edit</option>
-            {finishedVideos.map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.title} · {item.date}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {!test &&
+        (approvedProjects.length > 0 ||
+          studioProject ||
+          (channel !== 'google_business' && finishedVideos.length > 0)) && (
+          <label className="block space-y-1 text-sm">
+            <span>Media source</span>
+            <select
+              className={field}
+              value={source}
+              disabled={Boolean(draft)}
+              onChange={(event) => setSource(event.target.value)}
+            >
+              <option value="">Approved Daily Edit</option>
+              {studioProject && !project && (
+                <option value={source}>Original Content Studio project</option>
+              )}
+              {approvedProjects.map((item) => (
+                <option key={item.id} value={`project:${item.id}`}>
+                  {item.title} · Content Studio
+                </option>
+              ))}
+              {channel !== 'google_business' &&
+                finishedVideos.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.title} · {item.date}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
       <div className="grid gap-3 sm:grid-cols-2">
-        {!finishedVideo && (
+        {!finishedVideo && !studioProject && (
           <label className="space-y-1 text-sm">
             <span>{test ? 'Mock edit date' : 'Approved Daily Edit date'}</span>
             <input
@@ -692,7 +739,7 @@ function DraftForm({
             onChange={(event) => {
               const next = event.target.value as Channel
               setChannel(next)
-              if (next === 'google_business') setFinishedVideo('')
+              if (next === 'google_business' && finishedVideo) setSource('')
             }}
           >
             {channels.map((item) => (
@@ -725,7 +772,7 @@ function DraftForm({
           <input
             name="title"
             className={field}
-            defaultValue={draft?.title ?? upload?.title}
+            defaultValue={draft?.title ?? upload?.title ?? project?.title}
             maxLength={100}
             required
           />

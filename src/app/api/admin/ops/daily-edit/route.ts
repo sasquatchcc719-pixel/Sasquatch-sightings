@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
+import {
+  editSelection,
+  type EditSelection,
+} from '@/lib/daily-edit/studio-shared'
 import { requireAnyRole } from '@/lib/auth'
 import { queueDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
@@ -17,8 +20,9 @@ import {
 } from '@/lib/daily-edit/shared'
 import {
   dailyEditView,
-  getDailyEdit,
-  sourcesStillCleared,
+  getSelectedEdit,
+  editSourcesStillCleared,
+  editStorageKey,
   updateDailyEdit,
   type EditRow,
 } from '@/lib/daily-edit/store'
@@ -45,17 +49,20 @@ async function withDay(
   request: NextRequest,
   run: (
     db: ReturnType<typeof createAdminClient>,
-    date: string,
+    selection: EditSelection,
     access: Awaited<ReturnType<typeof requireAnyRole>>,
   ) => Promise<NextResponse>,
 ) {
   try {
     const access = await requireAnyRole([...DAILY_EDIT_ROLES])
-    const date = z.iso
-      .date()
-      .safeParse(request.nextUrl.searchParams.get('date'))
-    if (!date.success) return failure('Choose a valid service date.', 400)
-    return await run(createAdminClient(), date.data, access)
+    const { searchParams } = request.nextUrl
+    const selection = editSelection.safeParse({
+      date: searchParams.get('date') ?? undefined,
+      project: searchParams.get('project') ?? undefined,
+    })
+    if (!selection.success)
+      return failure('Choose a valid date or project.', 400)
+    return await run(createAdminClient(), selection.data, access)
   } catch (error) {
     if (error instanceof Error && error.message === 'Not authorized') {
       return failure('Content access required.', 403)
@@ -69,7 +76,7 @@ async function withDay(
 }
 
 export async function GET(request: NextRequest) {
-  return withDay(request, async (db, date) => {
+  return withDay(request, async (db, selection) => {
     if (request.nextUrl.searchParams.has('library')) {
       const [tracks, cutaways] = await Promise.all([
         loadMusicLibrary().catch(() => []),
@@ -86,7 +93,7 @@ export async function GET(request: NextRequest) {
         })),
       })
     }
-    const row = await getDailyEdit(db, date)
+    const row = await getSelectedEdit(db, selection)
     const media = request.nextUrl.searchParams.get('media')
     if (media === null) return json({ draft: await dailyEditView(db, row) })
     const download = request.nextUrl.searchParams.has('download')
@@ -100,7 +107,7 @@ export async function GET(request: NextRequest) {
       (download
         ? row.status !== 'approved'
         : !['review', 'approved'].includes(row.status)) ||
-      !(await sourcesStillCleared(db, date, row.sources))
+      !(await editSourcesStillCleared(db, row))
     ) {
       return failure('This media is unavailable for review or download.', 404)
     }
@@ -112,7 +119,7 @@ export async function GET(request: NextRequest) {
         return failure('This voiceover is unavailable for review.', 404)
       const { data, error } = await db.storage
         .from(dailyEditLibraryBucket)
-        .createSignedUrl(voiceoverTakePath(date, take), 60)
+        .createSignedUrl(voiceoverTakePath(editStorageKey(row), take), 60)
       if (error) throw error
       return NextResponse.redirect(data.signedUrl, { headers })
     }
@@ -142,6 +149,7 @@ export async function GET(request: NextRequest) {
         : strip
           ? `${row.artifact}.shots.jpg`
           : row.artifact
+    const date = selection.date ?? selection.project
     const filename = cover.success
       ? `sasquatch-${date}-youtube-${cover.data}.jpg`
       : `sasquatch-${date}.${extension}`
@@ -158,7 +166,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  return withDay(request, async (db, date, access) => {
+  return withDay(request, async (db, selection, access) => {
     const result = dailyEditCommand.safeParse(
       await request.json().catch(() => null),
     )
@@ -168,7 +176,7 @@ export async function POST(request: NextRequest) {
         400,
       )
     const command = result.data
-    const row = await getDailyEdit(db, date)
+    const row = await getSelectedEdit(db, selection)
     const conflict = () =>
       failure('This draft changed. Refresh and try again.', 409)
     if (command.revision !== (row?.revision ?? null)) return conflict()
@@ -193,7 +201,7 @@ export async function POST(request: NextRequest) {
     if (command.action === 'generate') {
       const queued = await queueDailyEdit(
         db,
-        date,
+        selection.date ?? null,
         access.id,
         row,
         command.note || null,
@@ -202,8 +210,7 @@ export async function POST(request: NextRequest) {
       return json({ queued: true }, 202)
     }
 
-    if (!row || !(await sourcesStillCleared(db, date, row.sources)))
-      return conflict()
+    if (!row || !(await editSourcesStillCleared(db, row))) return conflict()
 
     if (command.action === 'hold') {
       if (row.status !== 'review') return conflict()
