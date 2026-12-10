@@ -198,15 +198,20 @@ export async function POST(request: NextRequest) {
         : json({ revision: result.revision, change: result.change })
     }
 
-    if (command.action === 'generate') {
+    if (command.action === 'generate' || command.action === 'assemble') {
       const queued = await queueDailyEdit(
         db,
         selection.date ?? null,
         access.id,
         row,
-        command.note || null,
+        command.action === 'generate' ? command.note || null : null,
+        command.action === 'assemble' ? command.shots : undefined,
       )
-      if (!queued.revision) return failure(queued.error, 409)
+      if (!queued.revision)
+        return failure(
+          queued.error ?? 'This draft changed. Refresh and try again.',
+          409,
+        )
       return json({ queued: true }, 202)
     }
 

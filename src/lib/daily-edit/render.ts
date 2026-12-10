@@ -1,3 +1,4 @@
+import { studioPhotoSeconds } from './studio-shared'
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -78,7 +79,7 @@ export async function studioPhotoClip(
       '-i',
       frame,
       '-t',
-      '6',
+      String(studioPhotoSeconds),
       '-vf',
       'pad=ceil(iw/2)*2:ceil(ih/2)*2',
       '-an',

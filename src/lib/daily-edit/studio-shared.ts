@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+export type StudioFile = { file: string; name: string; kind: 'video' | 'photo' }
+
 export const contentStudioPage = '/admin/marketing/content-studio'
 export const studioInputsBucket = 'content-studio-inputs'
 export const studioMaximumBytes = 50_000_000
@@ -15,6 +17,23 @@ export const studioTypes = {
   mov: 'video/quicktime',
   webm: 'video/webm',
 } as const
+export const studioPhotoSeconds = 6
+export const studioTimeline = z
+  .array(
+    z
+      .object({
+        file: z.string().min(1).max(217),
+        start: z.number().nonnegative(),
+        end: z.number().positive(),
+      })
+      .refine(({ start, end }) => end - start >= 0.5 - 1e-8, {
+        message: 'Keep each clip at least half a second long.',
+      }),
+  )
+  .min(1)
+  .max(studioMaximumFiles)
+export type StudioTimeline = z.infer<typeof studioTimeline>
+
 export const studioInput = z.object({
   name: z.string().trim().min(1).max(180),
   bytes: z.number().int().positive().max(studioMaximumBytes),

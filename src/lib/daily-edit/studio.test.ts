@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { preparePublishingDraft } from '@/lib/publishing/queue'
 import { queueDailyEdit } from './queue'
+import { validatePlan } from './planner'
 import { createStudioProject, prepareStudioUpload, studioFiles } from './studio'
 import { editSourcesStillCleared, type EditDb, type EditRow } from './store'
 import { editSelection, studioInputsBucket } from './studio-shared'
@@ -108,6 +109,67 @@ describe('Content Studio projects', () => {
     expect((await queueDailyEdit(db, null, otherId, row)).error).toMatch(
       /Add a video or photo/,
     )
+  })
+
+  it('queues a manual private cut in the exact order without requiring a story', async () => {
+    const { db, row, query } = fixture()
+    const shots = [
+      { file: objectName, start: 2, end: 5 },
+      { file: objectName, start: 0, end: 2 },
+    ]
+    expect(
+      (await queueDailyEdit(db, null, otherId, row, null, shots)).revision,
+    ).toBeDefined()
+    const patch = query.update.mock.calls[0][0]
+    expect(patch).toMatchObject({
+      remove_music: true,
+      approved_by: null,
+      status: 'queued',
+      sources: [source],
+      plan: {
+        manual: true,
+        decision: 'video',
+        hook: '',
+        takeaway: '',
+        caption: '',
+        shots: [
+          { asset: 0, start: 2, end: 5 },
+          { asset: 0, start: 0, end: 2 },
+        ],
+      },
+    })
+    const assets = [
+      {
+        kind: 'video' as const,
+        duration: 6,
+        path: 'synthetic.mp4',
+        portrait: true,
+        hdr: false,
+      },
+    ]
+    expect(validatePlan(patch.plan, assets).shots).toEqual(patch.plan.shots)
+    expect(() =>
+      validatePlan({ ...patch.plan, manual: undefined }, assets),
+    ).toThrow(/missing its story/)
+  })
+
+  it('rejects manual cuts using files outside the project or too little footage', async () => {
+    const { db, row, query } = fixture()
+    expect(
+      (
+        await queueDailyEdit(db, null, otherId, row, null, [
+          { file: 'other-project.mp4', start: 0, end: 5 },
+        ])
+      ).error,
+    ).toMatch(/from this project/)
+    expect(
+      (
+        await queueDailyEdit(db, null, otherId, row, null, [
+          { file: objectName, start: 0, end: 2 },
+        ])
+      ).error,
+    ).toMatch(/between 4 and/)
+    expect(query.update).not.toHaveBeenCalled()
   })
 
   it('signs non-overwriting uploads in only the requested project and checks their actual media metadata', async () => {

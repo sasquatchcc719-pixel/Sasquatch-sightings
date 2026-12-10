@@ -267,6 +267,7 @@ export async function dailyEditView(
       preview && plan
         ? {
             decision: plan.decision,
+            ...(plan.manual && { manual: true }),
             layout: plan.layout,
             frames: plan.frames ?? [],
             dissolves: plan.dissolves ?? [],

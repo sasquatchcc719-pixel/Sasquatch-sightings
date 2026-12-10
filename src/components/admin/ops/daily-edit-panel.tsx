@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { publishingPage } from '@/lib/publishing/shared'
-import type { EditSelection } from '@/lib/daily-edit/studio-shared'
+import type { EditSelection, StudioFile } from '@/lib/daily-edit/studio-shared'
+import { StudioWorkspace } from '@/components/admin/marketing/StudioWorkspace'
 import {
   ArrowDown,
   ArrowUp,
@@ -1481,7 +1482,7 @@ function FramingEditor({
                   onChange={(event) => setHook(event.target.value)}
                   className={control}
                   maxLength={MAX_EDIT_HOOK_LENGTH}
-                  required
+                  required={!plan.manual}
                 />
               </label>
               {storyText.map(({ key, start, end, text, animation }, index) => (
@@ -1587,7 +1588,7 @@ function FramingEditor({
                   onChange={(event) => setTakeaway(event.target.value)}
                   className={control}
                   maxLength={MAX_EDIT_TAKEAWAY_LENGTH}
-                  required
+                  required={!plan.manual}
                 />
               </label>
               <Button
@@ -1606,7 +1607,7 @@ function FramingEditor({
                   className="border-input bg-background min-h-20 rounded-md border p-2"
                   maxLength={MAX_POST_CAPTION_LENGTH}
                   value={caption}
-                  required={caption !== plan.caption}
+                  required={!plan.manual && caption !== plan.caption}
                   onChange={(event) => setCaption(event.target.value)}
                 />
               </label>
@@ -2028,16 +2029,19 @@ export function DailyEditPanel({
   selection,
   eligible,
   canApprove,
+  studioFiles,
 }: {
   selection: EditSelection
   eligible: number
   canApprove: boolean
+  studioFiles?: StudioFile[]
 }) {
   const { project, date } = selection
   const query = project ? `project=${project}` : `date=${date}`
   const endpoint = `${DAILY_EDIT_URL}?${query}`
   const [draft, setDraft] = useState<DailyEditView | null>()
   const [fault, setFault] = useState('')
+  const [assemble, setAssemble] = useState(false)
   const [busy, setBusy] = useState(false)
   const [trimMode, setTrimMode] = useState<TrimMode>('ripple')
   const [note, setNote] = useState('')
@@ -2095,6 +2099,7 @@ export function DailyEditPanel({
       const data = await latest.json()
       if (!latest.ok) throw new Error(data.error)
       setDraft(data.draft)
+      setAssemble(false)
       setNote('')
       setReviewed(false)
       setCopied(false)
@@ -2109,6 +2114,7 @@ export function DailyEditPanel({
 
   const mediaUrl = draft ? `${endpoint}&media=${draft.revision}` : ''
   const posts = draft?.posts ?? {}
+  const showWorkspace = !!project && (!draft?.plan || assemble)
   function record(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!draft) return
@@ -2190,7 +2196,33 @@ export function DailyEditPanel({
         </p>
       )}
 
-      {draft?.plan && (
+      {project && studioFiles && showWorkspace && (
+        <StudioWorkspace
+          project={project}
+          files={studioFiles}
+          busy={busy || working || !draft?.revision}
+          render={(shots) =>
+            draft &&
+            void send({ action: 'assemble', revision: draft.revision, shots })
+          }
+        />
+      )}
+
+      {project && draft?.plan && !Object.keys(posts).length && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="self-start"
+          onClick={() => setAssemble(!assemble)}
+        >
+          {assemble
+            ? 'Back to saved preview'
+            : 'Open media library and assemble a cut'}
+        </Button>
+      )}
+
+      {draft?.plan && !showWorkspace && (
         <div className="space-y-4" key={draft.revision}>
           {draft.status === 'review' && draft.plan.decision === 'video' ? (
             <FramingEditor
@@ -2511,10 +2543,14 @@ export function DailyEditPanel({
             </label>
             <Button
               type="submit"
-              variant={draft?.plan ? 'outline' : 'default'}
+              variant={project || draft?.plan ? 'outline' : 'default'}
               disabled={busy}
             >
-              {draft?.plan ? 'Request a new cut' : 'Make a draft'}
+              {project
+                ? 'Make an automatic draft'
+                : draft?.plan
+                  ? 'Request a new cut'
+                  : 'Make a draft'}
             </Button>
           </form>
         )}

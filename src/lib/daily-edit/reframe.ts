@@ -43,6 +43,14 @@ export async function queueReframe(
   const trackChanged =
     input.musicTrack !== undefined && input.musicTrack !== row.plan.track
   try {
+    const story = { ...row.plan, ...input.story }
+    if (
+      !row.plan.manual &&
+      (!story.hook.trim() || !story.takeaway.trim() || !story.caption.trim())
+    )
+      throw new Error(
+        'Keep an opening, takeaway and post caption for this draft.',
+      )
     const frames = normalizeFrameChanges(
       input.layout,
       input.frames ?? row.plan.frames ?? [],

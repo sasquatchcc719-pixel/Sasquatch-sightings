@@ -8,6 +8,7 @@ import {
   studioMaximumBytes,
   studioMaximumFiles,
   studioTitle,
+  type StudioFile,
 } from './studio-shared'
 import { z } from 'zod'
 
@@ -48,7 +49,10 @@ export async function createStudioProject(
   return data as { id: string; project_title: string; revision: string }
 }
 
-export async function studioFiles(db: EditDb, project: string) {
+export async function studioFiles(
+  db: EditDb,
+  project: string,
+): Promise<StudioFile[]> {
   const { data, error } = await db.storage
     .from(studioInputsBucket)
     .list(project, {
@@ -73,9 +77,7 @@ export async function studioFiles(db: EditDb, project: string) {
       {
         file: name,
         name: name.slice(37),
-        kind: (mime.startsWith('image/') ? 'photo' : 'video') as
-          | 'photo'
-          | 'video',
+        kind: mime.startsWith('image/') ? 'photo' : 'video',
       },
     ]
   })

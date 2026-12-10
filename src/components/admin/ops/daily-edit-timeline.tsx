@@ -103,10 +103,10 @@ export function DailyEditTimeline({
   duration: number
   extent: number
   playhead: number | null
-  tracks: TimelineTracks
-  selectedItem: string | null
+  tracks?: TimelineTracks
+  selectedItem?: string | null
   trimMode: TrimMode
-  setTrimMode: (mode: TrimMode) => void
+  setTrimMode?: (mode: TrimMode) => void
   editAt?: number
   thumbnails?: { url: string; count: number }
   busy: boolean
@@ -135,7 +135,8 @@ export function DailyEditTimeline({
     (_, index) => index * durationStep,
   )
   const percent = (seconds: number) => `${(seconds / extent) * 100}%`
-  const labelRows = trackLabels
+  const visibleTracks = tracks ? trackLabels : []
+  const labelRows = visibleTracks
     .map(({ rows }) => `${rows * trackRowHeight}px`)
     .join(' ')
 
@@ -151,25 +152,27 @@ export function DailyEditTimeline({
           {duration.toFixed(1)}s
         </span>
       </div>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <label className="flex items-center gap-2 text-xs text-[#b6c8c2]">
-          Trim mode
-          <select
-            className="h-8 rounded border border-[#49605b] bg-[#182624] px-2 text-[#eaf4ee]"
-            value={trimMode}
-            disabled={busy}
-            onChange={(event) => setTrimMode(event.target.value as TrimMode)}
-          >
-            <option value="ripple">Ripple trim</option>
-            <option value="roll">Roll cut</option>
-          </select>
-        </label>
-        <p className="text-[11px] text-[#b6c8c2]">
-          {trimMode === 'ripple'
-            ? 'Moves later shots and their timing.'
-            : 'Moves the join and keeps the total length.'}
-        </p>
-      </div>
+      {setTrimMode && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label className="flex items-center gap-2 text-xs text-[#b6c8c2]">
+            Trim mode
+            <select
+              className="h-8 rounded border border-[#49605b] bg-[#182624] px-2 text-[#eaf4ee]"
+              value={trimMode}
+              disabled={busy}
+              onChange={(event) => setTrimMode(event.target.value as TrimMode)}
+            >
+              <option value="ripple">Ripple trim</option>
+              <option value="roll">Roll cut</option>
+            </select>
+          </label>
+          <p className="text-[11px] text-[#b6c8c2]">
+            {trimMode === 'ripple'
+              ? 'Moves later shots and their timing.'
+              : 'Moves the join and keeps the total length.'}
+          </p>
+        </div>
+      )}
       <div className="overflow-x-auto pb-1">
         <div className="grid min-w-[30rem] grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
           <div
@@ -177,7 +180,7 @@ export function DailyEditTimeline({
             style={{ gridTemplateRows: `1.75rem 3.75rem ${labelRows}` }}
           >
             <div />
-            {[{ label: 'Shots', Icon: Film }, ...trackLabels].map(
+            {[{ label: 'Shots', Icon: Film }, ...visibleTracks].map(
               ({ label, Icon }) => (
                 <div
                   key={label}
@@ -208,11 +211,17 @@ export function DailyEditTimeline({
                 max={extent}
                 step={1 / EDIT_FPS}
                 value={playhead ?? 0}
+                disabled={!shots.length}
                 className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
                 onChange={(event) => seek(event.target.valueAsNumber)}
               />
             </div>
             <div ref={shotTrack} className="flex h-[3.75rem]">
+              {!shots.length && (
+                <p className="grid flex-1 place-items-center rounded-md border border-dashed border-[#49605b] px-2 text-xs text-[#b6c8c2]">
+                  Add media to the timeline
+                </p>
+              )}
               {shots.map(({ id, clip, start, end }, index) => (
                 <div
                   key={id}
@@ -341,60 +350,63 @@ export function DailyEditTimeline({
                     ))}
                 </div>
               ))}
-              {extent > duration + 0.01 && (
+              {shots.length > 0 && extent > duration + 0.01 && (
                 <div
                   aria-hidden="true"
                   style={{ width: percent(extent - duration) }}
                 />
               )}
             </div>
-            {trackLabels.map(({ key, label, rows, color }) => (
-              <div
-                key={key}
-                aria-label={label}
-                role="group"
-                className="relative rounded-md bg-[#182624]"
-                style={{ height: rows * trackRowHeight }}
-              >
-                {tracks[key].map(
-                  ({
-                    id,
-                    label: name,
-                    display,
-                    transition,
-                    start,
-                    end,
-                    row = 0,
-                    onSelect,
-                  }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={busy}
-                      aria-label={name}
-                      aria-pressed={selectedItem === id}
-                      title={name}
-                      onClick={onSelect}
-                      className={`absolute z-10 h-8 min-w-5 truncate rounded border border-white/20 px-1.5 text-left text-[11px] font-medium hover:brightness-125 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-white aria-pressed:z-20 aria-pressed:border-[#adf4ca] aria-pressed:bg-[#bce9cf] aria-pressed:text-[#152f24] ${color} ${end === undefined ? 'grid w-6 -translate-x-1/2 place-items-center p-0' : ''} ${transition === 'dissolve' ? 'border-[#e0b5e6]' : ''}`}
-                      style={{
-                        top: row * trackRowHeight + 4,
-                        left: percent(start),
-                        width:
-                          end === undefined ? undefined : percent(end - start),
-                      }}
-                    >
-                      {transition === 'dissolve' ? (
-                        <Blend className="size-3.5" aria-hidden="true" />
-                      ) : transition === 'cut' ? (
-                        <Scissors className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        (display ?? name)
-                      )}
-                    </button>
-                  ),
-                )}
-              </div>
-            ))}
+            {tracks &&
+              visibleTracks.map(({ key, label, rows, color }) => (
+                <div
+                  key={key}
+                  aria-label={label}
+                  role="group"
+                  className="relative rounded-md bg-[#182624]"
+                  style={{ height: rows * trackRowHeight }}
+                >
+                  {tracks[key].map(
+                    ({
+                      id,
+                      label: name,
+                      display,
+                      transition,
+                      start,
+                      end,
+                      row = 0,
+                      onSelect,
+                    }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={busy}
+                        aria-label={name}
+                        aria-pressed={selectedItem === id}
+                        title={name}
+                        onClick={onSelect}
+                        className={`absolute z-10 h-8 min-w-5 truncate rounded border border-white/20 px-1.5 text-left text-[11px] font-medium hover:brightness-125 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-white aria-pressed:z-20 aria-pressed:border-[#adf4ca] aria-pressed:bg-[#bce9cf] aria-pressed:text-[#152f24] ${color} ${end === undefined ? 'grid w-6 -translate-x-1/2 place-items-center p-0' : ''} ${transition === 'dissolve' ? 'border-[#e0b5e6]' : ''}`}
+                        style={{
+                          top: row * trackRowHeight + 4,
+                          left: percent(start),
+                          width:
+                            end === undefined
+                              ? undefined
+                              : percent(end - start),
+                        }}
+                      >
+                        {transition === 'dissolve' ? (
+                          <Blend className="size-3.5" aria-hidden="true" />
+                        ) : transition === 'cut' ? (
+                          <Scissors className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          (display ?? name)
+                        )}
+                      </button>
+                    ),
+                  )}
+                </div>
+              ))}
             {editAt !== undefined && (
               <div
                 aria-hidden="true"

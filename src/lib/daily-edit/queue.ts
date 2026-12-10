@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { studioFiles } from './studio'
-import { studioMaximumFiles } from './studio-shared'
+import { framingBounds } from './framing'
+import { MAX_EDIT_DURATION, type EditPlan, type EditSource } from './shared'
+import {
+  studioMaximumFiles,
+  studioPhotoSeconds,
+  type StudioTimeline,
+} from './studio-shared'
 import {
   DAILY_EDITS_TABLE,
   dailyEditInputs,
@@ -18,8 +24,9 @@ export async function queueDailyEdit(
   requestedBy: string,
   row: EditRow | null,
   note: string | null = null,
+  manual?: StudioTimeline,
 ) {
-  const patch = {
+  const patch: Partial<EditRow> & { revision: string } = {
     revision: randomUUID(),
     requested_by: requestedBy,
     requested_at: new Date().toISOString(),
@@ -35,7 +42,7 @@ export async function queueDailyEdit(
     message: null,
     approved_at: null,
     approved_by: null,
-  } satisfies Partial<EditRow>
+  }
 
   if (date === null) {
     if (!row?.id || row.service_date !== null)
@@ -45,6 +52,43 @@ export async function queueDailyEdit(
       return { error: 'Add a video or photo before generating a draft.' }
     if (files.length > studioMaximumFiles)
       return { error: 'Use up to eight clips or photos in a project.' }
+    if (manual) {
+      const sources: EditSource[] = []
+      const shots: EditPlan['shots'] = []
+      for (const { file, start, end } of manual) {
+        const source = files.find((entry) => entry.file === file)
+        if (!source || (source.kind === 'photo' && end > studioPhotoSeconds))
+          return {
+            error:
+              'Choose clips or photos from this project and check their trim times.',
+          }
+        const existing = sources.findIndex((entry) => entry.file === file)
+        const asset = existing === -1 ? sources.length : existing
+        if (existing === -1)
+          sources.push({ projectId: row.id, file, kind: source.kind })
+        shots.push({ asset, start, end })
+      }
+      const { duration } = framingBounds(shots)
+      if (duration < 4 || duration > MAX_EDIT_DURATION)
+        return {
+          error: `Keep the timeline between 4 and ${MAX_EDIT_DURATION} seconds.`,
+        }
+      patch.sources = sources
+      patch.remove_music = true
+      patch.plan = {
+        manual: true,
+        decision: 'video',
+        layout: 'framed',
+        hook: '',
+        takeaway: '',
+        caption: '',
+        track: null,
+        reason: '',
+        shots,
+      }
+    }
+  } else if (manual) {
+    return { error: 'Open a custom video project to render a manual cut.' }
   }
   if (row) {
     if (isWorking(row) || Object.keys(row.posts).length) {

@@ -1,22 +1,22 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { FileVideo, ImageIcon, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   studioContentType,
   studioMaximumBytes,
   studioMaximumFiles,
   studioUrl,
+  type StudioFile,
 } from '@/lib/daily-edit/studio-shared'
 
-const endpoint = '/api/admin/marketing/content-studio'
+export const studioMediaEndpoint = '/api/admin/marketing/content-studio'
 
 async function send(body: object) {
-  const response = await fetch(endpoint, {
+  const response = await fetch(studioMediaEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -36,7 +36,9 @@ export function StudioProjectCreate() {
     setBusy(true)
     setError('')
     try {
-      const title = new FormData(event.currentTarget).get('title')
+      const title =
+        String(new FormData(event.currentTarget).get('title') ?? '').trim() ||
+        'Untitled video'
       const result = await send({ action: 'create', title })
       router.push(studioUrl({ project: result.id }))
     } catch (error) {
@@ -52,7 +54,8 @@ export function StudioProjectCreate() {
   return (
     <form onSubmit={create} className="mt-auto space-y-2">
       <label htmlFor="studio-project-title" className="text-sm font-medium">
-        Project name
+        Project name{' '}
+        <span className="text-muted-foreground font-normal">(optional)</span>
       </label>
       <div className="flex flex-wrap gap-2">
         <Input
@@ -60,11 +63,10 @@ export function StudioProjectCreate() {
           name="title"
           placeholder="e.g. How we clean an area rug"
           className="min-w-44 flex-1"
-          required
           maxLength={100}
         />
         <Button type="submit" disabled={busy}>
-          {busy ? 'Creating…' : 'Create project'}
+          {busy ? 'Opening…' : 'Open blank editor'}
         </Button>
       </div>
       {error && (
@@ -79,20 +81,23 @@ export function StudioProjectCreate() {
 export function StudioUploads({
   project,
   files,
+  activeFile,
+  selectFile,
 }: {
   project: string
-  files: { file: string; name: string; kind: 'video' | 'photo' }[]
+  files: StudioFile[]
+  activeFile?: string
+  selectFile: (file: string) => void
 }) {
   const router = useRouter()
+  const picker = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
 
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const selected = new FormData(form)
-      .getAll('files')
-      .filter((entry): entry is File => entry instanceof File && !!entry.name)
+  async function upload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const selected = Array.from(input.files ?? [])
+    input.value = ''
     setError('')
     if (!selected.length) return
     if (selected.length + files.length > studioMaximumFiles) {
@@ -133,65 +138,78 @@ export function StudioUploads({
       )
     } finally {
       if (uploaded) router.refresh()
-      form.reset()
       setProgress('')
     }
   }
 
   return (
-    <Card className="gap-4 p-4 md:p-5">
-      <div>
-        <h2 className="font-semibold">Source clips and photos</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Add media you have permission to use. Up to eight files, 50 MB each.
-          MP4, MOV, WebM, JPEG, PNG or WebP.
-        </p>
+    <section
+      aria-label="Media library"
+      className="bg-card min-w-0 rounded-xl border p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Media library</h3>
+        <input
+          ref={picker}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Choose clips or photos"
+          multiple
+          disabled={!!progress || files.length >= studioMaximumFiles}
+          onChange={upload}
+          accept=".mp4,.mov,.webm,.jpg,.jpeg,.png,.webp"
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => picker.current?.click()}
+          disabled={!!progress || files.length >= studioMaximumFiles}
+        >
+          <Upload aria-hidden="true" /> Upload media
+        </Button>
       </div>
-      {files.length > 0 && (
-        <ul className="grid gap-2 sm:grid-cols-2">
+      <p className="text-muted-foreground mt-2 text-xs">
+        Clips and photos you have permission to use. {files.length} of{' '}
+        {studioMaximumFiles} files · 50 MB each
+      </p>
+      {files.length > 0 ? (
+        <ul className="mt-3 grid gap-1.5">
           {files.map(({ file, name, kind }) => {
             const Icon = kind === 'video' ? FileVideo : ImageIcon
             return (
-              <li
-                key={file}
-                className="bg-muted/50 flex items-center gap-2 rounded-md px-3 py-2 text-sm"
-              >
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="truncate" title={name}>
-                  {name}
-                </span>
+              <li key={file}>
+                <button
+                  type="button"
+                  onClick={() => selectFile(file)}
+                  aria-pressed={activeFile === file}
+                  className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-2 text-left text-sm aria-pressed:border-emerald-500/45 aria-pressed:bg-emerald-600/15"
+                >
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                </button>
               </li>
             )
           })}
         </ul>
-      )}
-      {files.length < studioMaximumFiles && (
-        <form onSubmit={upload} className="flex flex-wrap items-center gap-2">
-          <Input
-            className="max-w-md"
-            type="file"
-            name="files"
-            aria-label="Choose clips or photos"
-            multiple
-            required
-            disabled={!!progress}
-            accept=".mp4,.mov,.webm,.jpg,.jpeg,.png,.webp"
-          />
-          <Button type="submit" variant="outline" disabled={!!progress}>
-            <Upload aria-hidden="true" /> Upload files
-          </Button>
-        </form>
+      ) : (
+        <p className="text-muted-foreground mt-4 rounded-lg border border-dashed p-4 text-center text-sm">
+          Upload a clip or photo to start.
+        </p>
       )}
       {progress && (
-        <p role="status" className="text-muted-foreground text-sm">
+        <p role="status" className="text-muted-foreground mt-2 text-sm">
           {progress}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-destructive text-sm">
+        <p role="alert" className="text-destructive mt-2 text-sm">
           {error}
         </p>
       )}
-    </Card>
+    </section>
   )
 }

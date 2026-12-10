@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { studioTimeline } from './studio-shared'
 
 export const DAILY_EDIT_URL = '/api/admin/ops/daily-edit'
 export const DAILY_EDIT_BUCKET = 'daily-edits'
@@ -151,6 +152,7 @@ export const editChange = z.object({
 export type EditChange = z.infer<typeof editChange>
 
 export const dailyEditPlan = z.object({
+  manual: z.literal(true).optional(),
   decision: z.enum(['video', 'photo', 'skip', 'hold']),
   layout: dailyEditLayouts,
   frames: frameChanges.optional(),
@@ -243,9 +245,9 @@ export const dailyFramingInput = z.object({
   cutaway: editCutaway.nullable().optional(),
   story: z
     .object({
-      hook: z.string().trim().min(1).max(MAX_EDIT_HOOK_LENGTH),
-      takeaway: z.string().trim().min(1).max(MAX_EDIT_TAKEAWAY_LENGTH),
-      caption: z.string().trim().min(1).max(MAX_POST_CAPTION_LENGTH),
+      hook: z.string().trim().max(MAX_EDIT_HOOK_LENGTH),
+      takeaway: z.string().trim().max(MAX_EDIT_TAKEAWAY_LENGTH),
+      caption: z.string().trim().max(MAX_POST_CAPTION_LENGTH),
     })
     .partial()
     .optional(),
@@ -268,6 +270,11 @@ export const dailyEditCommand = z.discriminatedUnion('action', [
     action: z.literal('generate'),
     revision: z.uuid().nullable(),
     note: z.string().trim().max(350),
+  }),
+  z.object({
+    action: z.literal('assemble'),
+    revision: z.uuid(),
+    shots: studioTimeline,
   }),
   dailyFramingInput.extend({ action: z.literal('rerender') }),
   z.object({ action: z.literal('undo'), revision: z.uuid() }),
@@ -327,7 +334,7 @@ export type DailyEditView = {
   plan:
     | (Pick<
         EditPlan,
-        'decision' | 'layout' | 'hook' | 'takeaway' | 'caption'
+        'decision' | 'layout' | 'hook' | 'takeaway' | 'caption' | 'manual'
       > & {
         frames: FrameChange[]
         dissolves: number[]

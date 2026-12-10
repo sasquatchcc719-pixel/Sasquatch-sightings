@@ -1,10 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, ArrowRight, Camera, Clapperboard, Send } from 'lucide-react'
-import {
-  StudioProjectCreate,
-  StudioUploads,
-} from '@/components/admin/marketing/StudioProjectControls'
+import { StudioProjectCreate } from '@/components/admin/marketing/StudioProjectControls'
 import { DailyEditPanel } from '@/components/admin/ops/daily-edit-panel'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -65,7 +62,7 @@ export default async function ContentStudioPage({
       : ''
 
     return (
-      <main className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
+      <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
         <header>
           <Link
             href={contentStudioPage}
@@ -83,11 +80,11 @@ export default async function ContentStudioPage({
             </p>
           )}
         </header>
-        {project && <StudioUploads project={project} files={files} />}
         <DailyEditPanel
           key={project ?? date}
           selection={selection.data}
           eligible={eligible}
+          studioFiles={project ? files : undefined}
           canApprove={canApprove}
         />
       </main>
@@ -163,7 +160,7 @@ export default async function ContentStudioPage({
             </span>
             <h2 className="text-lg font-semibold">New video</h2>
             <p className="text-muted-foreground mt-1 text-sm">
-              Start a named project with clips and photos of your own.
+              Open an empty timeline and add clips and photos of your own.
             </p>
           </div>
           <StudioProjectCreate />

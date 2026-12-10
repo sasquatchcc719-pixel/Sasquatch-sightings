@@ -322,13 +322,15 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         framingPreview(cwd, rendered.path, plan),
         videoPoster(cwd, rendered.path),
         shotThumbnails(cwd, plan).catch(() => null),
-        renderYouTubeCovers(
-          cwd,
-          plan,
-          assets,
-          logoPath,
-          process.env.SIGHTINGS_NANO_BANANA_API_KEY,
-        ).catch(() => null),
+        plan.manual && !plan.hook.trim() && !plan.cover
+          ? Promise.resolve(null)
+          : renderYouTubeCovers(
+              cwd,
+              plan,
+              assets,
+              logoPath,
+              process.env.SIGHTINGS_NANO_BANANA_API_KEY,
+            ).catch(() => null),
       ])
       for (const [suffix, still] of [
         ['.jpg', preview],
@@ -378,7 +380,7 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
         if (hasYouTubeCovers) uploaded.push(...saved)
         else if (saved.length) await output.remove(saved)
       }
-      if (!hasYouTubeCovers)
+      if (!hasYouTubeCovers && (!plan.manual || plan.hook.trim() || plan.cover))
         console.warn(
           '[daily-edit] YouTube covers unavailable',
           row.service_date,

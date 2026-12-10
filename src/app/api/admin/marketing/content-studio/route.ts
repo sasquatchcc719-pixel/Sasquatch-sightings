@@ -5,10 +5,12 @@ import { DAILY_EDIT_ROLES } from '@/lib/daily-edit/shared'
 import {
   createStudioProject,
   prepareStudioUpload,
+  studioFiles,
 } from '@/lib/daily-edit/studio'
 import { getStudioEdit } from '@/lib/daily-edit/store'
 import {
   studioInput,
+  studioInputsBucket,
   studioProjectId,
   studioTitle,
 } from '@/lib/daily-edit/studio-shared'
@@ -28,6 +30,45 @@ function json(body: object, status = 200) {
     status,
     headers: { 'Cache-Control': 'private, no-store' },
   })
+}
+
+export async function GET(request: Request) {
+  try {
+    await requireAnyRole([...DAILY_EDIT_ROLES])
+    const query = new URL(request.url).searchParams
+    const project = studioProjectId.safeParse(query.get('project'))
+    const file = query.get('file')
+    if (!project.success || !file)
+      return json({ error: 'Choose a project file.' }, 400)
+    const db = createAdminClient()
+    const saved = await getStudioEdit(db, project.data)
+    if (
+      !saved ||
+      !(await studioFiles(db, project.data)).some(
+        (entry) => entry.file === file,
+      )
+    ) {
+      return json({ error: 'This source file is unavailable.' }, 404)
+    }
+    const { data, error } = await db.storage
+      .from(studioInputsBucket)
+      .createSignedUrl(`${project.data}/${file}`, 300)
+    if (error) throw error
+    return NextResponse.redirect(data.signedUrl, {
+      headers: {
+        'Cache-Control': 'private, no-store',
+        'Referrer-Policy': 'no-referrer',
+      },
+    })
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Not authorized')
+      return json({ error: 'Content access required.' }, 403)
+    console.error(
+      '[content-studio] preview failed',
+      error instanceof Error ? error.name : 'UnknownError',
+    )
+    return json({ error: 'Could not open the source file.' }, 500)
+  }
 }
 
 export async function POST(request: Request) {

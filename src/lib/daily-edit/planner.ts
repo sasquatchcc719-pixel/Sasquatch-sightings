@@ -96,6 +96,7 @@ This is a custom project using uploaded media. The project name is a topic, not 
       format: zodTextFormat(
         dailyEditPlan
           .omit({
+            manual: true,
             track: true,
             musicStart: true,
             dissolves: true,
@@ -162,10 +163,9 @@ export function validatePlan(value: unknown, assets: LocalAsset[]): EditPlan {
     return plan
   }
   if (
-    !plan.hook.trim() ||
-    !plan.takeaway.trim() ||
-    !plan.caption.trim() ||
-    !plan.shots.length
+    !plan.shots.length ||
+    (!plan.manual &&
+      (!plan.hook.trim() || !plan.takeaway.trim() || !plan.caption.trim()))
   ) {
     throw new Error('The draft is missing its story or caption')
   }
