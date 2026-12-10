@@ -20,11 +20,19 @@ import {
   dailyEditLayoutLabels,
   type DailyEditLayout,
   type EditPlan,
+  type TextEntrance,
 } from './shared'
 
 const exec = promisify(execFile)
 const width = 720
 const height = 1280
+const entranceFrames = 12
+const entranceOffset = {
+  drop: [0, -44],
+  'slide-from-left': [-40, 0],
+  'slide-from-right': [40, 0],
+  rise: [0, 36],
+} satisfies Record<Exclude<TextEntrance, 'none' | 'fade'>, [number, number]>
 const inputFormats =
   'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,jpeg_pipe,png_pipe,webp_pipe,avif,heif,image2'
 const mediaProcessEnv = {
@@ -168,6 +176,7 @@ async function overlay(
   first: boolean,
   last: boolean,
   storyText?: string,
+  animateText = false,
 ) {
   const framed = layout === 'framed'
   const caption = layout === 'caption'
@@ -197,8 +206,8 @@ async function overlay(
       rows: 3,
     },
   ]
-  const text = labels
-    .map(({ value, y, size, max, rows }) => {
+  const [openingText, closingText] = labels.map(
+    ({ value, y, size, max, rows }) => {
       let lines = textLines(value, max)
       while (lines.length > rows) lines = textLines(value, (max += 2))
       const singleLineSize = Math.min(
@@ -211,8 +220,8 @@ async function overlay(
           return `<text x="46" y="${at}" font-family="Arial, DejaVu Sans, sans-serif" font-weight="bold" font-size="${singleLineSize}" fill="#fff">${escapeText(line)}</text>`
         })
         .join('')
-    })
-    .join('')
+    },
+  )
   const boxes = caption
     ? '<rect x="0" y="850" width="720" height="430" fill="#12231e"/><rect x="46" y="877" width="76" height="5" rx="2" fill="#85e2a1"/>'
     : framed
@@ -221,18 +230,46 @@ async function overlay(
     ${title ? '<rect x="30" y="181" width="660" height="166" rx="18" fill="#0a1511" fill-opacity=".86"/>' : ''}
     ${lesson ? '<rect x="30" y="967" width="660" height="186" rx="18" fill="#0a1511" fill-opacity=".86"/>' : ''}
   `
-  const graphic =
-    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  const svg = (content: string) =>
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${content}</svg>`,
+    )
+  const graphic = svg(`
     <rect x="30" y="27" width="208" height="88" rx="14" fill="#f4f1e6"/>
     ${boxes}
     ${framed ? `<rect x="46" y="${wideFrame ? 421 : 222}" width="76" height="5" rx="2" fill="#85e2a1"/>` : ''}
-    ${text}
-    </svg>`)
-  await sharp(graphic)
+    ${openingText}
+    ${animateText ? '' : closingText}
+  `)
+  const poster = sharp(graphic)
     .composite([{ input: logo, left: 46, top: 37 }])
     .png()
     .toFile(path)
-  return path
+  const textPath = animateText ? path.replace(/\.png$/, '-text.png') : undefined
+  await Promise.all([
+    poster,
+    ...(textPath ? [sharp(svg(closingText)).png().toFile(textPath)] : []),
+  ])
+  return { path, textPath }
+}
+
+function animateOverlay(
+  entrance: { style: Exclude<TextEntrance, 'none'>; elapsedFrames: number },
+  frames: number,
+  stream: number,
+  position: number,
+  output: string,
+) {
+  const { style, elapsedFrames } = entrance
+  const layer = `[layer${position}]`
+  if (style === 'fade') {
+    // Offset the fade clock before restoring the span's local timestamps.
+    return `[${stream}:v]loop=loop=-1:size=1:start=0,trim=end_frame=${frames},format=rgba,settb=1/${EDIT_FPS},setpts=N+${elapsedFrames},fade=t=in:st=0:d=${entranceFrames / EDIT_FPS}:alpha=1,setpts=PTS-STARTPTS[fade${position}];${layer}[fade${position}]overlay=format=auto${output}`
+  }
+  // Ease into place from the cue's start, including across a cut or layout change.
+  const [x, y] = entranceOffset[style]
+  const remaining = `pow(max(0,1-(t*${EDIT_FPS}+${elapsedFrames})/${entranceFrames}),3)`
+  return `${layer}[${stream}:v]overlay=x='${x}*${remaining}':y='${y}*${remaining}':format=auto${output}`
 }
 
 const input = (path: string) => ['-protocol_whitelist', 'file,pipe', '-i', path]
@@ -341,22 +378,32 @@ export async function renderEdit(
     const branch = (stream: number, positions: number[]) => {
       if (!positions.length) return []
       const split = positions.length > 1 ? `,split=${positions.length}` : ''
-      return [`[${stream}:v]fps=${EDIT_FPS}${split}${positions.map((pos) => `[part${pos}]`).join('')}`]
+      return [
+        `[${stream}:v]fps=${EDIT_FPS}${split}${positions.map((pos) => `[part${pos}]`).join('')}`,
+      ]
     }
     const posters = await Promise.all(
-      spans.map(({ layout, text, referenceFrame }, span) =>
+      spans.map(({ layout, text, referenceFrame, entrance }, span) =>
         overlay(
           join(cwd, `overlay-${index}-${span}.png`),
           logo,
           plan,
           layout,
-          wideFrame || (referenceFrame !== undefined && !cutawayAsset?.portrait),
+          wideFrame ||
+            (referenceFrame !== undefined && !cutawayAsset?.portrait),
           index === 0,
           index === plan.shots.length - 1,
           text,
+          entrance !== undefined && entrance.elapsedFrames < entranceFrames,
         ),
       ),
     )
+    const textInputs: string[] = []
+    const textStreams = posters.map(({ textPath }) => {
+      if (!textPath) return undefined
+      textInputs.push(textPath)
+      return posters.length + textInputs.length
+    })
     const parts = spans.map((span, position) => {
       const reference = span.referenceFrame !== undefined
       const frameAsset = reference ? cutawayAsset! : asset
@@ -366,22 +413,31 @@ export async function renderEdit(
         ? `[part${position}]trim=start_frame=${start}:end_frame=${end},setpts=PTS-STARTPTS,`
         : '[0:v]'
       const output = multiple ? `[piece${position}]` : '[v]'
-      return `${split}${frameAsset.hdr ? hdrToSdr : ''}${reference ? '' : adjustments}${videoFrame(span.layout, frameAsset, wideFrame || (reference && !frameAsset.portrait))},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto${output}`
+      const stream = textStreams[position]
+      const base = `${split}${frameAsset.hdr ? hdrToSdr : ''}${reference ? '' : adjustments}${videoFrame(span.layout, frameAsset, wideFrame || (reference && !frameAsset.portrait))},format=yuv420p[base${position}];[base${position}][${position + 1}:v]overlay=format=auto`
+      return stream !== undefined && span.entrance
+        ? `${base}[layer${position}];${animateOverlay(span.entrance, end - start, stream, position, output)}`
+        : `${base}${output}`
     })
     const filters = [
       ...(splitVideo ? branch(0, jobSpans) : []),
-      ...branch(posters.length + 1, referenceSpans),
+      ...branch(posters.length + textInputs.length + 1, referenceSpans),
       ...parts,
       ...(multiple
-        ? [`${spans.map((_, n) => `[piece${n}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`]
+        ? [
+            `${spans.map((_, n) => `[piece${n}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`,
+          ]
         : []),
     ].join(';')
     const inputs = [
       '-ss',
       String(shot.start),
       ...captureInput(asset.path),
-      ...posters.flatMap(input),
-      ...(referenceSpans.length && cutawayAsset ? captureInput(cutawayAsset.path) : []),
+      ...posters.flatMap(({ path }) => input(path)),
+      ...textInputs.flatMap(input),
+      ...(referenceSpans.length && cutawayAsset
+        ? captureInput(cutawayAsset.path)
+        : []),
     ]
     const filtersAndMetadata = [
       '-filter_complex_threads',
@@ -640,7 +696,9 @@ export async function framingPreview(
       0,
       ...cuts,
       ...(plan.frames ?? []).map(({ at }) => at),
-      ...(plan.cutaway ? [plan.cutaway.at, plan.cutaway.at + plan.cutaway.duration] : []),
+      ...(plan.cutaway
+        ? [plan.cutaway.at, plan.cutaway.at + plan.cutaway.duration]
+        : []),
       duration,
     ]),
   ].sort((a, b) => a - b)

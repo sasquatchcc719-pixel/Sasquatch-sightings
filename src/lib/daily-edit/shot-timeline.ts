@@ -353,15 +353,15 @@ export function reviseShots(
     ]),
   ].sort((a, b) => a - b)
 
-  const timedText = (plan.timedText ?? []).flatMap(({ start, end, text }) => {
+  const timedText = (plan.timedText ?? []).flatMap((cue) => {
     const range = longestRetainedRange(
       spans,
-      toFrame(start),
-      toFrame(end),
+      toFrame(cue.start),
+      toFrame(cue.end),
       true,
     )
     return range && range.end - range.start >= EDIT_FPS
-      ? [{ start: toSeconds(range.start), end: toSeconds(range.end), text }]
+      ? [{ ...cue, start: toSeconds(range.start), end: toSeconds(range.end) }]
       : []
   })
   const clipEffects = edits.flatMap(({ clip }, index) => {

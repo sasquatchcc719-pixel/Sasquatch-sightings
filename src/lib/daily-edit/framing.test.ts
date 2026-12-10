@@ -134,6 +134,27 @@ describe('framing timeline', () => {
     expect(() => normalizeClipEffects([effect], 1)).toThrow()
   })
 
+  it('keeps an entrance on the same clock across a layout change and a clip cut', () => {
+    const cue = {
+      start: 5.8,
+      end: 7,
+      text: 'Watch the brush.',
+      animation: 'fade',
+    } as const
+    const timedText = normalizeTimedText([cue], 10)
+    expect(timedText).toEqual([cue])
+    const [first, second] = shotFraming({
+      ...plan,
+      timedText,
+      frames: [{ at: 5.9, layout: 'framed' }],
+    })
+    expect(first.slice(-2).map((span) => span.entrance)).toEqual([
+      { style: 'fade', elapsedFrames: 0 },
+      { style: 'fade', elapsedFrames: 3 },
+    ])
+    expect(second[0].entrance).toEqual({ style: 'fade', elapsedFrames: 6 })
+  })
+
   it('continues the same cutaway through layout and source changes', () => {
     expect(
       shotFraming({

@@ -45,12 +45,30 @@ export const MAX_TIMED_TEXT_LENGTH = 64
 export const MAX_EDIT_HOOK_LENGTH = 55
 export const MAX_EDIT_TAKEAWAY_LENGTH = 85
 export const MAX_POST_CAPTION_LENGTH = 800
+export const textEntrance = z.enum([
+  'none',
+  'drop',
+  'slide-from-left',
+  'slide-from-right',
+  'rise',
+  'fade',
+])
+export type TextEntrance = z.infer<typeof textEntrance>
+export const textEntranceLabels: Record<TextEntrance, string> = {
+  none: 'Still',
+  drop: 'Drop in',
+  'slide-from-left': 'Slide in from left',
+  'slide-from-right': 'Slide in from right',
+  rise: 'Rise in',
+  fade: 'Fade in',
+}
 export const timedText = z
   .array(
     z.object({
       start: z.number().min(0).max(40),
       end: z.number().positive().max(40),
       text: z.string().trim().min(1).max(MAX_TIMED_TEXT_LENGTH),
+      animation: textEntrance.optional(),
     }),
   )
   .max(MAX_TIMED_TEXT)

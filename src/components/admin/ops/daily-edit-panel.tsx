@@ -45,6 +45,8 @@ import {
   DAILY_EDIT_MUSIC_URL,
   clipEffectLabels,
   dailyEditLayoutLabels,
+  textEntrance,
+  textEntranceLabels,
   MAX_EDIT_DURATION,
   MAX_FRAME_CHANGES,
   MAX_TIMED_TEXT,
@@ -206,10 +208,20 @@ function FramingEditor({
         ]),
       ) ||
     JSON.stringify(
-      storyText.map(({ start, end, text }) => [start, end, text]),
+      storyText.map(({ start, end, text, animation }) => [
+        start,
+        end,
+        text,
+        animation ?? 'none',
+      ]),
     ) !==
       JSON.stringify(
-        plan.timedText.map(({ start, end, text }) => [start, end, text]),
+        plan.timedText.map(({ start, end, text, animation }) => [
+          start,
+          end,
+          text,
+          animation ?? 'none',
+        ]),
       ) ||
     JSON.stringify(
       effects
@@ -765,10 +777,11 @@ function FramingEditor({
           timelineDissolves: transitions
             .filter(({ dissolve }) => dissolve)
             .map(({ frame }) => frame / EDIT_FPS),
-          timedText: storyText.map(({ start, end, text }) => ({
+          timedText: storyText.map(({ start, end, text, animation }) => ({
             start,
             end,
             text,
+            ...(animation && animation !== 'none' && { animation }),
           })),
           story: {
             hook,
@@ -1397,7 +1410,7 @@ function FramingEditor({
                   required
                 />
               </label>
-              {storyText.map(({ key, start, end, text }, index) => (
+              {storyText.map(({ key, start, end, text, animation }, index) => (
                 <div
                   key={key}
                   id={`edit-inspect-text-${key}`}
@@ -1417,6 +1430,24 @@ function FramingEditor({
                     />
                   </label>
                   <div className="flex flex-wrap items-end gap-2">
+                    <label className="grid gap-1 text-sm">
+                      Entrance
+                      <select
+                        className={control}
+                        value={animation ?? 'none'}
+                        onChange={(event) =>
+                          updateText(key, {
+                            animation: textEntrance.parse(event.target.value),
+                          })
+                        }
+                      >
+                        {textEntrance.options.map((style) => (
+                          <option key={style} value={style}>
+                            {textEntranceLabels[style]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="grid gap-1 text-sm">
                       Start (seconds)
                       <input

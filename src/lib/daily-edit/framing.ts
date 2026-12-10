@@ -96,7 +96,7 @@ export function normalizeTimedText(cues: TimedText[], duration: number) {
           'Give each text line at least one second inside the video, with no overlap.',
         )
       previous = end
-      return { start: start / EDIT_FPS, end: end / EDIT_FPS, text: cue.text }
+      return { ...cue, start: start / EDIT_FPS, end: end / EDIT_FPS }
     })
 }
 
@@ -115,11 +115,14 @@ export function shotFraming(plan: EditPlan) {
     at: Math.round(at * EDIT_FPS),
     layout,
   }))
-  const cues = (plan.timedText ?? []).map(({ start, end, text }) => ({
-    start: Math.round(start * EDIT_FPS),
-    end: Math.round(end * EDIT_FPS),
-    text,
-  }))
+  const cues = (plan.timedText ?? []).map(
+    ({ start, end, text, animation }) => ({
+      start: Math.round(start * EDIT_FPS),
+      end: Math.round(end * EDIT_FPS),
+      text,
+      animation,
+    }),
+  )
   const cutaway = plan.cutaway
     ? {
         at: Math.round(plan.cutaway.at * EDIT_FPS),
@@ -137,13 +140,18 @@ export function shotFraming(plan: EditPlan) {
   return shotTimeBounds(plan.shots).map(({ start, end }) => {
     const points = [start, ...boundaries.filter((at) => at > start && at < end)]
     return points.map((at, index) => {
-      const text = cues.find((cue) => cue.start <= at && cue.end > at)?.text
+      const cue = cues.find(({ start, end }) => start <= at && end > at)
       return {
         layout:
           changes.findLast((change) => change.at <= at)?.layout ?? plan.layout,
         start: at - start,
         end: (points[index + 1] ?? end) - start,
-        ...(text ? { text } : {}),
+        ...(cue?.text ? { text: cue.text } : {}),
+        ...(cue?.animation && cue.animation !== 'none'
+          ? {
+              entrance: { style: cue.animation, elapsedFrames: at - cue.start },
+            }
+          : {}),
         ...(cutaway && at >= cutaway.at && at < cutaway.end
           ? { referenceFrame: cutaway.from + at - cutaway.at }
           : {}),
