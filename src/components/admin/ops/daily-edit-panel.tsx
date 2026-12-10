@@ -42,6 +42,7 @@ import {
   type TimelineTracks,
 } from './daily-edit-timeline'
 import { useCutAudition } from './daily-edit-audition'
+import { MusicLibraryDropdown } from './daily-edit-music-library'
 import {
   DAILY_EDIT_URL,
   DAILY_EDIT_BRAND_ASSETS,
@@ -2155,11 +2156,7 @@ export function DailyEditPanel({
                 : 'cleared captures'}
           </p>
         </div>
-        <Button asChild size="sm" variant="outline">
-          <Link href={`/admin/marketing/content-studio/music?${query}`}>
-            Music library
-          </Link>
-        </Button>
+        <MusicLibraryDropdown endpoint={endpoint} />
       </div>
 
       {working && (

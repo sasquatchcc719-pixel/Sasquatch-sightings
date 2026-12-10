@@ -8,6 +8,7 @@ import { queueDailyEdit } from '@/lib/daily-edit/queue'
 import { queueReframe, undoDailyEdit } from '@/lib/daily-edit/reframe'
 import { listCutaways } from '@/lib/daily-edit/cutaways'
 import { loadMusicLibrary, musicIsInSeason } from '@/lib/daily-edit/music'
+import { loadMusicPreviews } from '@/lib/daily-edit/music-previews'
 import { dailyEditLibraryBucket } from '@/lib/daily-edit/library-storage'
 import { createAdminClient } from '@/supabase/server'
 import {
@@ -77,6 +78,8 @@ async function withDay(
 
 export async function GET(request: NextRequest) {
   return withDay(request, async (db, selection) => {
+    if (request.nextUrl.searchParams.has('music-library'))
+      return json({ tracks: await loadMusicPreviews() })
     if (request.nextUrl.searchParams.has('library')) {
       const [tracks, cutaways] = await Promise.all([
         loadMusicLibrary().catch(() => []),

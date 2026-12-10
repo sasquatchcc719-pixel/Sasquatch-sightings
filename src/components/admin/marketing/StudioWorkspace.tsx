@@ -171,9 +171,9 @@ export function StudioWorkspace({
         />
         <section
           aria-label="Source preview"
-          className="bg-card min-w-0 rounded-xl border p-3 sm:p-4"
+          className="bg-card min-w-0 rounded-xl border p-2.5 sm:p-3"
         >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Preview</h3>
             {active && (
               <Button
@@ -187,7 +187,7 @@ export function StudioWorkspace({
               </Button>
             )}
           </div>
-          <div className="flex aspect-video max-h-80 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#0b1115]">
+          <div className="flex aspect-video max-h-[22rem] w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#0b1115]">
             {active?.kind === 'video' ? (
               <video
                 key={active.file}

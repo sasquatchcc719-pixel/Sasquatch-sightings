@@ -69,6 +69,38 @@ beforeEach(() => {
 })
 
 describe('daily edit approval boundary', () => {
+  it('returns active music previews with seasonal labels and keeps storage paths private', async () => {
+    mocks.music.mockResolvedValueOnce([
+      {
+        active: true,
+        id: 'little-bells',
+        title: 'Little Bells',
+        description: 'Holiday music',
+        months: [12],
+        path: 'private.mp3',
+      },
+      {
+        active: false,
+        id: 'archived',
+        description: 'Archived',
+        path: 'archived.mp3',
+      },
+    ])
+    const result = await GET(new NextRequest(`${path}&music-library=1`))
+    expect(result.status).toBe(200)
+    expect(result.headers.get('cache-control')).toBe('private, no-store')
+    expect(await result.json()).toEqual({
+      tracks: [
+        {
+          id: 'little-bells',
+          title: 'Little Bells',
+          description: 'Holiday music',
+          months: [12],
+        },
+      ],
+    })
+  })
+
   it('uses a short private preview and only allows download after approval', async () => {
     expect((await GET(media(false))).status).toBe(307)
     expect(mocks.sign).toHaveBeenCalledWith(row.artifact, 60, undefined)
