@@ -168,9 +168,9 @@ describe('schedule staff selection', () => {
               {
                 startDate: '2026-09-06',
                 revenue: 250,
-                hours: 2,
-                hourBasis: 'paid',
-                revenuePerHour: 125,
+                paidHours: 2,
+                laborCost: 62,
+                profitPerHour: 94,
                 provisional: false,
               },
             ],
@@ -207,7 +207,10 @@ describe('schedule staff selection', () => {
     expect(screen.getByText('David Job')).toBeVisible()
     expect(screen.queryByText('Charles Job')).not.toBeInTheDocument()
     expect(screen.queryByText('Unassigned Job')).not.toBeInTheDocument()
-    expect(await screen.findByText('$125.00/hr')).toBeVisible()
+    expect(await screen.findByText('$94.00/hr')).toBeVisible()
+    expect(
+      screen.getByText('This week · After labor / paid hour'),
+    ).toBeVisible()
     expect(screen.getByText('David · Week Total')).toBeVisible()
     const efficiency = screen.getByRole('button', {
       name: /David’s hourly efficiency/,

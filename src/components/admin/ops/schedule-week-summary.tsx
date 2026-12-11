@@ -66,8 +66,7 @@ export function ScheduleWeekSummary({
   }, [showEfficiency])
 
   const current = weeks?.at(-1)
-  const rate = current?.revenuePerHour
-  const hourLabel = current?.hourBasis === 'job' ? 'job hour' : 'paid hour'
+  const rate = current?.profitPerHour
   return (
     <div className="space-y-2.5">
       <div
@@ -98,7 +97,7 @@ export function ScheduleWeekSummary({
                 David’s hourly efficiency
               </span>
               <span className="text-muted-foreground block text-[11px]">
-                This week · Revenue / {hourLabel}
+                This week · After labor / paid hour
                 {failed && weeks
                   ? ' · Last reading'
                   : current?.provisional
@@ -113,7 +112,7 @@ export function ScheduleWeekSummary({
                   : failed
                     ? 'Unavailable'
                     : weeks
-                      ? 'No recorded hours'
+                      ? 'No recorded paid hours'
                       : 'Loading…'}
               </span>
               <ChevronDown
@@ -131,12 +130,19 @@ export function ScheduleWeekSummary({
           hidden={!expanded}
           className="border-border bg-card rounded-xl border p-4"
         >
-          {expanded && weeks?.some((week) => week.revenuePerHour !== null) ? (
+          {expanded && weeks?.some((week) => week.profitPerHour !== null) ? (
             <>
               <p className="text-muted-foreground mb-2 text-xs">
-                Last 12 weeks · Completed-job revenue divided by paid hours.
-                Weeks without paid time use recorded job hours.
+                Last 12 weeks · Completed-job revenue minus the labor estimate,
+                approved premiums, and earned bonuses, divided by paid hours.
               </p>
+              {current && current.profitPerHour != null ? (
+                <p className="mb-2 text-xs font-medium tabular-nums">
+                  This week · {formatScheduleAmount(current.revenue)} revenue −{' '}
+                  {formatScheduleAmount(current.laborCost)} labor across{' '}
+                  {current.paidHours.toLocaleString('en-US')} paid hours
+                </p>
+              ) : null}
               <div className="h-52 min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
@@ -172,12 +178,12 @@ export function ScheduleWeekSummary({
                         const week = entry.payload as TechHourlyWeek
                         return [
                           `${formatScheduleAmount(Number(value))}/hr`,
-                          `${week.hourBasis === 'job' ? 'Per job hour' : 'Per paid hour'}${week.provisional ? ' (provisional)' : ''}`,
+                          `After labor / paid hour${week.provisional ? ' (provisional)' : ''}`,
                         ]
                       }}
                     />
                     <Line
-                      dataKey="revenuePerHour"
+                      dataKey="profitPerHour"
                       type="linear"
                       stroke="#10b981"
                       strokeWidth={2.5}
@@ -193,7 +199,7 @@ export function ScheduleWeekSummary({
               {failed
                 ? 'Efficiency history is unavailable.'
                 : weeks
-                  ? 'No recorded hours in the last 12 weeks.'
+                  ? 'No recorded paid hours in the last 12 weeks.'
                   : 'Loading efficiency history…'}
             </p>
           )}

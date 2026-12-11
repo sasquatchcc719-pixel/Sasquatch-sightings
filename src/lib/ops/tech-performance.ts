@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadAddOnBonuses } from '@/lib/ops/add-on-bonuses'
+import { DAVID_PAYROLL_STAFF_ID } from '@/lib/ops/payroll-gratuities'
 import { getSundayWorkweek, mountainDateKey } from '@/lib/ops/timesheet-pay'
 import {
   effectiveInvoiceAmount,
@@ -90,7 +91,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100
  * lets historical reports be recalculated without rewriting payroll records.
  */
 const FULLY_LOADED_HOURLY_COST_BY_STAFF_ID: Record<string, number> = {
-  '01d0d46b-29ac-4a27-b953-f5fbc30cf2cd': 31, // David Gonzalez
+  [DAVID_PAYROLL_STAFF_ID]: 31,
 }
 
 export function buildTechLaborIssues(
@@ -191,6 +192,16 @@ export function timesheetInputAt(
   }
 }
 
+// Apply the labor estimate to each shift so higher recorded pay is retained.
+function shiftLaborCost(shift: TimesheetInput, loadedRate?: number) {
+  const gross = shift.gross_pay || 0
+  return round2(
+    loadedRate == null
+      ? gross
+      : Math.max(gross, ((shift.payable_minutes || 0) / 60) * loadedRate),
+  )
+}
+
 function summarize(
   jobs: number,
   revenue: number,
@@ -266,16 +277,7 @@ export function buildTechDayRows(
     const a = acc(ts.work_date.slice(0, 10))
     a.paidHours += (ts.payable_minutes || 0) / 60
     a.grossWages += ts.gross_pay || 0
-    // Floor each shift before aggregation: a higher-paid shift must not be
-    // offset by another shift whose wages are below the configured estimate.
-    a.baseLaborCost += round2(
-      fullyLoadedHourlyCost != null
-        ? Math.max(
-            ts.gross_pay || 0,
-            ((ts.payable_minutes || 0) / 60) * fullyLoadedHourlyCost,
-          )
-        : ts.gross_pay || 0,
-    )
+    a.baseLaborCost += shiftLaborCost(ts, fullyLoadedHourlyCost)
     a.isLive ||= !!ts.isLive
   }
   for (const payment of supplementalPay) {
@@ -351,16 +353,7 @@ export function buildTechMonthRows(
     const a = acc(ts.work_date.slice(0, 7))
     a.paidHours += (ts.payable_minutes || 0) / 60
     a.grossWages += ts.gross_pay || 0
-    // Floor each shift before aggregation: a higher-paid shift must not be
-    // offset by another shift whose wages are below the configured estimate.
-    a.baseLaborCost += round2(
-      fullyLoadedHourlyCost != null
-        ? Math.max(
-            ts.gross_pay || 0,
-            ((ts.payable_minutes || 0) / 60) * fullyLoadedHourlyCost,
-          )
-        : ts.gross_pay || 0,
-    )
+    a.baseLaborCost += shiftLaborCost(ts, fullyLoadedHourlyCost)
   }
   for (const payment of supplementalPay) {
     acc(payment.work_date.slice(0, 7)).supplementalPay += payment.pay
@@ -521,6 +514,43 @@ async function loadStaffActivity(
   }
 }
 
+async function loadStaffSupplementalPay(
+  supabase: SupabaseClient,
+  staffId: string,
+  since: string | null,
+  today = mountainDateKey(new Date()),
+): Promise<SupplementalPayInput[]> {
+  let premiumQuery = supabase
+    .from('ops_after_hours_premiums')
+    .select('work_date, premium_pay')
+    .eq('staff_user_id', staffId)
+    .in('status', ['approved', 'paid'])
+  if (since) premiumQuery = premiumQuery.gte('work_date', since)
+
+  const [premiumResult, bonuses] = await Promise.all([
+    premiumQuery,
+    loadAddOnBonuses(supabase, {
+      startDate: since ?? '1900-01-01',
+      endDate: today,
+      staffUserId: staffId,
+    }),
+  ])
+  if (premiumResult.error) throw premiumResult.error
+
+  return [
+    ...(premiumResult.data || []).map((premium) => ({
+      work_date: String(premium.work_date),
+      pay: Number(premium.premium_pay || 0),
+    })),
+    ...bonuses.rows
+      .filter((bonus) => bonus.status === 'earned')
+      .map((bonus) => ({
+        work_date: bonus.appointmentDate,
+        pay: bonus.bonusAmount,
+      })),
+  ]
+}
+
 async function loadStaffPerformance(
   supabase: SupabaseClient,
   staff: PerformanceStaff,
@@ -533,36 +563,10 @@ async function loadStaffPerformance(
     since,
   )
 
-  const supplementalPay: SupplementalPayInput[] = []
-  if (hourlyRateOverride == null) {
-    let premiumQuery = supabase
-      .from('ops_after_hours_premiums')
-      .select('work_date, premium_pay')
-      .eq('staff_user_id', staff.id)
-      .in('status', ['approved', 'paid'])
-    if (since) premiumQuery = premiumQuery.gte('work_date', since)
-    const [premiumResult, bonuses] = await Promise.all([
-      premiumQuery,
-      loadAddOnBonuses(supabase, {
-        startDate: since ?? '1900-01-01',
-        endDate: mountainDateKey(new Date()),
-        staffUserId: staff.id,
-      }),
-    ])
-    if (premiumResult.error) throw premiumResult.error
-    supplementalPay.push(
-      ...(premiumResult.data || []).map((premium) => ({
-        work_date: String(premium.work_date),
-        pay: Number(premium.premium_pay || 0),
-      })),
-      ...bonuses.rows
-        .filter((bonus) => bonus.status === 'earned')
-        .map((bonus) => ({
-          work_date: bonus.appointmentDate,
-          pay: bonus.bonusAmount,
-        })),
-    )
-  }
+  const supplementalPay =
+    hourlyRateOverride == null
+      ? await loadStaffSupplementalPay(supabase, staff.id, since)
+      : []
 
   const timesheetInputs =
     hourlyRateOverride == null
@@ -646,9 +650,9 @@ export async function loadOwnerPerformance(
 export type TechHourlyWeek = {
   startDate: string
   revenue: number
-  hours: number
-  hourBasis: 'paid' | 'job' | null
-  revenuePerHour: number | null
+  paidHours: number
+  laborCost: number
+  profitPerHour: number | null
   provisional: boolean
 }
 
@@ -665,6 +669,8 @@ export function buildTechHourlyWeeks(
   appointments: ApptInput[],
   timesheets: StoredTimesheetInput[],
   now: Date,
+  loadedRate?: number,
+  supplementalPay: SupplementalPayInput[] = [],
 ): TechHourlyWeek[] {
   const today = mountainDateKey(now)
   const issues = buildTechLaborIssues(timesheets, now)
@@ -678,14 +684,21 @@ export function buildTechHourlyWeeks(
     const revenue = jobs.reduce((total, job) => total + job.revenue, 0)
     const paidHours =
       shifts.reduce((total, shift) => total + shift.payable_minutes, 0) / 60
-    const jobHours = jobs.reduce((total, job) => total + job.hours, 0)
-    const hours = paidHours || jobHours
+    const baseLabor = shifts.reduce(
+      (total, shift) => total + shiftLaborCost(shift, loadedRate),
+      0,
+    )
+    const extraLabor = supplementalPay
+      .filter((entry) => inWeek(entry.work_date))
+      .reduce((total, entry) => total + entry.pay, 0)
+    const laborCost = round2(baseLabor + extraLabor)
     return {
       startDate,
       revenue: round2(revenue),
-      hours: round2(hours),
-      hourBasis: paidHours > 0 ? 'paid' : jobHours > 0 ? 'job' : null,
-      revenuePerHour: hours > 0 ? round2(revenue / hours) : null,
+      paidHours: round2(paidHours),
+      laborCost,
+      profitPerHour:
+        paidHours > 0 ? round2((revenue - laborCost) / paidHours) : null,
       provisional:
         shifts.some((shift) => shift.isLive) ||
         issues.some(({ date }) => inWeek(date)),
@@ -697,22 +710,27 @@ export async function loadDavidHourlyWeeks(
   supabase: SupabaseClient,
   now = new Date(),
 ) {
-  const { data, error } = await supabase
+  const { data: staff, error } = await supabase
     .from('staff_users')
     .select('id, display_name')
+    .eq('id', DAVID_PAYROLL_STAFF_ID)
     .eq('is_active', true)
     .eq('role', 'tech')
+    .maybeSingle()
   if (error) throw error
+  if (!staff) return []
 
-  const matches = data.filter(({ display_name }) =>
-    /^david(?: gonzalez)?$/i.test(display_name.trim()),
-  )
-  if (matches.length !== 1) return []
   const today = mountainDateKey(now)
-  const { apptInputs, timesheets } = await loadStaffActivity(
-    supabase,
-    matches[0],
-    recentWorkweekStarts(today)[0],
+  const since = recentWorkweekStarts(today)[0]
+  const [{ apptInputs, timesheets }, supplementalPay] = await Promise.all([
+    loadStaffActivity(supabase, staff, since),
+    loadStaffSupplementalPay(supabase, staff.id, since, today),
+  ])
+  return buildTechHourlyWeeks(
+    apptInputs,
+    timesheets,
+    now,
+    FULLY_LOADED_HOURLY_COST_BY_STAFF_ID[staff.id],
+    supplementalPay,
   )
-  return buildTechHourlyWeeks(apptInputs, timesheets, now)
 }

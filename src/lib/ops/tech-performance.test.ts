@@ -449,7 +449,7 @@ describe('loadTechPerformance', () => {
 })
 
 describe('calendar hourly efficiency', () => {
-  it('uses a weighted paid-hour rate for the current Mountain workweek and keeps empty weeks empty', () => {
+  it('uses the Stats labor model for the current Mountain workweek and leaves missing paid hours blank', () => {
     const now = new Date('2026-12-11T21:00:00Z')
     const weeks = buildTechHourlyWeeks(
       [
@@ -459,7 +459,7 @@ describe('calendar hourly efficiency', () => {
         { appointment_date: '2026-12-12', revenue: 999, hours: 1 },
       ],
       [
-        { work_date: '2026-12-07', payable_minutes: 120, gross_pay: 0 },
+        { work_date: '2026-12-07', payable_minutes: 120, gross_pay: 78 },
         {
           work_date: '2026-12-11',
           payable_minutes: 0,
@@ -469,20 +469,27 @@ describe('calendar hourly efficiency', () => {
         },
       ],
       now,
+      31,
+      [
+        { work_date: '2026-12-08', pay: 7 },
+        { work_date: '2026-12-11', pay: 11 },
+        { work_date: '2026-12-12', pay: 100 },
+      ],
     )
     expect(weeks).toHaveLength(12)
     expect(weeks.at(-1)).toEqual({
       startDate: '2026-12-06',
       revenue: 360,
-      hours: 6,
-      hourBasis: 'paid',
-      revenuePerHour: 60,
+      paidHours: 6,
+      laborCost: 220,
+      profitPerHour: 23.33,
       provisional: true,
     })
     expect(weeks.at(-2)).toMatchObject({
-      revenuePerHour: 100,
-      hourBasis: 'job',
+      revenue: 150,
+      paidHours: 0,
+      profitPerHour: null,
     })
-    expect(weeks[0]).toMatchObject({ revenuePerHour: null, hourBasis: null })
+    expect(weeks[0]).toMatchObject({ paidHours: 0, profitPerHour: null })
   })
 })

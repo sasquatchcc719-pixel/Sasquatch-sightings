@@ -25,7 +25,7 @@ it('requires owner or admin access before reading technician efficiency', async 
 })
 
 it('returns the aggregate history with private cache headers', async () => {
-  const weeks = [{ startDate: '2026-12-06', revenuePerHour: 67 }]
+  const weeks = [{ startDate: '2026-12-06', profitPerHour: 67 }]
   mocks.load.mockResolvedValue(weeks)
   const response = await GET()
   expect(response.headers.get('Cache-Control')).toBe('private, no-store')
