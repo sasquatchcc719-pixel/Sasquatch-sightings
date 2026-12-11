@@ -4,11 +4,12 @@ import {
   createContext,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
-import { MoonStar, RefreshCw } from 'lucide-react'
+import { ChevronDown, MoonStar, RefreshCw } from 'lucide-react'
 import type { TruckWeather } from '@/lib/tech/truck-weather'
 
 export const OutdoorTemperatureContext = createContext<number | null>(null)
@@ -25,6 +26,8 @@ export function TruckWeatherCard({
   const [weather, setWeather] = useState<TruckWeather | null>(null)
   const [loading, setLoading] = useState(true)
   const requestId = useRef(0)
+  const detailsId = useId()
+  const [detailsOpen, setDetailsOpen] = useState(false)
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current
@@ -103,15 +106,33 @@ export function TruckWeatherCard({
           <MoonStar className="h-4 w-4 text-cyan-200" />
           Palmer Lake
         </p>
-        <button
-          type="button"
-          aria-label="Refresh Palmer Lake weather"
-          disabled={loading}
-          onClick={() => void refresh()}
-          className={`rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 ${compact ? 'p-1.5' : 'p-2'}`}
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex items-center gap-1">
+          {compact ? (
+            <button
+              type="button"
+              aria-label="Weather details"
+              aria-controls={detailsId}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+              className="flex items-center gap-1 rounded-lg px-1.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/10 sm:hidden"
+            >
+              Details
+              <ChevronDown
+                aria-hidden="true"
+                className={`size-3.5 ${detailsOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Refresh Palmer Lake weather"
+            disabled={loading}
+            onClick={() => void refresh()}
+            className={`rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 ${compact ? 'p-1.5' : 'p-2'}`}
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
       <div
         className={`grid grid-cols-2 gap-2 ${compact ? 'mt-0.5' : 'mt-1'}`}
@@ -145,22 +166,27 @@ export function TruckWeatherCard({
           </p>
         </div>
       </div>
-      {temperature && (
-        <OutdoorTemperatureContext.Provider value={weather?.currentF ?? null}>
-          <div className={`w-full min-w-0 ${compact ? 'mt-1.5' : 'mt-2'}`}>
-            {temperature}
-          </div>
-        </OutdoorTemperatureContext.Provider>
-      )}
-      <p
-        className={`text-[10px] leading-tight text-slate-400 ${compact ? 'mt-1.5' : 'mt-2'}`}
+      <div
+        id={detailsId}
+        className={compact && !detailsOpen ? 'hidden sm:block' : undefined}
       >
-        NWS
-        {observed ? ` · Observed ${observed} MT` : ''}
-        {updated ? ` · Forecast ${updated} MT` : ''}
-        {weather?.lowF == null && !loading ? ' · Forecast unavailable' : ''}
-        {' · 15 min refresh'}
-      </p>
+        {temperature && (
+          <OutdoorTemperatureContext.Provider value={weather?.currentF ?? null}>
+            <div className={`w-full min-w-0 ${compact ? 'mt-1.5' : 'mt-2'}`}>
+              {temperature}
+            </div>
+          </OutdoorTemperatureContext.Provider>
+        )}
+        <p
+          className={`text-[10px] leading-tight text-slate-400 ${compact ? 'mt-1.5' : 'mt-2'}`}
+        >
+          NWS
+          {observed ? ` · Observed ${observed} MT` : ''}
+          {updated ? ` · Forecast ${updated} MT` : ''}
+          {weather?.lowF == null && !loading ? ' · Forecast unavailable' : ''}
+          {' · 15 min refresh'}
+        </p>
+      </div>
     </section>
   )
 }

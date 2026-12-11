@@ -42,6 +42,23 @@ describe('dashboard truck weather', () => {
     },
   )
 
+  it('opens and closes the compact weather details while leaving readings in view', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(forecast(33)))
+    render(<TruckWeatherCard compact temperature={<span>Box Truck</span>} />)
+    expect(await screen.findByText('33°F')).toBeVisible()
+    const details = screen.getByRole('button', { name: 'Weather details' })
+    const panel = screen.getByText('Box Truck').closest('[id]')
+    expect(details).toHaveAttribute('aria-expanded', 'false')
+    expect(details).toHaveAttribute('aria-controls', panel?.id)
+    expect(panel).toHaveClass('hidden', 'sm:block')
+    fireEvent.click(details)
+    expect(details).toHaveAttribute('aria-expanded', 'true')
+    expect(panel).not.toHaveClass('hidden')
+    fireEvent.click(details)
+    expect(panel).toHaveClass('hidden', 'sm:block')
+    expect(screen.getByText('33°F')).toBeVisible()
+  })
+
   it('shows the forecast without a cold highlight above 33°F', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(forecast(34)))
     render(<TruckWeatherCard />)

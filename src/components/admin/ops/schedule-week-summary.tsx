@@ -29,7 +29,7 @@ export function ScheduleWeekSummary({
   staffName,
   showEfficiency,
 }: {
-  total: number
+  total?: number
   staffName?: string
   showEfficiency: boolean
 }) {
@@ -70,23 +70,29 @@ export function ScheduleWeekSummary({
   return (
     <div className="space-y-2.5">
       <div
-        className={showEfficiency ? 'grid gap-2.5 sm:grid-cols-2' : undefined}
+        className={
+          showEfficiency && total != null
+            ? 'grid gap-2.5 sm:grid-cols-2'
+            : undefined
+        }
       >
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-green-600/20 bg-green-50 px-4 py-3">
-          <span className="text-sm font-medium text-green-900">
-            {staffName ? `${staffName} · Week Total` : 'Week Total'}
-          </span>
-          <span className="text-lg font-bold text-green-700">
-            {formatScheduleAmount(total)}
-          </span>
-        </div>
+        {total != null ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-green-600/20 bg-green-50 px-4 py-3">
+            <span className="text-sm font-medium text-green-900">
+              {staffName ? `${staffName} · Week Total` : 'Week Total'}
+            </span>
+            <span className="text-lg font-bold text-green-700">
+              {formatScheduleAmount(total)}
+            </span>
+          </div>
+        ) : null}
         {showEfficiency ? (
           <button
             type="button"
             aria-expanded={expanded}
             aria-controls={graphId}
             onClick={() => setExpanded(!expanded)}
-            className="border-border bg-card hover:bg-muted/60 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-left transition"
+            className="border-border bg-card hover:bg-muted/60 flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition sm:px-4"
           >
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 text-sm font-semibold">

@@ -160,24 +160,33 @@ export function buildMonthGrid(anchorDate: Date): Date[] {
   return Array.from({ length: 42 }, (_, index) => addDays(gridStart, index))
 }
 
-export function getViewLabel(view: ScheduleView, anchorDate: Date): string {
+export function getViewLabel(
+  view: ScheduleView,
+  anchorDate: Date,
+  compact = false,
+): string {
   if (view === 'day') {
     return anchorDate.toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'long',
+      weekday: compact ? 'short' : 'long',
+      month: compact ? 'short' : 'long',
       day: 'numeric',
-      year: 'numeric',
+      year: compact ? undefined : 'numeric',
     })
   }
   if (view === 'month') {
     return anchorDate.toLocaleDateString('en-US', {
-      month: 'long',
+      month: compact ? 'short' : 'long',
       year: 'numeric',
     })
   }
   const weekStart = startOfWeek(anchorDate)
   const weekEnd = endOfWeek(anchorDate)
   const sameMonth = weekStart.getMonth() === weekEnd.getMonth()
+  if (compact) {
+    const shortDate = (date: Date) =>
+      date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    return `${shortDate(weekStart)}–${sameMonth ? weekEnd.getDate() : shortDate(weekEnd)}`
+  }
   return sameMonth
     ? `${weekStart.toLocaleDateString('en-US', { month: 'long' })} ${String(
         weekStart.getDate(),

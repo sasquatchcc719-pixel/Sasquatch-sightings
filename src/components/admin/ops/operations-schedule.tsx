@@ -345,10 +345,12 @@ export function OperationsSchedule({
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [view, setView] = useState<ScheduleView>(() => {
-    const requested = searchParams.get('view')
-    return requested === 'day' || requested === 'month' ? requested : 'week'
-  })
+  const requestedView = searchParams.get('view')
+  const [view, setView] = useState<ScheduleView>(() =>
+    requestedView === 'day' || requestedView === 'month'
+      ? requestedView
+      : 'week',
+  )
   const [showEarlyHours, setShowEarlyHours] = useState(false)
   const focusedAppointmentId = searchParams.get('appointment')
   const [anchorDate, setAnchorDate] = useState(() => {
@@ -481,25 +483,17 @@ export function OperationsSchedule({
     startOfMonth(new Date()),
   )
 
-  // On mobile, week and month views are cramped — default to day view so the
-  // calendar is usable. Users can still switch views on wider screens via the
-  // Week/Day/Month toggle that only renders at sm+ breakpoints.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (window.matchMedia('(max-width: 639px)').matches) {
-      setView('day')
-    }
-  }, [])
-
   const [isMobile, setIsMobile] = useState(false)
   useEffect(() => {
-    if (typeof window === 'undefined') return
     const mq = window.matchMedia('(max-width: 639px)')
     setIsMobile(mq.matches)
+    if (!requestedView && (mq.matches || window.innerWidth < 768)) {
+      setView('day')
+    }
     const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches)
     mq.addEventListener('change', handler)
     return () => mq.removeEventListener('change', handler)
-  }, [])
+  }, [requestedView])
 
   const openDatePicker = () => {
     setPickerMonth(startOfMonth(anchorDate))
@@ -938,13 +932,6 @@ export function OperationsSchedule({
     void loadSchedule()
   }, [loadSchedule])
 
-  // Default to day view on mobile
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setView('day')
-    }
-  }, [])
-
   // Keep the day strip scrolled so the selected day is always centred
   useEffect(() => {
     const strip = dayStripRef.current
@@ -1129,6 +1116,7 @@ export function OperationsSchedule({
 
   const monthGrid = useMemo(() => buildMonthGrid(anchorDate), [anchorDate])
   const viewLabel = getViewLabel(view, anchorDate)
+  const compactViewLabel = getViewLabel(view, anchorDate, true)
   const businessDayRanges = useMemo(
     () => getBusinessDayRanges(availabilityTemplates),
     [availabilityTemplates],
@@ -1201,6 +1189,10 @@ export function OperationsSchedule({
       : visibleEvents.filter((event) =>
           displayedDays.some((day) => intersectsDay(event, formatDateKey(day))),
         ).length
+  const showEfficiency =
+    !!david && (currentUserRole === 'owner' || currentUserRole === 'admin')
+  const canSwipeCalendar =
+    !isMobile || (view === 'day' && visibleStaff.length <= 1)
   const canScheduleCommercialEstimate =
     currentUserRole === 'admin' ||
     currentUserRole === 'owner' ||
@@ -2220,7 +2212,7 @@ export function OperationsSchedule({
     : null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
       {/* Notify customer prompt — pinned to the bottom of the viewport so it
           is always on screen no matter where the card was dropped or how the
           calendar is scrolled. Stays until answered. */}
@@ -2447,52 +2439,75 @@ export function OperationsSchedule({
           {weatherCard}
           <Card className="glass-accent-ring via-card/80 relative flex min-w-0 flex-col gap-2.5 overflow-visible border-transparent bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 p-3 shadow-lg shadow-emerald-950/25 backdrop-blur">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAnchorDate(new Date())}
-              >
-                Today
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Previous calendar range"
-                onClick={() => moveRange('prev')}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Next calendar range"
-                onClick={() => moveRange('next')}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+              <div className="flex w-full min-w-0 items-center gap-1 sm:contents">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 max-sm:px-2"
+                  onClick={() => setAnchorDate(new Date())}
+                >
+                  Today
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Previous calendar range"
+                  className="shrink-0"
+                  onClick={() => moveRange('prev')}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Next calendar range"
+                  className="shrink-0"
+                  onClick={() => moveRange('next')}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={openDatePicker}
-                aria-expanded={datePickerOpen}
-                aria-haspopup="dialog"
-                className="min-w-0 justify-start gap-2 px-2.5 font-semibold"
-              >
-                <CalendarRange className="h-4 w-4 opacity-70" />
-                <span className="truncate">{viewLabel}</span>
-              </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={openDatePicker}
+                  aria-expanded={datePickerOpen}
+                  aria-haspopup="dialog"
+                  aria-label={viewLabel}
+                  className="min-w-0 justify-start gap-1.5 px-2 font-semibold max-sm:flex-1 sm:gap-2 sm:px-2.5"
+                >
+                  <CalendarRange className="h-4 w-4 opacity-70" />
+                  <span className="truncate sm:hidden">{compactViewLabel}</span>
+                  <span className="hidden truncate sm:inline">{viewLabel}</span>
+                </Button>
 
-              {/* Week/Day/Month toggle — desktop only. On mobile we force day view. */}
-              <div className="border-border hidden shrink-0 rounded-lg border p-0.5 sm:flex">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label="Refresh schedule"
+                  className="shrink-0 sm:order-last sm:ml-auto"
+                  onClick={() => void loadSchedule()}
+                >
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+              <div
+                role="group"
+                aria-label="Calendar view"
+                className="border-border flex shrink-0 rounded-lg border p-0.5"
+              >
                 {(['week', 'day', 'month'] as ScheduleView[]).map((option) => (
                   <Button
                     key={option}
                     type="button"
                     size="sm"
                     variant={view === option ? 'default' : 'ghost'}
-                    className="h-7 px-2 capitalize"
+                    className="h-9 px-2.5 capitalize sm:h-7 sm:px-2"
                     aria-pressed={view === option}
                     onClick={() => setView(option)}
                   >
@@ -2506,69 +2521,54 @@ export function OperationsSchedule({
                 staffFilter={staffFilter}
                 showTravelStatus
               />
-              <Button
-                size="icon"
-                variant="outline"
-                aria-label="Refresh schedule"
-                className="ml-auto shrink-0"
-                onClick={() => void loadSchedule()}
-              >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-              </Button>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                data-testid="schedule-primary-actions"
-                className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+            <div
+              data-testid="schedule-primary-actions"
+              className="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-2"
+            >
+              <Button
+                asChild
+                className="book-job-cta group relative h-11 w-full overflow-hidden rounded-xl border-0 px-2 text-sm font-bold tracking-wide text-white transition-transform duration-300 hover:scale-[1.02] focus-visible:scale-[1.02] sm:h-9 sm:w-auto sm:px-4 sm:hover:scale-[1.04] sm:focus-visible:scale-[1.04]"
               >
-                <Button
-                  asChild
-                  className="book-job-cta group relative col-span-2 h-12 w-full overflow-hidden rounded-xl border-0 px-6 text-base font-bold tracking-wide text-white transition-transform duration-300 hover:scale-[1.02] focus-visible:scale-[1.02] sm:col-span-1 sm:h-9 sm:w-auto sm:px-4 sm:text-sm sm:hover:scale-[1.04] sm:focus-visible:scale-[1.04]"
-                >
-                  <Link href="/admin/operations/new-job">
-                    <span
-                      aria-hidden
-                      className="book-job-sheen pointer-events-none absolute inset-0 -translate-x-full transition-transform duration-700 ease-out group-hover:translate-x-full"
-                    />
-                    <Plus className="h-5 w-5" />
-                    Book Job
-                  </Link>
-                </Button>
-                {canScheduleCommercialEstimate ? (
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl border-amber-300 bg-amber-50/70 px-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 hover:text-amber-950 sm:h-9 sm:w-auto sm:flex-row sm:gap-2 sm:px-3 sm:text-sm"
-                  >
-                    <Link href="/admin/operations/estimates/new">
-                      <Ruler className="h-5 w-5 text-amber-600" />
-                      Commercial Estimate
-                    </Link>
-                  </Button>
-                ) : null}
+                <Link href="/admin/operations/new-job">
+                  <span
+                    aria-hidden
+                    className="book-job-sheen pointer-events-none absolute inset-0 -translate-x-full transition-transform duration-700 ease-out group-hover:translate-x-full"
+                  />
+                  <Plus className="size-4 shrink-0" />
+                  Book Job
+                </Link>
+              </Button>
+              {canScheduleCommercialEstimate ? (
                 <Button
                   asChild
                   variant="outline"
-                  className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl px-2 text-xs font-semibold sm:h-9 sm:w-auto sm:flex-row sm:gap-2 sm:px-3 sm:text-sm"
+                  className="min-h-11 w-full min-w-0 gap-1.5 rounded-xl border-amber-300 bg-amber-50/70 px-2 text-xs font-semibold whitespace-normal text-amber-900 hover:bg-amber-100 hover:text-amber-950 sm:h-9 sm:min-h-9 sm:w-auto sm:gap-2 sm:px-3 sm:text-sm"
                 >
-                  <Link href="/admin/operations/restoration/new">
-                    <Droplets className="h-5 w-5 text-sky-600" />
-                    Water Loss
+                  <Link href="/admin/operations/estimates/new">
+                    <Ruler className="size-4 shrink-0 text-amber-600" />
+                    Commercial Estimate
                   </Link>
                 </Button>
-              </div>
+              ) : null}
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-11 w-full min-w-0 gap-1.5 rounded-xl px-2 text-xs font-semibold whitespace-normal sm:h-9 sm:min-h-9 sm:w-auto sm:gap-2 sm:px-3 sm:text-sm"
+              >
+                <Link href="/admin/operations/restoration/new">
+                  <Droplets className="size-4 shrink-0 text-sky-600" />
+                  Water Loss
+                </Link>
+              </Button>
               {queuedVisits.length > 0 ? (
-                <div className="flex items-center gap-2 sm:ml-auto">
+                <div className="flex min-w-0 flex-wrap items-center gap-1 sm:ml-auto sm:gap-2">
                   <button
                     type="button"
                     aria-expanded={unscheduledOpen}
                     aria-controls="unscheduled-work-content"
                     onClick={() => setUnscheduledOpen((current) => !current)}
-                    className="flex min-h-11 items-center gap-2 rounded-lg border border-sky-300/35 bg-sky-400/10 px-3 text-xs font-semibold text-sky-800 transition hover:bg-sky-400/20 sm:min-h-9 dark:text-sky-100"
+                    className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-300/35 bg-sky-400/10 px-2 text-xs font-semibold text-sky-800 transition hover:bg-sky-400/20 sm:min-h-9 sm:flex-none sm:px-3 dark:text-sky-100"
                   >
                     <span>Unscheduled · {queuedVisits.length}</span>
                     <ChevronDown
@@ -2650,7 +2650,7 @@ export function OperationsSchedule({
                         }
                         disabled={hasEarlyJobs}
                         onClick={() => setShowEarlyHours((current) => !current)}
-                        className="border-border flex min-h-11 items-center gap-2 rounded-xl border bg-white/70 px-3 text-sm font-medium text-slate-700 transition hover:bg-white sm:min-h-8 sm:text-xs"
+                        className="border-border flex min-h-9 items-center gap-2 rounded-xl border bg-white/70 px-2.5 text-xs font-medium text-slate-700 transition hover:bg-white sm:min-h-8 sm:px-3"
                       >
                         <span>7 AM start</span>
                         <span
@@ -2676,7 +2676,7 @@ export function OperationsSchedule({
                     <div
                       role="group"
                       aria-label="Staff filter"
-                      className="flex flex-wrap items-center gap-2"
+                      className="flex flex-wrap items-center gap-1.5 sm:gap-2"
                     >
                       <span className="text-xs font-medium text-slate-500">
                         Staff:
@@ -2686,7 +2686,7 @@ export function OperationsSchedule({
                           type="button"
                           aria-pressed={staffFilter === null}
                           onClick={() => setStaffFilter(null)}
-                          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                          className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:py-1 ${
                             staffFilter === null
                               ? 'bg-slate-800 text-white'
                               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -2700,7 +2700,7 @@ export function OperationsSchedule({
                             type="button"
                             aria-pressed={staffFilter === staff.id}
                             onClick={() => setStaffFilter(staff.id)}
-                            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                            className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:py-1 ${
                               staffFilter === staff.id
                                 ? 'text-white'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -3039,6 +3039,14 @@ export function OperationsSchedule({
         </Card>
       ) : null}
 
+      {view === 'week' || (isMobile && showEfficiency) ? (
+        <ScheduleWeekSummary
+          total={view === 'week' ? selectedWeekTotal : undefined}
+          staffName={selectedStaff?.display_name.split(' ')[0]}
+          showEfficiency={showEfficiency}
+        />
+      ) : null}
+
       {view === 'day' && isMobile ? (
         <Card className="grid grid-cols-3 divide-x divide-slate-200 overflow-hidden border-emerald-500/25 bg-white shadow-sm">
           <div className="min-w-0 bg-emerald-50/70 px-2 py-3 text-center">
@@ -3132,25 +3140,14 @@ export function OperationsSchedule({
         </div>
       ) : null}
 
-      {view === 'week' ? (
-        <ScheduleWeekSummary
-          total={selectedWeekTotal}
-          staffName={selectedStaff?.display_name.split(' ')[0]}
-          showEfficiency={
-            !!david &&
-            (currentUserRole === 'owner' || currentUserRole === 'admin')
-          }
-        />
-      ) : null}
-
       {view === 'month' ? (
         <Card className="border-border/60 bg-white p-4 shadow-sm">
-          <div className="grid grid-cols-7 gap-2 text-center text-xs font-medium tracking-[0.2em] text-slate-500 uppercase">
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-slate-500 uppercase sm:gap-2 sm:text-xs sm:tracking-[0.2em]">
             {WEEKDAY_LABELS.map((label) => (
               <div key={label}>{label}</div>
             ))}
           </div>
-          <div className="mt-3 grid grid-cols-7 gap-2">
+          <div className="mt-3 grid grid-cols-7 gap-1 sm:gap-2">
             {monthGrid.map((date) => {
               const dateKey = formatDateKey(date)
               const dayAppointments =
@@ -3159,6 +3156,30 @@ export function OperationsSchedule({
                 intersectsDay(event, dateKey),
               )
               const isCurrentMonth = date.getMonth() === anchorDate.getMonth()
+              const count = dayAppointments.length + dayEvents.length
+
+              if (isMobile) {
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    aria-current={dateKey === todayKey ? 'date' : undefined}
+                    aria-label={`Open ${getViewLabel('day', date)} · ${count} scheduled`}
+                    onClick={() => {
+                      setAnchorDate(date)
+                      setView('day')
+                    }}
+                    className={`flex min-h-12 min-w-0 flex-col items-center justify-center rounded-md border text-xs font-semibold hover:bg-emerald-50 ${dateKey === selectedDateKey ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : isCurrentMonth ? 'border-slate-200 text-slate-900' : 'border-slate-200 bg-slate-50 text-slate-500'}`}
+                  >
+                    {date.getDate()}
+                    {count ? (
+                      <span className="text-[10px] font-medium text-emerald-700">
+                        {count}
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              }
 
               return (
                 <div
@@ -3288,9 +3309,9 @@ export function OperationsSchedule({
       ) : (
         <Card
           className="border-border/60 overflow-hidden bg-white shadow-sm"
-          onTouchStart={handleCalTouchStart}
-          onTouchMove={handleCalTouchMove}
-          onTouchEnd={handleCalTouchEnd}
+          onTouchStart={canSwipeCalendar ? handleCalTouchStart : undefined}
+          onTouchMove={canSwipeCalendar ? handleCalTouchMove : undefined}
+          onTouchEnd={canSwipeCalendar ? handleCalTouchEnd : undefined}
         >
           <div ref={calendarRef}>
             <div className="overflow-x-auto">
