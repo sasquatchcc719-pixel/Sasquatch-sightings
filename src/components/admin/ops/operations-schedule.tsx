@@ -932,7 +932,7 @@ export function OperationsSchedule({
       left: active.offsetLeft - strip.offsetWidth / 2 + active.offsetWidth / 2,
       behavior: 'smooth',
     })
-  }, [anchorDate])
+  }, [anchorDate, view])
 
   const displayedDays = useMemo(() => {
     if (view === 'day') return [anchorDate]
@@ -2385,12 +2385,12 @@ export function OperationsSchedule({
         <div
           className={
             weatherCard
-              ? 'grid items-start gap-3 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]'
+              ? 'grid gap-3 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]'
               : undefined
           }
         >
           {weatherCard}
-          <Card className="glass-accent-ring via-card/80 relative min-w-0 space-y-2.5 overflow-visible border-transparent bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 p-3 shadow-lg shadow-emerald-950/25 backdrop-blur">
+          <Card className="glass-accent-ring via-card/80 relative flex min-w-0 flex-col gap-2.5 overflow-visible border-transparent bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 p-3 shadow-lg shadow-emerald-950/25 backdrop-blur">
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
                 variant="outline"
@@ -2533,6 +2533,177 @@ export function OperationsSchedule({
                 </div>
               ) : null}
             </div>
+
+            {view !== 'month' ? (
+              <div className="mt-auto space-y-2 border-t border-white/10 pt-2">
+                <div
+                  ref={dayStripRef}
+                  role="group"
+                  aria-label="Calendar dates"
+                  className="relative flex gap-1 overflow-x-auto py-0.5"
+                  style={{ scrollbarWidth: 'none' }}
+                >
+                  {Array.from({ length: 21 }, (_, i) =>
+                    addDays(anchorDate, i - 10),
+                  ).map((day) => {
+                    const dk = formatDateKey(day)
+                    const anchorKey = formatDateKey(anchorDate)
+                    const isSelected = dk === anchorKey
+                    const isToday = dk === todayKey
+                    return (
+                      <button
+                        key={dk}
+                        type="button"
+                        data-strip-active={isSelected ? 'true' : 'false'}
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setAnchorDate(new Date(`${dk}T12:00:00`))
+                          if (view !== 'day') setView('day')
+                        }}
+                        className={`flex min-w-9 shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 transition ${
+                          isSelected
+                            ? 'bg-green-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted'
+                        }`}
+                      >
+                        <span className="text-[10px] font-semibold tracking-wide uppercase">
+                          {day.toLocaleDateString('en-US', {
+                            weekday: 'short',
+                          })}
+                        </span>
+                        <span
+                          className={`text-base font-bold ${isToday && !isSelected ? 'text-green-600' : ''}`}
+                        >
+                          {day.getDate()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {view === 'day' && isMobile && staffList.length > 1 ? (
+                  <div
+                    role="group"
+                    aria-label="Staff filter"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {staffList.map((staff, idx) => {
+                      const isActive =
+                        (staffFilter ?? staffList[0]?.id) === staff.id
+                      const color =
+                        STAFF_LANE_COLORS[idx % STAFF_LANE_COLORS.length]
+                      const dateKey = formatDateKey(anchorDate)
+                      const isOpen = isStaffOpenForDate(staff.id, dateKey)
+                      return (
+                        <button
+                          key={staff.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setStaffFilter(staff.id)}
+                          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                            isActive
+                              ? 'text-white shadow-sm'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                          style={
+                            isActive ? { backgroundColor: color } : undefined
+                          }
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-slate-300'}`}
+                          />
+                          {staff.display_name.split(' ')[0]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={earlyHoursVisible}
+                      aria-label="Show schedule from 7 AM"
+                      aria-describedby={
+                        hasEarlyJobs ? 'early-jobs-notice' : undefined
+                      }
+                      disabled={hasEarlyJobs}
+                      onClick={() => setShowEarlyHours((current) => !current)}
+                      className="border-border flex min-h-11 items-center gap-2 rounded-xl border bg-white/70 px-3 text-sm font-medium text-slate-700 transition hover:bg-white sm:min-h-8 sm:text-xs"
+                    >
+                      <span>7 AM start</span>
+                      <span
+                        aria-hidden
+                        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${earlyHoursVisible ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${earlyHoursVisible ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
+                        />
+                      </span>
+                    </button>
+                    {hasEarlyJobs ? (
+                      <span
+                        id="early-jobs-notice"
+                        className="text-muted-foreground text-xs"
+                      >
+                        Early jobs shown automatically
+                      </span>
+                    ) : null}
+                  </div>
+                  {view === 'week' && staffList.length > 1 ? (
+                    <div
+                      role="group"
+                      aria-label="Staff filter"
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <span className="text-xs font-medium text-slate-500">
+                        Staff:
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={staffFilter === null}
+                          onClick={() => setStaffFilter(null)}
+                          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                            staffFilter === null
+                              ? 'bg-slate-800 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          All
+                        </button>
+                        {staffList.map((staff, idx) => (
+                          <button
+                            key={staff.id}
+                            type="button"
+                            aria-pressed={staffFilter === staff.id}
+                            onClick={() => setStaffFilter(staff.id)}
+                            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                              staffFilter === staff.id
+                                ? 'text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                            style={
+                              staffFilter === staff.id
+                                ? {
+                                    backgroundColor:
+                                      STAFF_LANE_COLORS[
+                                        idx % STAFF_LANE_COLORS.length
+                                      ],
+                                  }
+                                : undefined
+                            }
+                          >
+                            {staff.display_name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </Card>
         </div>
 
@@ -2847,78 +3018,6 @@ export function OperationsSchedule({
         </Card>
       ) : null}
 
-      {/* Swipeable day strip — shown in day and week views */}
-      {view !== 'month' ? (
-        <div
-          ref={dayStripRef}
-          className="flex gap-1 overflow-x-auto pb-1"
-          style={{ scrollbarWidth: 'none' }}
-        >
-          {Array.from({ length: 21 }, (_, i) =>
-            addDays(anchorDate, i - 10),
-          ).map((day) => {
-            const dk = formatDateKey(day)
-            const anchorKey = formatDateKey(anchorDate)
-            const isSelected = dk === anchorKey
-            const isToday = dk === todayKey
-            return (
-              <button
-                key={dk}
-                type="button"
-                data-strip-active={isSelected ? 'true' : 'false'}
-                onClick={() => {
-                  setAnchorDate(new Date(`${dk}T12:00:00`))
-                  if (view !== 'day') setView('day')
-                }}
-                className={`flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-3 py-2 transition ${
-                  isSelected
-                    ? 'bg-green-600 text-white'
-                    : 'text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                <span className="text-[10px] font-semibold tracking-wide uppercase">
-                  {day.toLocaleDateString('en-US', { weekday: 'short' })}
-                </span>
-                <span
-                  className={`text-base font-bold ${isToday && !isSelected ? 'text-green-600' : ''}`}
-                >
-                  {day.getDate()}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      ) : null}
-
-      {view === 'day' && isMobile && staffList.length > 1 ? (
-        <div className="flex items-center gap-1.5">
-          {staffList.map((staff, idx) => {
-            const isActive = (staffFilter ?? staffList[0]?.id) === staff.id
-            const color = STAFF_LANE_COLORS[idx % STAFF_LANE_COLORS.length]
-            const dateKey = formatDateKey(anchorDate)
-            const isOpen = isStaffOpenForDate(staff.id, dateKey)
-            return (
-              <button
-                key={staff.id}
-                type="button"
-                onClick={() => setStaffFilter(staff.id)}
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                  isActive
-                    ? 'text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-                style={isActive ? { backgroundColor: color } : undefined}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-slate-300'}`}
-                />
-                {staff.display_name.split(' ')[0]}
-              </button>
-            )
-          })}
-        </div>
-      ) : null}
-
       {view === 'day' && isMobile ? (
         <Card className="grid grid-cols-3 divide-x divide-slate-200 overflow-hidden border-emerald-500/25 bg-white shadow-sm">
           <div className="min-w-0 bg-emerald-50/70 px-2 py-3 text-center">
@@ -2946,80 +3045,6 @@ export function OperationsSchedule({
             </span>
           </div>
         </Card>
-      ) : null}
-
-      {view !== 'month' ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={earlyHoursVisible}
-            aria-label="Show schedule from 7 AM"
-            aria-describedby={hasEarlyJobs ? 'early-jobs-notice' : undefined}
-            disabled={hasEarlyJobs}
-            onClick={() => setShowEarlyHours((current) => !current)}
-            className="border-border flex min-h-11 items-center gap-2 rounded-xl border bg-white/70 px-3 text-sm font-medium text-slate-700 transition hover:bg-white"
-          >
-            <span>7 AM start</span>
-            <span
-              aria-hidden
-              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${earlyHoursVisible ? 'bg-emerald-500' : 'bg-slate-300'}`}
-            >
-              <span
-                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${earlyHoursVisible ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
-              />
-            </span>
-          </button>
-          {hasEarlyJobs ? (
-            <span
-              id="early-jobs-notice"
-              className="text-muted-foreground text-xs"
-            >
-              Early jobs shown automatically
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {view === 'week' && staffList.length > 1 ? (
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-slate-500">Staff:</span>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => setStaffFilter(null)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                staffFilter === null
-                  ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              All
-            </button>
-            {staffList.map((staff, idx) => (
-              <button
-                key={staff.id}
-                type="button"
-                onClick={() => setStaffFilter(staff.id)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  staffFilter === staff.id
-                    ? 'text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-                style={
-                  staffFilter === staff.id
-                    ? {
-                        backgroundColor:
-                          STAFF_LANE_COLORS[idx % STAFF_LANE_COLORS.length],
-                      }
-                    : undefined
-                }
-              >
-                {staff.display_name}
-              </button>
-            ))}
-          </div>
-        </div>
       ) : null}
 
       {subcontractedInView.length > 0 ? (
