@@ -243,6 +243,7 @@ type AppointmentBlocksProps = {
   isMobile: boolean
   view: ScheduleView
   staffList: StaffMember[]
+  singleStaffView: boolean
   reassigningAppointmentId: string | null
   statusActionAppointmentId: string | null
   focusedAppointmentId: string | null
@@ -281,6 +282,7 @@ export function AppointmentBlocks({
   isMobile,
   view,
   staffList,
+  singleStaffView,
   reassigningAppointmentId,
   statusActionAppointmentId,
   focusedAppointmentId,
@@ -331,6 +333,7 @@ export function AppointmentBlocks({
       col: 0,
       totalCols: 1,
     }
+    const roomyCard = singleStaffView && overlap.totalCols === 1 && !isWarranty
     const blockTone = isRestoration
       ? getRestorationTone(appointment)
       : isEstimate
@@ -397,7 +400,10 @@ export function AppointmentBlocks({
           title={`Drag ${customerLabel} to move start time`}
         >
           <GripVertical className="h-4 w-4 shrink-0 text-slate-500 sm:h-3.5 sm:w-3.5" />
-          <span className="min-w-0 flex-1 truncate text-[11px] leading-tight font-semibold tracking-tight text-slate-800 sm:text-[10px]">
+          <span
+            title={customerLabel}
+            className={`min-w-0 flex-1 truncate leading-tight font-semibold tracking-tight text-slate-800 ${roomyCard ? 'text-xs' : 'text-[11px] sm:text-[10px]'}`}
+          >
             {customerLabel}
           </span>
           {isMobile && view === 'day'
@@ -542,7 +548,9 @@ export function AppointmentBlocks({
               </div>
               {tomorrowFillBadge(appointment)}
               <div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                <span className="truncate text-[10px] font-medium text-slate-600">
+                <span
+                  className={`text-[10px] font-medium text-slate-600 ${roomyCard ? 'line-clamp-2 leading-tight' : 'truncate'}`}
+                >
                   {serviceAddress
                     ? `${serviceAddress.street_1}, ${serviceAddress.city}`
                     : 'Address pending'}

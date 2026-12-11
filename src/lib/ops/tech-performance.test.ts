@@ -4,6 +4,7 @@ import { loadAddOnBonuses } from '@/lib/ops/add-on-bonuses'
 import {
   buildOwnerTimesheets,
   buildTechDayRows,
+  buildTechHourlyWeeks,
   buildTechMonthRows,
   timesheetInputAt,
   loadTechPerformance,
@@ -444,5 +445,44 @@ describe('loadTechPerformance', () => {
     await expect(loadTechPerformance(database().client)).rejects.toThrow(
       'Bonus data unavailable',
     )
+  })
+})
+
+describe('calendar hourly efficiency', () => {
+  it('uses a weighted paid-hour rate for the current Mountain workweek and keeps empty weeks empty', () => {
+    const now = new Date('2026-12-11T21:00:00Z')
+    const weeks = buildTechHourlyWeeks(
+      [
+        { appointment_date: '2026-12-05', revenue: 150, hours: 1.5 },
+        { appointment_date: '2026-12-07', revenue: 120, hours: 1 },
+        { appointment_date: '2026-12-11', revenue: 240, hours: 3 },
+        { appointment_date: '2026-12-12', revenue: 999, hours: 1 },
+      ],
+      [
+        { work_date: '2026-12-07', payable_minutes: 120, gross_pay: 0 },
+        {
+          work_date: '2026-12-11',
+          payable_minutes: 0,
+          gross_pay: 0,
+          started_at: '2026-12-11T17:00:00Z',
+          clock_state: 'active',
+        },
+      ],
+      now,
+    )
+    expect(weeks).toHaveLength(12)
+    expect(weeks.at(-1)).toEqual({
+      startDate: '2026-12-06',
+      revenue: 360,
+      hours: 6,
+      hourBasis: 'paid',
+      revenuePerHour: 60,
+      provisional: true,
+    })
+    expect(weeks.at(-2)).toMatchObject({
+      revenuePerHour: 100,
+      hourBasis: 'job',
+    })
+    expect(weeks[0]).toMatchObject({ revenuePerHour: null, hourBasis: null })
   })
 })

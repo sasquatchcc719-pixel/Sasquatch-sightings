@@ -134,6 +134,114 @@ describe('schedule slot actions', () => {
   })
 })
 
+describe('schedule staff selection', () => {
+  it('defaults to David and filters the actual lanes and jobs in week, day, and month views', async () => {
+    params.set('date', '2026-09-09')
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const jobs = [
+      { id: 'davids-job', staff: 'auth-david', name: 'David Job', amount: 250 },
+      { id: 'charles-job', staff: 'staff-1', name: 'Charles Job', amount: 350 },
+      { id: 'unassigned-job', staff: null, name: 'Unassigned Job', amount: 75 },
+    ].map(({ id, staff, name, amount }) => ({
+      ...saturdayJob,
+      id,
+      kind: 'service',
+      appointment_date: '2026-09-09',
+      assigned_staff_user_id: staff,
+      quoted_total: amount,
+      ops_customers: { full_name: name, business_name: null },
+    }))
+    const fetchMock = mockSchedule(2, jobs)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/admin/stats/schedule-efficiency') {
+        return {
+          ok: true,
+          json: async () => ({
+            weeks: [
+              {
+                startDate: '2026-09-06',
+                revenue: 250,
+                hours: 2,
+                hourBasis: 'paid',
+                revenuePerHour: 125,
+                provisional: false,
+              },
+            ],
+          }),
+        }
+      }
+      const response = await original(url)
+      if (!url.startsWith('/api/admin/ops/schedule?')) return response
+      const data = await response.json()
+      return {
+        ok: true,
+        json: async () => ({
+          ...data,
+          staff: data.staff.map((staff: object, index: number) => ({
+            ...staff,
+            display_name: index === 0 ? 'David Gonzalez' : 'Charles',
+            user_id: index === 0 ? 'auth-david' : 'auth-charles',
+          })),
+        }),
+      }
+    })
+    const { container } = render(<OperationsSchedule />)
+    const picker = await screen.findByRole('group', { name: 'Staff filter' })
+    const david = within(picker).getByRole('button', { name: 'David Gonzalez' })
+    const charles = within(picker).getByRole('button', { name: 'Charles' })
+    const all = within(picker).getByRole('button', { name: 'All' })
+    const dayLanes = () =>
+      [...container.querySelectorAll('[data-date-column="2026-09-09"]')].map(
+        (lane) => lane.getAttribute('data-staff-lane'),
+      )
+
+    expect(david).toHaveAttribute('aria-pressed', 'true')
+    expect(dayLanes()).toEqual(['staff-0'])
+    expect(screen.getByText('David Job')).toBeVisible()
+    expect(screen.queryByText('Charles Job')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unassigned Job')).not.toBeInTheDocument()
+    expect(await screen.findByText('$125.00/hr')).toBeVisible()
+    expect(screen.getByText('David · Week Total')).toBeVisible()
+    const efficiency = screen.getByRole('button', {
+      name: /David’s hourly efficiency/,
+    })
+    fireEvent.click(efficiency)
+    expect(efficiency).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByRole('region', { name: 'David’s hourly efficiency history' }),
+    ).toHaveTextContent('Last 12 weeks')
+    fireEvent.click(efficiency)
+    expect(efficiency).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(all)
+    expect(dayLanes()).toEqual(['staff-0', 'staff-1'])
+    expect(screen.getByText('Charles Job')).toBeVisible()
+    expect(screen.getByText('Unassigned Job')).toBeVisible()
+
+    fireEvent.click(charles)
+    expect(dayLanes()).toEqual(['staff-1'])
+    expect(screen.getByText('Charles Job')).toBeVisible()
+    expect(screen.queryByText('David Job')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unassigned Job')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Day$/i }))
+    expect(dayLanes()).toEqual(['staff-1'])
+    fireEvent.click(screen.getByRole('button', { name: /^Month$/i }))
+    expect(charles).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('link', { name: /Charles Job/ })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: /David Job/ }),
+    ).not.toBeInTheDocument()
+  })
+})
+
 describe('early schedule hours', () => {
   it('starts at 9 AM by default and reveals 7 AM when toggled', async () => {
     mockSchedule(1)

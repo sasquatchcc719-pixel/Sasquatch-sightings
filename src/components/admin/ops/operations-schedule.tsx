@@ -106,6 +106,7 @@ import {
   EditEventDialog,
 } from './operations-schedule-editors'
 import { ScheduleDispatchPanel } from './schedule-dispatch-panel'
+import { ScheduleWeekSummary } from './schedule-week-summary'
 import CalendarWeather from './calendar-weather'
 
 function formatQueuedDuration(minutes: number): string {
@@ -372,7 +373,19 @@ export function OperationsSchedule({
   const [dailyAvailability, setDailyAvailability] = useState<
     DailyAvailability[]
   >([])
-  const [staffFilter, setStaffFilter] = useState<string | null>(null)
+  // Undefined follows the default. Null is an explicit choice to show everyone.
+  const [staffSelection, setStaffFilter] = useState<string | null>()
+  const david = staffList.find(({ display_name }) =>
+    /^david(?: gonzalez)?$/i.test(display_name.trim()),
+  )
+  const selectedStaff =
+    staffSelection === undefined
+      ? focusedAppointmentId
+        ? undefined
+        : david
+      : staffList.find(({ id }) => id === staffSelection)
+  const staffFilter = selectedStaff?.id ?? null
+  const visibleStaff = selectedStaff ? [selectedStaff] : staffList
   /**
    * Sunday is collapsed because we do not sell it, not because nothing happens
    * on it. Drying runs through the weekend, and when a monitor lands there it
@@ -785,15 +798,27 @@ export function OperationsSchedule({
           availabilityResult.error || 'Failed to load business hours',
         )
       }
+      const staff: StaffMember[] = scheduleResult.staff ?? []
+      const staffByAuthUser = new Map(
+        staff.map(({ user_id, id }) => [user_id, id]),
+      )
+      function canonicalAssignment<
+        T extends { assigned_staff_user_id?: string | null },
+      >(item: T): T {
+        const assigned = item.assigned_staff_user_id
+        const canonical = assigned ? staffByAuthUser.get(assigned) : undefined
+        return canonical && canonical !== assigned
+          ? { ...item, assigned_staff_user_id: canonical }
+          : item
+      }
       setData({
-        // Parked jobs live in the tray, not on the grid — showing them in both
-        // places would make it look like the job is still scheduled.
-        appointments: (scheduleResult.appointments || []).filter(
-          (appointment: Appointment) => !appointment.parked_at,
-        ),
-        events: scheduleResult.events || [],
+        // Parked jobs live in the tray, not on the grid.
+        appointments: (scheduleResult.appointments || [])
+          .filter((appointment: Appointment) => !appointment.parked_at)
+          .map(canonicalAssignment),
+        events: (scheduleResult.events || []).map(canonicalAssignment),
       })
-      setStaffList(scheduleResult.staff || [])
+      setStaffList(staff)
       if (scheduleResult.currentUserId)
         setCurrentUserId(scheduleResult.currentUserId)
       if (scheduleResult.currentUserRole)
@@ -1016,16 +1041,34 @@ export function OperationsSchedule({
     return grouped
   }, [appointmentsByDate])
 
+  const visibleAppointmentsByDate = useMemo(() => {
+    if (!staffFilter) return gridAppointmentsByDate
+    return new Map(
+      [...gridAppointmentsByDate].map(([date, appointments]) => [
+        date,
+        appointments.filter(
+          (appointment) => appointment.assigned_staff_user_id === staffFilter,
+        ),
+      ]),
+    )
+  }, [gridAppointmentsByDate, staffFilter])
+  const visibleEvents = data.events.filter(
+    (event) =>
+      !staffFilter ||
+      !event.assigned_staff_user_id ||
+      event.assigned_staff_user_id === staffFilter,
+  )
+
   // Derive this from the viewed dates, so early work is visible after every
   // load, refresh, and day change without making normal days start earlier.
   const earliestJobHour = useMemo(() => {
     const startMinutes = displayedDays.flatMap((day) =>
-      (gridAppointmentsByDate.get(formatDateKey(day)) || [])
+      (visibleAppointmentsByDate.get(formatDateKey(day)) || [])
         .filter((appointment) => appointment.status !== 'cancelled')
         .map((appointment) => parseMinutes(appointment.start_time)),
     )
     return Math.floor(Math.min(STANDARD_START_HOUR * 60, ...startMinutes) / 60)
-  }, [displayedDays, gridAppointmentsByDate])
+  }, [displayedDays, visibleAppointmentsByDate])
   const hasEarlyJobs = earliestJobHour < STANDARD_START_HOUR
   const earlyHoursVisible = showEarlyHours || hasEarlyJobs
   const gridStartHour = earlyHoursVisible
@@ -1132,19 +1175,30 @@ export function OperationsSchedule({
     )
   }, [anchorDate, view, gridAppointmentsByDate])
 
-  const visibleAppointmentCount =
-    view === 'month'
-      ? data.appointments.filter((a) => !a.is_subcontracted).length
-      : displayedDays.reduce(
-          (count, day) =>
-            count +
-            (gridAppointmentsByDate.get(formatDateKey(day)) || []).length,
+  const selectedWeekTotal =
+    view === 'week' && staffFilter
+      ? displayedDays.reduce(
+          (total, day) =>
+            (visibleAppointmentsByDate.get(formatDateKey(day)) || []).reduce(
+              (sum, appointment) =>
+                sum + appointmentScheduleRevenue(appointment),
+              total,
+            ),
           0,
         )
+      : weeklyTotal
+  const countedDays =
+    view === 'month'
+      ? [...visibleAppointmentsByDate.keys()]
+      : displayedDays.map(formatDateKey)
+  const visibleAppointmentCount = countedDays.reduce(
+    (count, day) => count + (visibleAppointmentsByDate.get(day) || []).length,
+    0,
+  )
   const visibleEventCount =
     view === 'month'
-      ? data.events.length
-      : data.events.filter((event) =>
+      ? visibleEvents.length
+      : visibleEvents.filter((event) =>
           displayedDays.some((day) => intersectsDay(event, formatDateKey(day))),
         ).length
   const canScheduleCommercialEstimate =
@@ -2135,6 +2189,7 @@ export function OperationsSchedule({
       isMobile={isMobile}
       view={view}
       staffList={staffList}
+      singleStaffView={staffFilter !== null}
       reassigningAppointmentId={reassigningAppointmentId}
       statusActionAppointmentId={statusActionAppointmentId}
       focusedAppointmentId={focusedAppointmentId}
@@ -2534,124 +2589,90 @@ export function OperationsSchedule({
               ) : null}
             </div>
 
-            {view !== 'month' ? (
+            {view !== 'month' || staffList.length > 0 ? (
               <div className="mt-auto space-y-2 border-t border-white/10 pt-2">
-                <div
-                  ref={dayStripRef}
-                  role="group"
-                  aria-label="Calendar dates"
-                  className="relative flex gap-1 overflow-x-auto py-0.5"
-                  style={{ scrollbarWidth: 'none' }}
-                >
-                  {Array.from({ length: 21 }, (_, i) =>
-                    addDays(anchorDate, i - 10),
-                  ).map((day) => {
-                    const dk = formatDateKey(day)
-                    const anchorKey = formatDateKey(anchorDate)
-                    const isSelected = dk === anchorKey
-                    const isToday = dk === todayKey
-                    return (
-                      <button
-                        key={dk}
-                        type="button"
-                        data-strip-active={isSelected ? 'true' : 'false'}
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          setAnchorDate(new Date(`${dk}T12:00:00`))
-                          if (view !== 'day') setView('day')
-                        }}
-                        className={`flex min-w-9 shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 transition ${
-                          isSelected
-                            ? 'bg-green-600 text-white'
-                            : 'text-muted-foreground hover:bg-muted'
-                        }`}
-                      >
-                        <span className="text-[10px] font-semibold tracking-wide uppercase">
-                          {day.toLocaleDateString('en-US', {
-                            weekday: 'short',
-                          })}
-                        </span>
-                        <span
-                          className={`text-base font-bold ${isToday && !isSelected ? 'text-green-600' : ''}`}
-                        >
-                          {day.getDate()}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {view === 'day' && isMobile && staffList.length > 1 ? (
+                {view !== 'month' ? (
                   <div
+                    ref={dayStripRef}
                     role="group"
-                    aria-label="Staff filter"
-                    className="flex flex-wrap items-center gap-1.5"
+                    aria-label="Calendar dates"
+                    className="relative flex gap-1 overflow-x-auto py-0.5"
+                    style={{ scrollbarWidth: 'none' }}
                   >
-                    {staffList.map((staff, idx) => {
-                      const isActive =
-                        (staffFilter ?? staffList[0]?.id) === staff.id
-                      const color =
-                        STAFF_LANE_COLORS[idx % STAFF_LANE_COLORS.length]
-                      const dateKey = formatDateKey(anchorDate)
-                      const isOpen = isStaffOpenForDate(staff.id, dateKey)
+                    {Array.from({ length: 21 }, (_, i) =>
+                      addDays(anchorDate, i - 10),
+                    ).map((day) => {
+                      const dk = formatDateKey(day)
+                      const anchorKey = formatDateKey(anchorDate)
+                      const isSelected = dk === anchorKey
+                      const isToday = dk === todayKey
                       return (
                         <button
-                          key={staff.id}
+                          key={dk}
                           type="button"
-                          aria-pressed={isActive}
-                          onClick={() => setStaffFilter(staff.id)}
-                          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                            isActive
-                              ? 'text-white shadow-sm'
-                              : 'bg-slate-100 text-slate-600'
+                          data-strip-active={isSelected ? 'true' : 'false'}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setAnchorDate(new Date(`${dk}T12:00:00`))
+                            if (view !== 'day') setView('day')
+                          }}
+                          className={`flex min-w-9 shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 transition ${
+                            isSelected
+                              ? 'bg-green-600 text-white'
+                              : 'text-muted-foreground hover:bg-muted'
                           }`}
-                          style={
-                            isActive ? { backgroundColor: color } : undefined
-                          }
                         >
+                          <span className="text-[10px] font-semibold tracking-wide uppercase">
+                            {day.toLocaleDateString('en-US', {
+                              weekday: 'short',
+                            })}
+                          </span>
                           <span
-                            className={`h-2 w-2 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-slate-300'}`}
-                          />
-                          {staff.display_name.split(' ')[0]}
+                            className={`text-base font-bold ${isToday && !isSelected ? 'text-green-600' : ''}`}
+                          >
+                            {day.getDate()}
+                          </span>
                         </button>
                       )
                     })}
                   </div>
                 ) : null}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={earlyHoursVisible}
-                      aria-label="Show schedule from 7 AM"
-                      aria-describedby={
-                        hasEarlyJobs ? 'early-jobs-notice' : undefined
-                      }
-                      disabled={hasEarlyJobs}
-                      onClick={() => setShowEarlyHours((current) => !current)}
-                      className="border-border flex min-h-11 items-center gap-2 rounded-xl border bg-white/70 px-3 text-sm font-medium text-slate-700 transition hover:bg-white sm:min-h-8 sm:text-xs"
-                    >
-                      <span>7 AM start</span>
-                      <span
-                        aria-hidden
-                        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${earlyHoursVisible ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                  {view !== 'month' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={earlyHoursVisible}
+                        aria-label="Show schedule from 7 AM"
+                        aria-describedby={
+                          hasEarlyJobs ? 'early-jobs-notice' : undefined
+                        }
+                        disabled={hasEarlyJobs}
+                        onClick={() => setShowEarlyHours((current) => !current)}
+                        className="border-border flex min-h-11 items-center gap-2 rounded-xl border bg-white/70 px-3 text-sm font-medium text-slate-700 transition hover:bg-white sm:min-h-8 sm:text-xs"
                       >
+                        <span>7 AM start</span>
                         <span
-                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${earlyHoursVisible ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
-                        />
-                      </span>
-                    </button>
-                    {hasEarlyJobs ? (
-                      <span
-                        id="early-jobs-notice"
-                        className="text-muted-foreground text-xs"
-                      >
-                        Early jobs shown automatically
-                      </span>
-                    ) : null}
-                  </div>
-                  {view === 'week' && staffList.length > 1 ? (
+                          aria-hidden
+                          className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${earlyHoursVisible ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                        >
+                          <span
+                            className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${earlyHoursVisible ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
+                          />
+                        </span>
+                      </button>
+                      {hasEarlyJobs ? (
+                        <span
+                          id="early-jobs-notice"
+                          className="text-muted-foreground text-xs"
+                        >
+                          Early jobs shown automatically
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {staffList.length > 0 ? (
                     <div
                       role="group"
                       aria-label="Staff filter"
@@ -3111,13 +3132,15 @@ export function OperationsSchedule({
         </div>
       ) : null}
 
-      {view === 'week' && weeklyTotal > 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-green-600/20 bg-green-50 px-4 py-3">
-          <span className="text-sm font-medium text-green-900">Week Total</span>
-          <span className="text-lg font-bold text-green-700">
-            {formatScheduleAmount(weeklyTotal)}
-          </span>
-        </div>
+      {view === 'week' ? (
+        <ScheduleWeekSummary
+          total={selectedWeekTotal}
+          staffName={selectedStaff?.display_name.split(' ')[0]}
+          showEfficiency={
+            !!david &&
+            (currentUserRole === 'owner' || currentUserRole === 'admin')
+          }
+        />
       ) : null}
 
       {view === 'month' ? (
@@ -3130,8 +3153,9 @@ export function OperationsSchedule({
           <div className="mt-3 grid grid-cols-7 gap-2">
             {monthGrid.map((date) => {
               const dateKey = formatDateKey(date)
-              const dayAppointments = gridAppointmentsByDate.get(dateKey) || []
-              const dayEvents = data.events.filter((event) =>
+              const dayAppointments =
+                visibleAppointmentsByDate.get(dateKey) || []
+              const dayEvents = visibleEvents.filter((event) =>
                 intersectsDay(event, dateKey),
               )
               const isCurrentMonth = date.getMonth() === anchorDate.getMonth()
@@ -3269,48 +3293,32 @@ export function OperationsSchedule({
           onTouchEnd={handleCalTouchEnd}
         >
           <div ref={calendarRef}>
-            <div
-              className={
-                view === 'day' && isMobile
-                  ? 'overflow-x-hidden'
-                  : 'overflow-x-auto'
-              }
-            >
+            <div className="overflow-x-auto">
               {(() => {
-                // On mobile day view, collapse all staff lanes to a single lane.
-                // The user picks which tech to view via the pill toggle above the calendar.
-                const activeDayStaff: StaffMember | null =
-                  isMobile && view === 'day' && staffList.length > 0
-                    ? staffFilter
-                      ? (staffList.find((s) => s.id === staffFilter) ?? myStaff)
-                      : myStaff
-                    : null
-                const dayLanes = activeDayStaff ? [activeDayStaff] : staffList
+                const dayLanes = visibleStaff
+                const dayColumnMinimum =
+                  dayLanes.length <= 1 ? 0 : isMobile ? 220 : 400
                 return (
                   <div
                     className="grid"
                     style={{
                       gridTemplateColumns:
                         view === 'day'
-                          ? activeDayStaff
-                            ? '72px 1fr'
-                            : `72px repeat(${Math.max(staffList.length, 1)}, minmax(400px, 1fr))`
+                          ? `72px repeat(${Math.max(dayLanes.length, 1)}, minmax(${dayColumnMinimum}px, 1fr))`
                           : `72px ${sundayOpen ? 'minmax(270px, 1fr)' : '56px'} repeat(5, minmax(270px, 1fr)) ${saturdayOpen ? 'minmax(270px, 1fr)' : '56px'}`,
                       minWidth:
                         view === 'day'
-                          ? activeDayStaff
-                            ? undefined
-                            : `${72 + Math.max(staffList.length, 1) * 400}px`
+                          ? undefined
                           : `${72 + 5 * 270 + (sundayOpen ? 270 : 56) + (saturdayOpen ? 270 : 56)}px`,
                     }}
                   >
                     <div className="border-r border-b border-slate-200 bg-slate-100 p-3" />
                     {view === 'day' && staffList.length > 0
-                      ? dayLanes.map((staff, idx) => {
+                      ? dayLanes.map((staff) => {
                           const dateKey = formatDateKey(anchorDate)
                           const isOpen = isStaffOpenForDate(staff.id, dateKey)
                           const laneTotal = (
-                            gridAppointmentsByDate.get(dateKey) || []
+                            visibleAppointmentsByDate.get(dateKey) || []
                           )
                             .filter(
                               (a) =>
@@ -3396,7 +3404,7 @@ export function OperationsSchedule({
                             ? setSundayOpen
                             : setSaturdayOpen
                           const dayTotal = (
-                            gridAppointmentsByDate.get(dk) || []
+                            visibleAppointmentsByDate.get(dk) || []
                           ).reduce(
                             (sum, appt) =>
                               sum + appointmentScheduleRevenue(appt),
@@ -3475,16 +3483,17 @@ export function OperationsSchedule({
                                   </span>
                                 )}
                               </div>
-                              {staffList.length > 1 && (
+                              {staffList.length > 0 && (
                                 <div className="mt-2 flex gap-1">
-                                  {staffList.map((staff, idx) => {
+                                  {visibleStaff.map((staff) => {
                                     const open = isStaffOpenForDate(
                                       staff.id,
                                       dk,
                                     )
                                     const color =
                                       STAFF_LANE_COLORS[
-                                        idx % STAFF_LANE_COLORS.length
+                                        staffList.indexOf(staff) %
+                                          STAFF_LANE_COLORS.length
                                       ]
                                     return (
                                       <button
@@ -3531,14 +3540,14 @@ export function OperationsSchedule({
                       ? dayLanes.map((staff) => {
                           const dateKey = formatDateKey(anchorDate)
                           const allDayAppointments =
-                            gridAppointmentsByDate.get(dateKey) || []
+                            visibleAppointmentsByDate.get(dateKey) || []
                           const dayAppointments = allDayAppointments.filter(
                             (a) =>
                               a.assigned_staff_user_id === staff.id ||
                               (!a.assigned_staff_user_id &&
                                 staff.id === staffList[0]?.id),
                           )
-                          const dayEvents = data.events.filter((event) =>
+                          const dayEvents = visibleEvents.filter((event) =>
                             intersectsDay(event, dateKey),
                           )
                           const dayRanges =
@@ -3756,22 +3765,22 @@ export function OperationsSchedule({
                                       : setSaturdayOpen(true)
                                   }
                                   appointments={
-                                    gridAppointmentsByDate.get(dateKey) || []
+                                    visibleAppointmentsByDate.get(dateKey) || []
                                   }
                                   onDragOver={(e) =>
-                                    handleDragOver(e, dateKey, null)
+                                    handleDragOver(e, dateKey, staffFilter)
                                   }
                                   onDragLeave={() => setDragPreview(null)}
                                   onDrop={(e) =>
-                                    void handleDrop(e, dateKey, null)
+                                    void handleDrop(e, dateKey, staffFilter)
                                   }
                                   gridStartHour={gridStartHour}
                                 />
                               )
                             }
                             const allDayAppointments =
-                              gridAppointmentsByDate.get(dateKey) || []
-                            const dayEvents = data.events.filter((event) =>
+                              visibleAppointmentsByDate.get(dateKey) || []
+                            const dayEvents = visibleEvents.filter((event) =>
                               intersectsDay(event, dateKey),
                             )
                             const dayRanges =
@@ -3785,7 +3794,7 @@ export function OperationsSchedule({
                                 key={dateKey}
                                 className="relative flex border-r border-slate-200"
                               >
-                                {staffList.map((staff, staffIdx) => {
+                                {visibleStaff.map((staff, staffIdx) => {
                                   const laneAppts = allDayAppointments.filter(
                                     (a) =>
                                       a.assigned_staff_user_id === staff.id ||
@@ -3802,7 +3811,7 @@ export function OperationsSchedule({
                                       key={staff.id}
                                       data-date-column={dateKey}
                                       data-staff-lane={staff.id}
-                                      className={`relative min-w-0 flex-1 ${staffIdx < staffList.length - 1 ? 'border-r border-slate-200' : ''} ${laneIsOpen ? 'bg-white' : 'bg-slate-100/60'}`}
+                                      className={`relative min-w-0 flex-1 ${staffIdx < visibleStaff.length - 1 ? 'border-r border-slate-200' : ''} ${laneIsOpen ? 'bg-white' : 'bg-slate-100/60'}`}
                                       onDragOver={(e) =>
                                         handleDragOver(e, dateKey, staff.id)
                                       }
@@ -4030,30 +4039,22 @@ export function OperationsSchedule({
                                       : setSaturdayOpen(true)
                                   }
                                   appointments={
-                                    appointmentsByDate.get(dateKey) || []
+                                    visibleAppointmentsByDate.get(dateKey) || []
                                   }
                                   onDragOver={(e) =>
-                                    handleDragOver(e, dateKey, null)
+                                    handleDragOver(e, dateKey, staffFilter)
                                   }
                                   onDragLeave={() => setDragPreview(null)}
                                   onDrop={(e) =>
-                                    void handleDrop(e, dateKey, null)
+                                    void handleDrop(e, dateKey, staffFilter)
                                   }
                                   gridStartHour={gridStartHour}
                                 />
                               )
                             }
-                            const allDayAppointments =
-                              appointmentsByDate.get(dateKey) || []
-                            const dayAppointments = staffFilter
-                              ? allDayAppointments.filter(
-                                  (a) =>
-                                    a.assigned_staff_user_id === staffFilter ||
-                                    (!a.assigned_staff_user_id &&
-                                      staffFilter === staffList[0]?.id),
-                                )
-                              : allDayAppointments
-                            const dayEvents = data.events.filter((event) =>
+                            const dayAppointments =
+                              visibleAppointmentsByDate.get(dateKey) || []
+                            const dayEvents = visibleEvents.filter((event) =>
                               intersectsDay(event, dateKey),
                             )
                             const dayRanges =
@@ -4066,12 +4067,14 @@ export function OperationsSchedule({
                               <div
                                 key={dateKey}
                                 data-date-column={dateKey}
-                                data-staff-lane=""
+                                data-staff-lane={staffFilter ?? ''}
                                 className="relative border-r border-slate-200 bg-white"
-                                onDragOver={(e) => handleDragOver(e, dateKey)}
+                                onDragOver={(e) =>
+                                  handleDragOver(e, dateKey, staffFilter)
+                                }
                                 onDragLeave={() => setDragPreview(null)}
                                 onDrop={(e) =>
-                                  void handleDrop(e, dateKey, null)
+                                  void handleDrop(e, dateKey, staffFilter)
                                 }
                               >
                                 {dragPreview?.dateKey === dateKey &&
@@ -4106,7 +4109,12 @@ export function OperationsSchedule({
                                     className="focus-visible:ring-ring relative z-0 block w-full border-b border-slate-200 text-left transition hover:bg-emerald-50/60 focus-visible:ring-2 focus-visible:outline-none"
                                     style={{ height: HOUR_HEIGHT }}
                                     onClick={(e) => {
-                                      handleCellTap(dateKey, hour, e, null)
+                                      handleCellTap(
+                                        dateKey,
+                                        hour,
+                                        e,
+                                        staffFilter,
+                                      )
                                     }}
                                     title={`Create at ${String(hour).padStart(2, '0')}:00`}
                                     aria-label={`Create on ${dateKey} at ${String(hour).padStart(2, '0')}:00`}
