@@ -20,7 +20,7 @@ For cellular-only provisioning, `configure` accepts empty `ssid` and `password` 
 
 For signed releases, use `hardware/waveshare-tracker/tools/firmware-release.mjs --board lilygo-h802 --version sasquatch-lilygo-h802/X.Y.Z` with the existing key, tracker and sequence arguments. Initial USB firmware uses sequence 5; future releases must use a higher sequence. Default publishing and builds remain Waveshare V2.
 
-Release sequences are unique across both board types. The database migration `20261211232736_allow_lilygo_tracker_firmware.sql` permits the H802 board identity without changing firmware storage access or device authorization.
+Release sequences are unique across both board types. The database migration `20261211232811_allow_lilygo_tracker_firmware.sql` permits the H802 board identity without changing firmware storage access or device authorization.
 
 Run the sensor tests for both board profiles before release:
 
