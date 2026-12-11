@@ -57,6 +57,38 @@ it('requires dispatch access to vehicle locations', async () => {
   expect((await GET(request)).status).toBe(401)
   expect(mocks.from).not.toHaveBeenCalled()
 })
+it('follows the van when Charles takes it and the box truck is not in use', async () => {
+  mocks.order.mockResolvedValue({
+    data: [
+      {
+        id: 'box',
+        name: 'Box Truck',
+        enabled: true,
+        fleet_dispatch_tracking: [],
+      },
+      {
+        id: 'van',
+        name: 'Van',
+        enabled: true,
+        fleet_dispatch_tracking: [
+          {
+            staff_user_id: 'charles',
+            staff_users: { display_name: 'Charles' },
+          },
+        ],
+      },
+    ],
+    error: null,
+  })
+  const response = await GET(
+    new NextRequest('https://example.test/api/admin/fleet/trackers?activity=1'),
+  )
+  expect((await response.json()).travelTrackerId).toBe('van')
+  expect(mocks.progress).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ id: 'van' }),
+  )
+})
 it('never exposes token hashes through the dashboard API', async () => {
   expect((await GET(request)).status).toBe(200)
   expect(mocks.guard).toHaveBeenCalledWith(['admin', 'owner', 'dispatcher'])

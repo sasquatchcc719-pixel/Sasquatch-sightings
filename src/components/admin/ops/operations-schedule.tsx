@@ -108,6 +108,7 @@ import {
 import { ScheduleDispatchPanel } from './schedule-dispatch-panel'
 import { ScheduleWeekSummary } from './schedule-week-summary'
 import CalendarWeather from './calendar-weather'
+import CalendarVehicleAssignments from './calendar-vehicle-assignments'
 
 function formatQueuedDuration(minutes: number): string {
   const wholeMinutes = Math.max(0, Math.round(minutes))
@@ -2588,6 +2589,8 @@ export function OperationsSchedule({
                 </div>
               ) : null}
             </div>
+
+            <CalendarVehicleAssignments />
 
             {view !== 'month' || staffList.length > 0 ? (
               <div className="mt-auto space-y-2 border-t border-white/10 pt-2">

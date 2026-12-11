@@ -120,14 +120,16 @@ export async function GET(request: NextRequest) {
         ? {
             plannedDrives: await loadPlannedDriving(
               jobs,
-              (bases?.data ?? []).map((base) => ({
-                staffId: base.staff_user_id,
-                location: {
-                  lat: base.base_latitude,
-                  lng: base.base_longitude,
-                  source: 'Saved vehicle base',
-                },
-              })),
+              (bases?.data ?? [])
+                .filter((base) => base.staff_user_id != null)
+                .map((base) => ({
+                  staffId: base.staff_user_id,
+                  location: {
+                    lat: base.base_latitude,
+                    lng: base.base_longitude,
+                    source: 'Saved vehicle base',
+                  },
+                })),
             ),
           }
         : {}),

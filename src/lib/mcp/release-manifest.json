@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.33.0",
+  "version": "1.34.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -16,6 +16,9 @@
     "get_operational_summary",
     "get_business_decision_snapshot",
     "get_box_truck_status",
+    "list_fleet_vehicle_drivers",
+    "preview_vehicle_driver",
+    "execute_vehicle_driver",
     "list_conversations",
     "get_conversation",
     "get_invoice",

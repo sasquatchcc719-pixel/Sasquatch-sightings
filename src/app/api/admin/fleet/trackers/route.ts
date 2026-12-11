@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
   })
   const tracker =
     vehicles?.find((item) => item.driverName === 'David Gonzalez') ??
+    vehicles?.find((item) => item.enabled && item.driverId != null) ??
     vehicles?.find((item) => item.name === BOX_TRUCK_NAME)
   const [hangingDoors, travelProgress] = includeActivity
     ? await Promise.all([

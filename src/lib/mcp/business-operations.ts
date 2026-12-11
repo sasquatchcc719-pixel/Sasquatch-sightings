@@ -19,6 +19,7 @@ import {
   sendFirstCustomerMessage,
 } from '@/lib/ops/first-customer-message'
 import { createHash } from 'node:crypto'
+import { executeVehicleDriver, prepareVehicleDriver } from './fleet-drivers'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/supabase/server'
 import { normalizePhone } from '@/lib/blacklist'
@@ -772,6 +773,7 @@ export async function saveConversationDraft(
 }
 
 type ActionType =
+  | 'fleet.driver'
   | 'customer.update'
   | 'conversation.send'
   | 'appointment.create'
@@ -870,6 +872,29 @@ async function storePreview(params: {
     expires_at: data.expires_at,
     preview: data.preview,
   }
+}
+
+export async function previewVehicleDriver(
+  input: {
+    vehicle_id: string
+    technician_id: string | null
+    base_vehicle_id?: string
+    idempotency_key: string
+  },
+  actor: McpActor,
+  supplied?: Db,
+) {
+  requireScope(actor, 'business:write')
+  const supabase = client(supplied)
+  const prepared = await prepareVehicleDriver(supabase, actor.subject, input)
+  return storePreview({
+    actor,
+    actionType: 'fleet.driver',
+    requiredScope: 'business:write',
+    idempotencyKey: input.idempotency_key,
+    ...prepared,
+    supabase,
+  })
 }
 
 export async function previewCustomerUpdate(
@@ -2553,7 +2578,9 @@ export async function executePreparedAction(
 
   let result: Record<string, unknown>
   try {
-    if (action.action_type === 'customer.update') {
+    if (action.action_type === 'fleet.driver') {
+      result = await executeVehicleDriver(action.action_payload, supabase)
+    } else if (action.action_type === 'customer.update') {
       result = await executeCustomerUpdate(action.action_payload, supabase)
     } else if (action.action_type === 'conversation.send') {
       result = await executeConversationSend(

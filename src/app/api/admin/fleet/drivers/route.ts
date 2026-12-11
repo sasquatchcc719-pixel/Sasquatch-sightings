@@ -11,7 +11,7 @@ const roles: ('owner' | 'admin' | 'dispatcher')[] = [
 const settings = z
   .object({
     trackerId: z.uuid(),
-    staffUserId: z.uuid(),
+    staffUserId: z.uuid().nullable(),
     baseTrackerId: z.uuid().optional(),
   })
   .strict()

@@ -24,7 +24,7 @@ const data = {
     { id: 'david', display_name: 'David' },
   ],
 }
-function show(ok = true) {
+function show(ok = true, compact = false) {
   const fetch = vi.fn(async (_url: string, options?: RequestInit) =>
     options?.method === 'PATCH'
       ? { ok, json: async () => (ok ? { ok: true } : { error: 'Save failed' }) }
@@ -35,6 +35,7 @@ function show(ok = true) {
   render(
     <QueryClientProvider client={client}>
       <FleetDriverAssignments
+        compact={compact}
         trackers={
           [
             { id: 'van', name: 'Van', enabled: true },
@@ -79,4 +80,20 @@ it('keeps a server failure beside the selector and offers retry', async () => {
     screen.getByRole('button', { name: 'Save driver for Van' }),
   ).toBeEnabled()
   expect(screen.queryByText('Driver saved.')).not.toBeInTheDocument()
+})
+it('offers the compact calendar control and can take a vehicle out of use', async () => {
+  const fetch = show(true, true)
+  expect(screen.getByRole('heading', { name: 'Vehicles now' })).toBeVisible()
+  fireEvent.change(await screen.findByLabelText('Technician for Van'), {
+    target: { value: '' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save driver for Van' }))
+  expect(await screen.findByText('Driver saved.')).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/admin/fleet/drivers',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ trackerId: 'van', staffUserId: null }),
+    }),
+  )
 })

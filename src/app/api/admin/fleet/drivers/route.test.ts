@@ -49,6 +49,17 @@ it('changes drivers through one atomic server-only function', async () => {
   })
   expect(mocks.guard).toHaveBeenCalledWith(['owner', 'admin', 'dispatcher'])
 })
+it('can mark a vehicle not in use without disabling telemetry', async () => {
+  expect((await PATCH(request({ trackerId, staffUserId: null }))).status).toBe(
+    200,
+  )
+  expect(mocks.rpc).toHaveBeenCalledWith('set_fleet_vehicle_driver', {
+    p_tracker_id: trackerId,
+    p_staff_user_id: null,
+    p_base_tracker_id: null,
+  })
+  expect(mocks.from).not.toHaveBeenCalled()
+})
 it('does not report success for inactive staff or database errors', async () => {
   mocks.rpc.mockResolvedValue({ error: { code: '22023' } })
   expect((await PATCH(request({ trackerId, staffUserId }))).status).toBe(400)

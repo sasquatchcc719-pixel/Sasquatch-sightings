@@ -101,6 +101,51 @@ afterEach(() => {
 })
 
 describe('schedule slot actions', () => {
+  it('puts current vehicle assignments directly on the calendar toolbar', async () => {
+    const fetch = mockSchedule(2)
+    const original = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (url: string) => {
+      if (url === '/api/admin/fleet/trackers')
+        return {
+          ok: true,
+          json: async () => ({
+            trackers: [{ id: 'van', name: 'Van', enabled: true }],
+          }),
+        }
+      if (url === '/api/admin/fleet/drivers')
+        return {
+          ok: true,
+          json: async () => ({
+            assignments: [
+              {
+                tracker_id: 'van',
+                staff_user_id: 'staff-0',
+                base_label: 'Home',
+                enabled_at: 'now',
+              },
+            ],
+            staff: [
+              { id: 'staff-0', display_name: 'David' },
+              { id: 'staff-1', display_name: 'Charles' },
+            ],
+          }),
+        }
+      return original(url)
+    })
+    render(<OperationsSchedule />)
+    expect(
+      await screen.findByRole('heading', { name: 'Vehicles now' }),
+    ).toBeVisible()
+    expect(await screen.findByLabelText('Technician for Van')).toHaveValue(
+      'staff-0',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Save driver for Van' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByText('Switch the current driver here. Changes apply now.'),
+    ).toBeInTheDocument()
+  })
   it.each([
     { y: 220, top: '232px', transform: '' },
     { y: 650, top: '638px', transform: 'translateY(-100%)' },

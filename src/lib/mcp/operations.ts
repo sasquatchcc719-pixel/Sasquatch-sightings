@@ -371,13 +371,36 @@ export function getCapabilityCatalog(
           'check box truck temperature, alarm limits, and recorded highs and lows',
           'read the Palmer Lake overnight low forecast',
         ],
-        tools: ['get_box_truck_status'],
+        tools: ['get_box_truck_status', 'list_fleet_vehicle_drivers'],
         access: 'available' as const,
         scope: 'business:read',
         side_effects: [],
         approval: 'Existing OAuth owner read grant',
         limitations: [
           'Probe history covers recorded readings only. Alarm status indicates a threshold crossing.',
+        ],
+      },
+      {
+        area: 'vehicle_driver_assignments',
+        workflows: [
+          'read current vehicle drivers',
+          'assign the van or box truck to an active technician',
+          'mark a vehicle Not in use',
+        ],
+        tools: [
+          'list_fleet_vehicle_drivers',
+          'preview_vehicle_driver',
+          'execute_vehicle_driver',
+        ],
+        access: 'available' as const,
+        scope: 'business:write',
+        side_effects: [
+          'Changes current vehicle assignment and machine-hour check-in vehicle.',
+        ],
+        approval:
+          'A direct authenticated owner instruction authorizes the exact matching preview.',
+        limitations: [
+          'Applies now, independently of calendar date; preserves earlier trip drivers and saved vehicle bases.',
         ],
       },
       {
