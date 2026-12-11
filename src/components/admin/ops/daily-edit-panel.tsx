@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { publishingPage } from '@/lib/publishing/shared'
-import type { EditSelection, StudioFile } from '@/lib/daily-edit/studio-shared'
-import { StudioWorkspace } from '@/components/admin/marketing/StudioWorkspace'
 import {
-  StudioUploads,
   studioMediaEndpoint,
-} from '@/components/admin/marketing/StudioProjectControls'
+  type EditSelection,
+  type StudioFile,
+} from '@/lib/daily-edit/studio-shared'
+import { StudioWorkspace } from '@/components/admin/marketing/StudioWorkspace'
+import { StudioUploads } from '@/components/admin/marketing/StudioProjectControls'
 import {
   ArrowDown,
   ArrowUp,
@@ -118,7 +119,7 @@ function FramingEditor({
   endpoint: string
   trimMode: TrimMode
   setTrimMode: (mode: TrimMode) => void
-  studio?: { project: string; files: StudioFile[] }
+  studio?: { project: string; files: StudioFile[]; serviceDates?: string[] }
   initialSection: EditorSection
 }) {
   const player = useRef<HTMLVideoElement>(null)
@@ -959,6 +960,7 @@ function FramingEditor({
           <StudioUploads
             project={studio.project}
             files={studio.files}
+            serviceDates={studio.serviceDates}
             activeFile={sourceFile}
             selectFile={setSourceFile}
             preview={
@@ -2097,11 +2099,13 @@ export function DailyEditPanel({
   eligible,
   canApprove,
   studioFiles,
+  studioServiceDates,
 }: {
   selection: EditSelection
   eligible: number
   canApprove: boolean
   studioFiles?: StudioFile[]
+  studioServiceDates?: string[]
 }) {
   const { project, date } = selection
   const query = project ? `project=${project}` : `date=${date}`
@@ -2264,6 +2268,7 @@ export function DailyEditPanel({
         <StudioWorkspace
           project={project}
           files={studioFiles}
+          serviceDates={studioServiceDates}
           busy={busy || working || !draft?.revision}
           render={(shots, section) => {
             if (!draft) return
@@ -2306,7 +2311,11 @@ export function DailyEditPanel({
               endpoint={endpoint}
               studio={
                 project && studioFiles
-                  ? { project, files: studioFiles }
+                  ? {
+                      project,
+                      files: studioFiles,
+                      serviceDates: studioServiceDates,
+                    }
                   : undefined
               }
               initialSection={initialSection}

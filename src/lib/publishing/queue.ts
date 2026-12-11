@@ -263,9 +263,10 @@ async function source(
   date: string | undefined,
   revision?: string,
   studioProject?: string,
+  options: { includeTrash?: boolean } = {},
 ) {
   const row = studioProject
-    ? await getStudioEdit(db, studioProject)
+    ? await getStudioEdit(db, studioProject, options)
     : date
       ? await getDailyEdit(db, date)
       : null
@@ -321,6 +322,7 @@ async function revalidateMedia(db: Db, row: Row) {
     row.source_date,
     row.source_revision,
     studioProjectFromMedia(row.media_path),
+    { includeTrash: true },
   )
   if (
     row.media_path !==

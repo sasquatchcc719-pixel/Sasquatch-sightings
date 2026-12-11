@@ -68,12 +68,15 @@ import {
   standaloneThumbnailInput,
   standaloneThumbnailOutput,
 } from '@/lib/daily-edit/standalone-thumbnail'
+import {
+  attachStudioJobFootage,
+  studioProjectInputs,
+} from '@/lib/daily-edit/studio-inputs'
 import { queueDailyEdit, startDailyEdit } from '@/lib/daily-edit/queue'
 import {
   createStudioProject,
   listStudioProjects,
   prepareStudioUpload,
-  studioFiles,
 } from '@/lib/daily-edit/studio'
 import {
   editSelection,
@@ -1718,7 +1721,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'list_content_studio_projects',
     title: 'Find private Content Studio projects',
     description:
-      'List custom video projects in Marketing → Content Studio, or supply a project ID to read its status, revision and uploaded file names. Use the ID with the editing tools. Requires content:edit.',
+      'Find and reopen the named, editable video project in Marketing → Content Studio before starting a new one for the same video. Supply its project ID to read its status, exact revision, and uploaded source files. Use the project ID with the editing tools and share its reviewUrl with the owner. Requires content:edit.',
     inputSchema: z.object({ project: studioProjectId.optional() }),
     outputSchema: z.object({
       projects: z.array(
@@ -1726,7 +1729,11 @@ const toolDefinitions: ToolDefinition[] = [
           status: z.string(),
           files: z
             .array(
-              z.object({ name: z.string(), kind: z.enum(['photo', 'video']) }),
+              z.object({
+                name: z.string(),
+                kind: z.enum(['photo', 'video']),
+                serviceDate: dateSchema.optional(),
+              }),
             )
             .optional(),
         }),
@@ -1742,7 +1749,9 @@ const toolDefinitions: ToolDefinition[] = [
         const row = await getStudioEdit(db, project)
         if (!row) throw new Error('Content Studio project not found.')
         const draft = await dailyEditView(db, row)
-        const files = await studioFiles(db, project)
+        const files = (await studioProjectInputs(db, row)).flatMap(
+          ({ media }) => media,
+        )
         return toolResult({
           projects: [
             {
@@ -1750,7 +1759,11 @@ const toolDefinitions: ToolDefinition[] = [
               title: row.project_title,
               status: draft?.status ?? row.status,
               revision: row.revision,
-              files: files.map(({ name, kind }) => ({ name, kind })),
+              files: files.map(({ name, kind, serviceDate }) => ({
+                name,
+                kind,
+                serviceDate,
+              })),
               reviewUrl: dailyEditReviewUrl({ project }),
             },
           ],
@@ -1771,7 +1784,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'create_content_studio_project',
     title: 'Create a private Content Studio project',
     description:
-      'Start a named custom video without an invoice. Add source clips and photos using get_content_studio_upload, then start_daily_edit with the project ID. Creation does not generate, approve, or publish anything. Requires content:edit.',
+      'Start here for a new custom company video so the owner can reopen the editable project in Marketing → Content Studio. First check list_content_studio_projects for an existing project. Give the project a recognizable title, add cleared service-day captures using add_content_studio_job_footage or upload original media using get_content_studio_upload, and work on the same project ID as the cut evolves. Use start_daily_edit for a first draft or get_daily_edit_framing and set_daily_edit_framing for revisions. Return the project reviewUrl alongside any finished export. Creation does not generate, approve, or publish anything. Requires content:edit.',
     inputSchema: z.object({ title: studioTitle }),
     outputSchema: studioProjectToolView,
     annotations: { ...stateChangeAnnotations, idempotentHint: false },
@@ -1787,6 +1800,29 @@ const toolDefinitions: ToolDefinition[] = [
         title: project.project_title,
         revision: project.revision,
         reviewUrl: dailyEditReviewUrl({ project: project.id }),
+      })
+    },
+  },
+  {
+    name: 'add_content_studio_job_footage',
+    title: 'Add cleared job footage to an editable Content Studio project',
+    description:
+      'Add the photos, video clips and field notes from a Mountain Time service date to the named project. First use create_content_studio_project or list_content_studio_projects to get its ID. Start and revise the cut with the same project ID so the owner can review and edit it in Content Studio. Only confirmed marketing media is eligible. Requires content:edit.',
+    inputSchema: z.object({ project: studioProjectId, date: dateSchema }),
+    outputSchema: z.object({ saved: z.literal(true), reviewUrl: z.url() }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      contentActor(extra)
+      const project = studioProjectId.parse(input.project)
+      const date = dateSchema.parse(input.date)
+      const db = createAdminClient()
+      const row = await getStudioEdit(db, project)
+      if (!row) throw new Error('Content Studio project not found.')
+      const result = await attachStudioJobFootage(db, row, date)
+      if (!result.saved) throw new Error(result.error)
+      return toolResult({
+        saved: true,
+        reviewUrl: dailyEditReviewUrl({ project }),
       })
     },
   },
@@ -1819,7 +1855,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'start_daily_edit',
     title: 'Start Daily Edit',
     description:
-      'Start a private first cut from customer-cleared clips for one Mountain Time service date (YYYY-MM-DD), or from files already uploaded to a Content Studio project. Provide exactly one of date or project. A custom project accepts photos and an optional note for the first cut. An existing cut is returned without replacing it. Use get_daily_edit_framing after rendering to review the cut, then set_daily_edit_framing to revise it. The owner reviews the picture, music, and caption in Sightings before approval. Requires content:edit.',
+      'Start a private first cut from customer-cleared clips for one Mountain Time service date (YYYY-MM-DD), or from media added to a Content Studio project. Use a named project for new videos the owner needs to reopen. Provide exactly one of date or project. A custom project accepts photos and an optional note for the first cut. An existing cut is returned without replacing it. Use get_daily_edit_framing after rendering to review the cut, then set_daily_edit_framing to revise it. The owner reviews the picture, music, and caption in Sightings before approval. Requires content:edit.',
     inputSchema: z
       .object({
         ...editSelectorFields,
@@ -2165,7 +2201,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'import_chat_finished_video',
     title: 'Save a finished MP4 from this chat to the private publishing queue',
     description:
-      'Use the actual ChatGPT video attachment as file, including an earlier generated MP4 when available. ChatGPT should supply the file object. Do not substitute a library page, sandbox path or another file. This stores the finished video privately and never approves, schedules, or publishes it. Requires content:publish.',
+      'Use the actual ChatGPT video attachment as file when you already have a finished MP4. This stores a flattened export under Content Studio → Finished videos. For new work, create and keep the editable Content Studio project with its source files before exporting. ChatGPT should supply the file object. Do not substitute a library page, sandbox path or another file. This stores the finished video privately and never approves, schedules, or publishes it. Requires content:publish.',
     inputSchema: z.strictObject({
       file: z.strictObject({
         download_url: z.url().max(8192),
@@ -2195,7 +2231,7 @@ const toolDefinitions: ToolDefinition[] = [
     title:
       'Get a private upload URL for a finished MP4 in your cloud workspace',
     description:
-      'Use the SHA-256 of a finished MP4 already in your cloud workspace. PUT the exact file bytes to the temporary URL using Content-Type video/mp4 and no credentials. Call verify_private_finished_video_upload before using the returned key to prepare drafts. Keep the URL and token out of messages. This cannot approve, schedule, publish, or send anything to Meta. Requires content:publish.',
+      'Use the SHA-256 of a finished MP4 already in your cloud workspace. For new company videos, keep the editable Content Studio project and source files first. Uploads are listed as finished exports in Content Studio. PUT the exact file bytes to the temporary URL using Content-Type video/mp4 and no credentials. Call verify_private_finished_video_upload before using the returned key to prepare drafts. Keep the URL and token out of messages. This cannot approve, schedule, publish, or send anything to Meta. Requires content:publish.',
     inputSchema: finishedVideoUploadTool,
     outputSchema: z.object({ key: finishedVideoKey, uploadUrl: z.url() }),
     annotations: stateChangeAnnotations,
@@ -2233,7 +2269,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'list_finished_publishing_videos',
     title: 'List finished videos uploaded to the publishing queue',
     description:
-      'List private finished-video uploads by title. Use the returned key for generate_youtube_thumbnail or the date and key for prepare_publishing_draft. Requires content:publish.',
+      'List private finished-video uploads by title. They appear under Finished videos in Content Studio. Use list_content_studio_projects to find editable work. Use the returned key for generate_youtube_thumbnail or the date and key for prepare_publishing_draft. Requires content:publish.',
     inputSchema: z.object({}),
     outputSchema: z.object({ videos: z.array(finishedVideoSchema) }),
     async handler(_input, extra) {

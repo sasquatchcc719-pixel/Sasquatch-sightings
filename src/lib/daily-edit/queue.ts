@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { studioFiles } from './studio'
+import { studioProjectInputs } from './studio-inputs'
 import { framingBounds } from './framing'
 import { MAX_EDIT_DURATION, type EditPlan, type EditSource } from './shared'
 import {
@@ -47,13 +47,15 @@ export async function queueDailyEdit(
   if (date === null) {
     if (!row?.id || row.service_date !== null)
       return { error: 'Open a saved project first.' }
-    const files = await studioFiles(db, row.id)
+    const inputs = await studioProjectInputs(db, row)
+    const files = inputs.flatMap(({ media }) => media)
     if (!files.length)
       return { error: 'Add a video or photo before generating a draft.' }
-    if (files.length > studioMaximumFiles)
-      return { error: 'Use up to eight clips or photos in a project.' }
+    if (inputs[0].media.length > studioMaximumFiles)
+      return { error: 'Use up to eight uploaded clips or photos in a project.' }
     if (manual) {
       const sources: EditSource[] = []
+      const assets = new Map<string, number>()
       const shots: EditPlan['shots'] = []
       for (const { file, start, end } of manual) {
         const source = files.find((entry) => entry.file === file)
@@ -62,10 +64,11 @@ export async function queueDailyEdit(
             error:
               'Choose clips or photos from this project and check their trim times.',
           }
-        const existing = sources.findIndex((entry) => entry.file === file)
-        const asset = existing === -1 ? sources.length : existing
-        if (existing === -1)
-          sources.push({ projectId: row.id, file, kind: source.kind })
+        const asset = assets.get(file) ?? sources.length
+        if (!assets.has(file)) {
+          assets.set(file, asset)
+          sources.push(source.source)
+        }
         shots.push({ asset, start, end })
       }
       const { duration } = framingBounds(shots)

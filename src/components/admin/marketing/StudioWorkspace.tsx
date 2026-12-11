@@ -18,11 +18,12 @@ import { EDIT_FPS, shotTimeBounds } from '@/lib/daily-edit/framing'
 import { DAILY_EDIT_URL, MAX_EDIT_DURATION } from '@/lib/daily-edit/shared'
 import {
   studioMaximumFiles,
+  studioMediaEndpoint,
   studioPhotoSeconds,
   type StudioFile,
   type StudioTimeline,
 } from '@/lib/daily-edit/studio-shared'
-import { StudioUploads, studioMediaEndpoint } from './StudioProjectControls'
+import { StudioUploads } from './StudioProjectControls'
 
 type Cut = TimelineShot & { file: string; sourceDuration: number }
 const frame = 1 / EDIT_FPS
@@ -31,11 +32,13 @@ const firstClipSeconds = 6
 export function StudioWorkspace({
   project,
   files,
+  serviceDates,
   busy,
   render,
 }: {
   project: string
   files: StudioFile[]
+  serviceDates?: string[]
   busy: boolean
   render: (shots: StudioTimeline, section: EditorSection) => void
 }) {
@@ -175,6 +178,7 @@ export function StudioWorkspace({
         <StudioUploads
           project={project}
           files={files}
+          serviceDates={serviceDates}
           activeFile={active?.file}
           selectFile={(file) => {
             setSelectedId(0)

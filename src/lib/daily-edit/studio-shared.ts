@@ -1,7 +1,13 @@
 import { z } from 'zod'
 
-export type StudioFile = { file: string; name: string; kind: 'video' | 'photo' }
+export type StudioFile = {
+  file: string
+  name: string
+  kind: 'video' | 'photo'
+  serviceDate?: string
+}
 
+export const studioMediaEndpoint = '/api/admin/marketing/content-studio'
 export const contentStudioPage = '/admin/marketing/content-studio'
 export const studioInputsBucket = 'content-studio-inputs'
 export const studioMaximumBytes = 50_000_000
@@ -22,7 +28,7 @@ export const studioTimeline = z
   .array(
     z
       .object({
-        file: z.string().min(1).max(217),
+        file: z.string().min(1).max(300),
         start: z.number().nonnegative(),
         end: z.number().positive(),
       })
@@ -55,4 +61,8 @@ export type EditSelection = z.infer<typeof editSelection>
 export function studioUrl(selection?: EditSelection) {
   if (!selection) return contentStudioPage
   return `${contentStudioPage}?${selection.project ? `project=${selection.project}` : `date=${selection.date}`}`
+}
+
+export function studioFinishedUrl(key: string) {
+  return `${contentStudioPage}?${new URLSearchParams({ finished: key })}`
 }

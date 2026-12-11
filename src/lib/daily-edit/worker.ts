@@ -6,7 +6,7 @@ import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
-import { studioFiles } from './studio'
+import { studioProjectInputs } from './studio-inputs'
 import { studioInputsBucket, studioMaximumFiles } from './studio-shared'
 import { jobCaptureBucket } from '@/lib/ops/job-capture.server'
 import { loadMusicLibrary, musicIsInSeason } from './music'
@@ -74,6 +74,7 @@ async function downloadAsset(
   cwd: string,
   source: EditSource,
   index: number,
+  project: boolean,
 ) {
   const bucket = source.projectId
     ? db.storage.from(studioInputsBucket)
@@ -93,7 +94,7 @@ async function downloadAsset(
     Readable.fromWeb(response.body as ReadableStream<Uint8Array>),
     createWriteStream(path, { mode: 0o600 }),
   )
-  if (source.projectId && source.kind === 'photo')
+  if (project && source.kind === 'photo')
     return studioPhotoClip(cwd, path, index)
   return inspectAsset(path, source.kind)
 }
@@ -108,18 +109,19 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     updateDailyEdit(db, row, { ...patch, claim_expires_at: null })
   try {
     const reuse = row.plan?.decision === 'video'
-    const jobs =
+    const jobs: { note: string; sources: EditSource[] }[] =
       reuse || !row.service_date
         ? []
         : await dailyEditInputs(db, row.service_date)
     if (!reuse && !row.service_date && row.id) {
-      const projectId = row.id
-      const files = await studioFiles(db, projectId)
-      if (files.length <= studioMaximumFiles)
-        jobs.push({
-          note: row.project_title ?? '',
-          sources: files.map(({ file, kind }) => ({ file, kind, projectId })),
-        })
+      const projectInputs = await studioProjectInputs(db, row)
+      if (projectInputs[0].media.length <= studioMaximumFiles)
+        jobs.push(
+          ...projectInputs.map(({ note, media }) => ({
+            note,
+            sources: media.map(({ source }) => source),
+          })),
+        )
     }
     const inputs = reuse
       ? row.sources.map((source) => ({ source, note: '', job: 0 }))
@@ -148,10 +150,10 @@ export async function runDailyEdit(db: EditDb, row: EditRow) {
     const assets: PlanningAsset[] = []
     for (const [index, { source, note, job }] of inputs.entries()) {
       assets.push({
-        ...(await downloadAsset(db, cwd, source, index)),
+        ...(await downloadAsset(db, cwd, source, index, !row.service_date)),
         note,
         job,
-        ...(source.projectId && source.kind === 'photo' && { still: true }),
+        ...(!row.service_date && source.kind === 'photo' && { still: true }),
         cameraFile: source.file
           .slice(37)
           .match(

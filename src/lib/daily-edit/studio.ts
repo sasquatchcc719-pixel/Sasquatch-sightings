@@ -17,6 +17,7 @@ export async function listStudioProjects(db: EditDb) {
     .from(DAILY_EDITS_TABLE)
     .select('id, project_title, status, revision, requested_at, approved_at')
     .is('service_date', null)
+    .is('studio_deleted_at', null)
     .order('requested_at', { ascending: false })
     .limit(50)
   if (error) throw error

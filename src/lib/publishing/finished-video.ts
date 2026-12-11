@@ -160,20 +160,37 @@ async function readChatVideo(address: string) {
 }
 
 export async function listFinishedVideos(db: Db) {
+  return (await listFinishedVideoPage(db, 0, 80)).videos
+}
+
+export async function listFinishedVideoPage(
+  db: Db,
+  offset: number,
+  limit: number,
+) {
   const { data, error } = await db.storage
     .from(DAILY_EDIT_BUCKET)
     .list(folder, {
-      limit: 80,
+      limit: limit + 1,
+      offset,
       sortBy: { column: 'created_at', order: 'desc' },
     })
   if (error) throw error
-  return data.flatMap((file) => {
+  const videos = data.slice(0, limit).flatMap((file) => {
     const video =
       file.id && file.metadata?.mimetype === 'video/mp4'
         ? describe(file.name)
         : null
     return video ? [video] : []
   })
+  return { videos, hasMore: data.length > limit }
+}
+
+export async function findFinishedVideo(db: Db, key: string) {
+  const video = describe(key)
+  if (!video) return null
+  const source = await finishedVideoSource(db, key, video.date)
+  return source ? { ...video, artifact: source.artifact } : null
 }
 
 export async function finishedVideoSource(db: Db, key: string, date: string) {

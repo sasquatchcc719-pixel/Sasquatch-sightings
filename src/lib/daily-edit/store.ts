@@ -19,6 +19,8 @@ export type EditRow = {
   service_date: string | null
   id?: string
   project_title?: string | null
+  studio_deleted_at?: string | null
+  studio_service_dates?: string[]
   revision: string
   version: number
   status: DailyEditStatus
@@ -50,13 +52,18 @@ export async function getDailyEdit(db: EditDb, date: string) {
   return data as EditRow | null
 }
 
-export async function getStudioEdit(db: EditDb, project: string) {
-  const { data, error } = await db
+export async function getStudioEdit(
+  db: EditDb,
+  project: string,
+  options: { includeTrash?: boolean } = {},
+) {
+  const query = db
     .from(DAILY_EDITS_TABLE)
     .select('*')
     .eq('id', project)
     .is('service_date', null)
-    .maybeSingle()
+  if (!options.includeTrash) query.is('studio_deleted_at', null)
+  const { data, error } = await query.maybeSingle()
   if (error) throw error
   return data as EditRow | null
 }
@@ -125,7 +132,10 @@ export async function dailyEditInputs(db: EditDb, date: string) {
           note:
             first(job.ops_job_field_notes)?.note?.trim().slice(0, 1600) ?? '',
           sources: media.map(
-            ({ name, kind }): EditSource => ({
+            ({
+              name,
+              kind,
+            }): Extract<EditSource, { appointmentId: string }> => ({
               appointmentId: job.id,
               permissionAt,
               file: name,
@@ -187,17 +197,37 @@ export async function editSourcesStillCleared(
 ) {
   if (row.service_date)
     return sourcesStillCleared(db, row.service_date, sources)
-  if (
-    !row.id ||
-    !sources.length ||
-    sources.some((source) => source.projectId !== row.id)
-  )
-    return false
-  const files = await studioFiles(db, row.id)
-  return sources.every((source) =>
-    files.some(
-      (file) => file.file === source.file && file.kind === source.kind,
+  if (!row.id || !sources.length) return false
+  const uploads: EditSource[] = []
+  const jobs = new Map<string, EditSource[]>()
+  for (const source of sources) {
+    if (source.projectId === row.id) {
+      uploads.push(source)
+    } else if (
+      source.appointmentId &&
+      source.serviceDate &&
+      row.studio_service_dates?.includes(source.serviceDate)
+    ) {
+      const grouped = jobs.get(source.serviceDate) ?? []
+      grouped.push(source)
+      jobs.set(source.serviceDate, grouped)
+    } else {
+      return false
+    }
+  }
+  const [files, ...clearance] = await Promise.all([
+    uploads.length ? studioFiles(db, row.id) : [],
+    ...[...jobs].map(([date, grouped]) =>
+      sourcesStillCleared(db, date, grouped),
     ),
+  ])
+  return (
+    clearance.every(Boolean) &&
+    uploads.every((source) =>
+      files.some(
+        (file) => file.file === source.file && file.kind === source.kind,
+      ),
+    )
   )
 }
 
@@ -205,11 +235,31 @@ export async function editSourcesStillCleared(
 export async function draftFieldNotes(
   db: EditDb,
   row: Pick<EditRow, 'service_date' | 'plan' | 'sources'>,
-) {
-  if (!row.service_date || !row.plan || !row.sources.length) return []
+): Promise<{ note: string; clips: number[] }[]> {
+  if (!row.plan || !row.sources.length) return []
+  if (!row.service_date) {
+    const dates = [
+      ...new Set(
+        row.sources.flatMap(({ serviceDate }) =>
+          serviceDate ? [serviceDate] : [],
+        ),
+      ),
+    ]
+    const notes = await Promise.all(
+      dates.map((date) =>
+        draftFieldNotes(db, {
+          ...row,
+          service_date: date,
+        }),
+      ),
+    )
+    return notes.flat()
+  }
   const permissions = new Map(
-    row.sources.flatMap(({ appointmentId, permissionAt }) =>
-      appointmentId ? [[appointmentId, permissionAt] as const] : [],
+    row.sources.flatMap(({ appointmentId, permissionAt, serviceDate }) =>
+      appointmentId && (!serviceDate || serviceDate === row.service_date)
+        ? [[appointmentId, permissionAt] as const]
+        : [],
     ),
   )
   const { data, error } = await db
