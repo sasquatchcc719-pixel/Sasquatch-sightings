@@ -3,7 +3,11 @@
 #include <cmath>
 
 namespace TemperatureProbe {
+#ifdef SASQUATCH_LILYGO_SIM7670G_S3
+constexpr int PIN = 14;
+#else
 constexpr int PIN = 1;
+#endif
 OneWire bus;
 const char *status = "starting";
 float celsius = NAN;
@@ -11,16 +15,9 @@ uint32_t phaseStartedMs = 0;
 bool converting = false;
 
 void begin() {
-#ifndef SASQUATCH_LILYGO_SIM7670G_S3
   bus.begin(PIN);
-#else
-  status = "not_configured";
-#endif
 }
 void poll(uint32_t now) {
-#ifdef SASQUATCH_LILYGO_SIM7670G_S3
-  return; // No probe wired on H802; do not drive its camera SCCB pin.
-#endif
   if (now - phaseStartedMs < (converting ? 750u : 1000u)) return;
   phaseStartedMs = now;
 
@@ -31,7 +28,7 @@ void poll(uint32_t now) {
       status = idleHigh ? "no_presence" : "data_line_low";
       return;
     }
-    bus.skip(); // One externally powered DS18B20 on GPIO1.
+    bus.skip(); // One externally powered DS18B20 on the board's probe pin.
     bus.write(0x44); // Convert T.
     converting = true;
     return;
