@@ -6,6 +6,8 @@ function forecast(lowF: number | null) {
   return new Response(
     JSON.stringify({
       lowF,
+      currentF: 59,
+      observedAt: '2026-10-16T22:00:00Z',
       cold: lowF !== null && lowF <= 33,
       forecastUpdatedAt: '2026-10-16T22:00:00Z',
     }),
@@ -18,32 +20,36 @@ afterEach(() => {
 })
 
 describe('dashboard truck weather', () => {
-  it('shows the overnight low and heater warning as soon as the dashboard opens', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(forecast(33))
-    vi.stubGlobal('fetch', fetchMock)
-    render(<TruckWeatherCard />)
-    expect(await screen.findByText('33°F')).toBeInTheDocument()
-    expect(screen.getByText('Protect the truck tonight')).toBeInTheDocument()
-    expect(screen.getByText(/Put a heater in the truck/)).toHaveTextContent(
-      'Close and latch the back door.',
-    )
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/tech/truck-weather',
-      expect.objectContaining({ cache: 'no-store' }),
-    )
-  })
+  it.each([false, true])(
+    'shows both readings and highlights a cold forecast (compact=%s)',
+    async (compact) => {
+      const fetchMock = vi.fn().mockResolvedValue(forecast(33))
+      vi.stubGlobal('fetch', fetchMock)
+      render(
+        <TruckWeatherCard
+          compact={compact}
+          temperature={<span>Box Truck</span>}
+        />,
+      )
+      expect(await screen.findByText('33°F')).toHaveClass('text-amber-200')
+      expect(screen.getByText('59°F')).toBeVisible()
+      expect(screen.getByText('Box Truck')).toBeVisible()
+      expect(screen.getByText(/Observed 4:00 PM MT/)).toBeVisible()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/tech/truck-weather',
+        expect.objectContaining({ cache: 'no-store' }),
+      )
+    },
+  )
 
-  it('shows the forecast without a cold warning above 33°F', async () => {
+  it('shows the forecast without a cold highlight above 33°F', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(forecast(34)))
     render(<TruckWeatherCard />)
-    expect(await screen.findByText('34°F')).toBeInTheDocument()
-    expect(
-      screen.queryByText('Protect the truck tonight'),
-    ).not.toBeInTheDocument()
+    expect(await screen.findByText('34°F')).not.toHaveClass('text-amber-200')
   })
 
   it.each(['network', 'http', 'missing'])(
-    'shows a manual check reminder when weather fails: %s',
+    'shows that the forecast is unavailable and allows refreshing: %s',
     async (failure) => {
       const fetchMock =
         failure === 'network'
@@ -57,9 +63,7 @@ describe('dashboard truck weather', () => {
               )
       vi.stubGlobal('fetch', fetchMock)
       render(<TruckWeatherCard />)
-      expect(await screen.findByText(/Forecast unavailable/)).toHaveTextContent(
-        '33°F or colder',
-      )
+      expect(await screen.findByText(/Forecast unavailable/)).toBeVisible()
       expect(
         screen.getByRole('button', { name: 'Refresh Palmer Lake weather' }),
       ).toBeEnabled()
@@ -81,8 +85,7 @@ describe('dashboard truck weather', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15 * 60_000)
     })
-    expect(screen.getByText('32°F')).toBeInTheDocument()
-    expect(screen.getByText('Protect the truck tonight')).toBeInTheDocument()
+    expect(screen.getByText('32°F')).toHaveClass('text-amber-200')
     unmount()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15 * 60_000)

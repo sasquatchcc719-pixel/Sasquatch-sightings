@@ -1,6 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -330,7 +337,11 @@ function UnscheduledVisitDetails({ visit }: { visit: QueuedVisit }) {
   )
 }
 
-export function OperationsSchedule() {
+export function OperationsSchedule({
+  weatherCard,
+}: {
+  weatherCard?: ReactNode
+}) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [view, setView] = useState<ScheduleView>(() => {
@@ -2370,142 +2381,176 @@ export function OperationsSchedule() {
           )
         : null}
 
-      <Card className="glass-accent-ring via-card/80 relative overflow-visible border-transparent bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 p-4 shadow-lg shadow-emerald-950/25 backdrop-blur">
-        {/* Row 1: navigation on the left, actions on the right */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setAnchorDate(new Date())}
-          >
-            Today
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => moveRange('prev')}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => moveRange('next')}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-
-          {/* Week/Day/Month toggle — desktop only. On mobile we force day view. */}
-          <div className="border-border ml-2 hidden rounded-xl border p-1 sm:flex">
-            {(['week', 'day', 'month'] as ScheduleView[]).map((option) => (
+      <div className="space-y-2.5">
+        <div
+          className={
+            weatherCard
+              ? 'grid items-start gap-3 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]'
+              : undefined
+          }
+        >
+          {weatherCard}
+          <Card className="glass-accent-ring via-card/80 relative min-w-0 space-y-2.5 overflow-visible border-transparent bg-gradient-to-br from-emerald-500/10 to-cyan-500/10 p-3 shadow-lg shadow-emerald-950/25 backdrop-blur">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
-                key={option}
-                type="button"
-                size="sm"
-                variant={view === option ? 'default' : 'ghost'}
-                className="capitalize"
-                onClick={() => setView(option)}
-              >
-                {option}
-              </Button>
-            ))}
-          </div>
-
-          <ScheduleDispatchPanel
-            day={selectedDateKey}
-            staffFilter={staffFilter}
-            showTravelStatus
-          />
-
-          <div className="flex-1" />
-
-          <div
-            data-testid="schedule-primary-actions"
-            className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
-          >
-            <Button
-              asChild
-              className="book-job-cta group relative col-span-2 h-12 w-full overflow-hidden rounded-xl border-0 px-6 text-base font-bold tracking-wide text-white transition-transform duration-300 hover:scale-[1.02] focus-visible:scale-[1.02] sm:col-span-1 sm:h-11 sm:w-auto sm:hover:scale-[1.04] sm:focus-visible:scale-[1.04]"
-            >
-              <Link href="/admin/operations/new-job">
-                <span
-                  aria-hidden
-                  className="book-job-sheen pointer-events-none absolute inset-0 -translate-x-full transition-transform duration-700 ease-out group-hover:translate-x-full"
-                />
-                <Plus className="h-5 w-5" />
-                Book Job
-              </Link>
-            </Button>
-            {canScheduleCommercialEstimate ? (
-              <Button
-                asChild
                 variant="outline"
-                className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl border-amber-300 bg-amber-50/70 px-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 hover:text-amber-950 sm:h-11 sm:w-auto sm:flex-row sm:gap-2 sm:px-4 sm:text-sm"
+                size="sm"
+                onClick={() => setAnchorDate(new Date())}
               >
-                <Link href="/admin/operations/estimates/new">
-                  <Ruler className="h-5 w-5 text-amber-600" />
-                  Commercial Estimate
-                </Link>
+                Today
               </Button>
-            ) : null}
-            <Button
-              asChild
-              variant="outline"
-              className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl px-2 text-xs font-semibold sm:h-11 sm:w-auto sm:flex-row sm:gap-2 sm:px-4 sm:text-sm"
-            >
-              <Link href="/admin/operations/restoration/new">
-                <Droplets className="h-5 w-5 text-sky-600" />
-                Water Loss
-              </Link>
-            </Button>
-          </div>
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Refresh schedule"
-            className="ml-auto sm:ml-0"
-            onClick={() => void loadSchedule()}
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-          </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Previous calendar range"
+                onClick={() => moveRange('prev')}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Next calendar range"
+                onClick={() => moveRange('next')}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openDatePicker}
+                aria-expanded={datePickerOpen}
+                aria-haspopup="dialog"
+                className="min-w-0 justify-start gap-2 px-2.5 font-semibold"
+              >
+                <CalendarRange className="h-4 w-4 opacity-70" />
+                <span className="truncate">{viewLabel}</span>
+              </Button>
+
+              {/* Week/Day/Month toggle — desktop only. On mobile we force day view. */}
+              <div className="border-border hidden shrink-0 rounded-lg border p-0.5 sm:flex">
+                {(['week', 'day', 'month'] as ScheduleView[]).map((option) => (
+                  <Button
+                    key={option}
+                    type="button"
+                    size="sm"
+                    variant={view === option ? 'default' : 'ghost'}
+                    className="h-7 px-2 capitalize"
+                    aria-pressed={view === option}
+                    onClick={() => setView(option)}
+                  >
+                    {option}
+                  </Button>
+                ))}
+              </div>
+
+              <ScheduleDispatchPanel
+                day={selectedDateKey}
+                staffFilter={staffFilter}
+                showTravelStatus
+              />
+              <Button
+                size="icon"
+                variant="outline"
+                aria-label="Refresh schedule"
+                className="ml-auto shrink-0"
+                onClick={() => void loadSchedule()}
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                data-testid="schedule-primary-actions"
+                className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+              >
+                <Button
+                  asChild
+                  className="book-job-cta group relative col-span-2 h-12 w-full overflow-hidden rounded-xl border-0 px-6 text-base font-bold tracking-wide text-white transition-transform duration-300 hover:scale-[1.02] focus-visible:scale-[1.02] sm:col-span-1 sm:h-9 sm:w-auto sm:px-4 sm:text-sm sm:hover:scale-[1.04] sm:focus-visible:scale-[1.04]"
+                >
+                  <Link href="/admin/operations/new-job">
+                    <span
+                      aria-hidden
+                      className="book-job-sheen pointer-events-none absolute inset-0 -translate-x-full transition-transform duration-700 ease-out group-hover:translate-x-full"
+                    />
+                    <Plus className="h-5 w-5" />
+                    Book Job
+                  </Link>
+                </Button>
+                {canScheduleCommercialEstimate ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl border-amber-300 bg-amber-50/70 px-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 hover:text-amber-950 sm:h-9 sm:w-auto sm:flex-row sm:gap-2 sm:px-3 sm:text-sm"
+                  >
+                    <Link href="/admin/operations/estimates/new">
+                      <Ruler className="h-5 w-5 text-amber-600" />
+                      Commercial Estimate
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button
+                  asChild
+                  variant="outline"
+                  className="h-14 w-full min-w-0 flex-col gap-1 rounded-xl px-2 text-xs font-semibold sm:h-9 sm:w-auto sm:flex-row sm:gap-2 sm:px-3 sm:text-sm"
+                >
+                  <Link href="/admin/operations/restoration/new">
+                    <Droplets className="h-5 w-5 text-sky-600" />
+                    Water Loss
+                  </Link>
+                </Button>
+              </div>
+              {queuedVisits.length > 0 ? (
+                <div className="flex items-center gap-2 sm:ml-auto">
+                  <button
+                    type="button"
+                    aria-expanded={unscheduledOpen}
+                    aria-controls="unscheduled-work-content"
+                    onClick={() => setUnscheduledOpen((current) => !current)}
+                    className="flex min-h-11 items-center gap-2 rounded-lg border border-sky-300/35 bg-sky-400/10 px-3 text-xs font-semibold text-sky-800 transition hover:bg-sky-400/20 sm:min-h-9 dark:text-sky-100"
+                  >
+                    <span>Unscheduled · {queuedVisits.length}</span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-4 w-4 shrink-0 transition-transform ${unscheduledOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {armedVisit ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-sky-800 underline dark:text-sky-100"
+                      onClick={() => setArmedVisit(null)}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </Card>
         </div>
 
         {queuedVisits.length > 0 ? (
-          <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-1">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-expanded={unscheduledOpen}
-                aria-controls="unscheduled-work-content"
-                onClick={() => setUnscheduledOpen((current) => !current)}
-                className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left text-xs font-semibold uppercase tracking-wide text-sky-900"
-              >
-                <span>Unscheduled · {queuedVisits.length}</span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={`h-4 w-4 shrink-0 transition-transform ${unscheduledOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {armedVisit ? (
-                <button
-                  type="button"
-                  className="text-xs font-medium text-sky-800 underline"
-                  onClick={() => setArmedVisit(null)}
-                >
-                  Cancel
-                </button>
-              ) : null}
-            </div>
+          <div
+            hidden={!unscheduledOpen && !armedVisit}
+            className="rounded-xl border border-sky-200 bg-sky-50/90 p-3"
+          >
             {!unscheduledOpen && armedVisit ? (
-              <p className="pb-2 text-xs font-medium text-sky-900">
+              <p className="text-xs font-medium text-sky-900">
                 Placing: {armedVisit.label} — tap a calendar slot
               </p>
             ) : null}
-            <div id="unscheduled-work-content" hidden={!unscheduledOpen} className="pb-2">
+            <div
+              id="unscheduled-work-content"
+              hidden={!unscheduledOpen}
+              className="space-y-2"
+            >
               {!armedVisit ? (
                 <p className="mb-2 text-xs text-sky-900/70">
                   Tap a customer to contact them or choose a new date. You can
@@ -2650,9 +2695,12 @@ export function OperationsSchedule() {
                       setContactVisit(null)
                     }}
                     className={`overflow-hidden rounded-lg border text-sm transition ${
-                      expandedQueuedVisitIds.has(visit.id) ? 'lg:col-span-2' : ''
+                      expandedQueuedVisitIds.has(visit.id)
+                        ? 'lg:col-span-2'
+                        : ''
                     } ${
-                      armedVisit?.id === visit.id || contactVisit?.id === visit.id
+                      armedVisit?.id === visit.id ||
+                      contactVisit?.id === visit.id
                         ? 'border-sky-600 bg-sky-600 text-white'
                         : 'border-sky-300 bg-white text-slate-800 hover:bg-sky-100'
                     }`}
@@ -2743,42 +2791,26 @@ export function OperationsSchedule() {
           </div>
         ) : null}
 
-        {/* Row 2: tappable date label that opens a mini month calendar */}
-        <div className="relative mt-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={openDatePicker}
-            aria-expanded={datePickerOpen}
-            aria-haspopup="dialog"
-            className="w-full justify-start gap-2 font-semibold sm:w-auto"
-          >
-            <CalendarRange className="h-4 w-4 opacity-70" />
-            <span className="truncate">{viewLabel}</span>
-          </Button>
-
-          <DatePickerDialog
-            open={datePickerOpen}
-            pickerMonth={pickerMonth}
-            anchorDate={anchorDate}
-            todayKey={todayKey}
-            setPickerMonth={setPickerMonth}
-            onSelectDate={(date) => {
-              setAnchorDate(date)
-              setDatePickerOpen(false)
-            }}
-            onClose={closeDatePicker}
-            onToday={(date) => {
-              setAnchorDate(date)
-              setPickerMonth(startOfMonth(date))
-              setDatePickerOpen(false)
-            }}
-          />
-        </div>
+        <DatePickerDialog
+          open={datePickerOpen}
+          pickerMonth={pickerMonth}
+          anchorDate={anchorDate}
+          todayKey={todayKey}
+          setPickerMonth={setPickerMonth}
+          onSelectDate={(date) => {
+            setAnchorDate(date)
+            setDatePickerOpen(false)
+          }}
+          onClose={closeDatePicker}
+          onToday={(date) => {
+            setAnchorDate(date)
+            setPickerMonth(startOfMonth(date))
+            setDatePickerOpen(false)
+          }}
+        />
 
         {showBlockForm ? (
-          <div ref={blockFormRef} className="scroll-mt-20">
+          <Card ref={blockFormRef} className="scroll-mt-20 p-3">
             <BlockTimeForm
               open={showBlockForm}
               form={blockForm}
@@ -2787,7 +2819,7 @@ export function OperationsSchedule() {
               onSubmit={handleBlockSubmit}
               onCancel={() => setShowBlockForm(false)}
             />
-          </div>
+          </Card>
         ) : null}
 
         <EditEventDialog
@@ -2807,7 +2839,7 @@ export function OperationsSchedule() {
           setRows={setBusinessHoursRows}
           onSubmit={saveBusinessHours}
         />
-      </Card>
+      </div>
 
       {error ? (
         <Card className="border-destructive/30 bg-destructive/10 text-destructive p-4 text-sm">

@@ -748,7 +748,12 @@ describe('unscheduled job details', () => {
 
     render(<OperationsSchedule />)
 
-    expect(await screen.findByText('Heather Branam')).toBeVisible()
+    const tray = await screen.findByRole('button', { name: 'Unscheduled · 1' })
+    expect(tray).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull()
+    fireEvent.click(tray)
+    expect(tray).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Heather Branam')).toBeVisible()
     expect(screen.getByText(/needs a date · 2 hr/)).toBeVisible()
     expect(
       screen.queryByText('Sasquatch Size Room (200 to 400 Sqft)'),
@@ -853,7 +858,9 @@ describe('unscheduled job deletion', () => {
 
     render(<OperationsSchedule />)
 
-    expect(await screen.findByText('Judy Brown')).toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Unscheduled · 1' }),
+    )
     fireEvent.click(
       screen.getByRole('button', {
         name: 'Delete Judy Brown from unscheduled jobs',
@@ -911,7 +918,10 @@ describe('unscheduled customer contact', () => {
   it('opens contact choices without arming a booking, then explicitly places the existing job', async () => {
     const fetchMock = setup()
     fireEvent.click(
-      await screen.findByRole('button', { name: /Judy Brown.*needs a date/ }),
+      await screen.findByRole('button', { name: 'Unscheduled · 1' }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: /Judy Brown.*needs a date/ }),
     )
     const panel = screen.getByRole('region', { name: 'Contact Judy Brown' })
     expect(
@@ -933,6 +943,12 @@ describe('unscheduled customer contact', () => {
       within(panel).getByRole('button', { name: 'Place on calendar' }),
     )
     expect(screen.getByText(/Placing: Judy Brown/)).toBeVisible()
+    const tray = screen.getByRole('button', { name: 'Unscheduled · 1' })
+    fireEvent.click(tray)
+    expect(tray).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.getByText(/Placing: Judy Brown.*tap a calendar slot/),
+    ).toBeVisible()
     expect(
       screen.queryByRole('region', { name: 'Contact Judy Brown' }),
     ).not.toBeInTheDocument()
@@ -945,7 +961,10 @@ describe('unscheduled customer contact', () => {
       emailOptOut: false,
     })
     fireEvent.click(
-      await screen.findByRole('button', { name: /Judy Brown.*needs a date/ }),
+      await screen.findByRole('button', { name: 'Unscheduled · 1' }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: /Judy Brown.*needs a date/ }),
     )
     const panel = screen.getByRole('region', { name: 'Contact Judy Brown' })
     expect(within(panel).queryByRole('link')).not.toBeInTheDocument()
@@ -962,7 +981,10 @@ describe('unscheduled customer contact', () => {
       emailOptOut: true,
     })
     fireEvent.click(
-      await screen.findByRole('button', { name: /Judy Brown.*needs a date/ }),
+      await screen.findByRole('button', { name: 'Unscheduled · 1' }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: /Judy Brown.*needs a date/ }),
     )
     const panel = screen.getByRole('region', { name: 'Contact Judy Brown' })
     expect(

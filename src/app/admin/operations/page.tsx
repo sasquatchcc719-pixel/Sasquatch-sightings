@@ -5,16 +5,18 @@ import { TruckWeatherCard } from '@/components/truck-weather-card'
 
 export default function OperationsPage() {
   return (
-    <div className="space-y-5">
-      <TruckWeatherCard
-        temperature={
-          <div className="grid w-full min-w-0 grid-cols-2 items-stretch gap-2">
-            <TruckTemperatureButton />
-            <CellularDataUsage />
-          </div>
-        }
-      />
-      <OperationsSchedule />
-    </div>
+    <OperationsSchedule
+      weatherCard={
+        <TruckWeatherCard
+          compact
+          temperature={
+            <div className="grid min-w-0 grid-cols-2 items-stretch gap-1.5">
+              <TruckTemperatureButton />
+              <CellularDataUsage />
+            </div>
+          }
+        />
+      }
+    />
   )
 }
