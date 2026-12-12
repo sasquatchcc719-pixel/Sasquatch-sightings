@@ -8,7 +8,13 @@ export function HarryAvatar({ className }: { className?: string }) {
         className ? `${styles.portrait} ${className}` : styles.portrait
       }
     >
-      <Image src="/proudsquatch-cutout.png" alt="" width={160} height={239} />
+      <Image
+        src="/harry-portrait.webp"
+        alt=""
+        width={192}
+        height={192}
+        unoptimized
+      />
     </span>
   )
 }
