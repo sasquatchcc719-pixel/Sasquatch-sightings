@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BookPage from './page'
 
@@ -30,9 +36,16 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       requests.push({ url, method: init?.method || 'GET' })
-      return Response.json(
-        url === '/api/public/services' ? { services } : { options: [] },
-      )
+      if (url === '/api/public/services') return Response.json({ services })
+      if (url.startsWith('/api/public/availability?date=')) {
+        return Response.json({
+          slots: [{ start_time: '09:00', end_time: '11:00', label: '9:00 AM' }],
+        })
+      }
+      if (url.startsWith('/api/public/availability?start_date=')) {
+        return Response.json({ days: [] })
+      }
+      return Response.json({ options: [] })
     }),
   )
 })
@@ -90,4 +103,51 @@ describe('public booking category cards', () => {
     ).toBeInTheDocument()
     expect(requests.some((request) => request.method === 'POST')).toBe(false)
   })
+})
+
+describe('YouTube lead source', () => {
+  it.each([
+    ['?utm_source=youtube', 'youtube'],
+    ['', ''],
+  ])(
+    'shows YouTube with the expected selection for %s',
+    async (query, expected) => {
+      const originalUrl = window.location.href
+      window.history.replaceState(null, '', `/book${query}`)
+      try {
+        render(<BookPage />)
+        const section = (
+          await screen.findByRole('button', {
+            name: 'Standard Carpet Cleaning 1 service',
+          })
+        ).parentElement!
+        fireEvent.click(within(section).getByRole('button', { name: 'Add' }))
+        fireEvent.click(
+          within(section).getByRole('button', { name: 'Add one more' }),
+        )
+        fireEvent.click(
+          within(section).getByRole('button', { name: 'Add one more' }),
+        )
+        fireEvent.click(screen.getByRole('button', { name: /Select Date/ }))
+        fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+
+        const now = new Date()
+        const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 10)
+        const day = nextMonth.getDay() === 0 ? '11' : '10'
+        const date = screen.getByRole('button', { name: day })
+        await waitFor(() => expect(date).toBeEnabled())
+        fireEvent.click(date)
+        fireEvent.click(await screen.findByRole('button', { name: '9:00 AM' }))
+        fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+
+        const youtube = screen.getByRole('option', { name: 'YouTube' })
+        expect(youtube.closest('select')).toHaveValue(expected)
+        expect(requests.some((request) => request.method === 'POST')).toBe(
+          false,
+        )
+      } finally {
+        window.history.replaceState(null, '', originalUrl)
+      }
+    },
+  )
 })

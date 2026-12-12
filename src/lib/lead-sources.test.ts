@@ -13,6 +13,8 @@ describe('lead source normalization', () => {
     ['Google LSA', 'google_lsa'],
     ['Google Local Services', 'google_lsa'],
     ['Nextdoor', 'nextdoor'],
+    ['YouTube', 'youtube'],
+    ['YouTube Ads', 'youtube'],
     ['Door hanger', 'door_hanger'],
     ['Doorhanger', 'door_hanger'],
     ['Door flyer', 'door_hanger'],
@@ -58,6 +60,10 @@ describe('lead source normalization', () => {
     expect(
       options.find((option) => option.key === 'business_card'),
     ).toMatchObject({ label: 'Business card', requires_detail: false })
+    expect(options.find((option) => option.key === 'youtube')).toMatchObject({
+      label: 'YouTube',
+      requires_detail: false,
+    })
     expect(options.at(-1)?.key).toBe('other')
   })
 

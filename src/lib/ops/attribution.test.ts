@@ -159,6 +159,20 @@ describe('summarizeAttribution', () => {
         ?.total_revenue,
     ).toBe(400)
   })
+  it('reports YouTube bookings and revenue under their own source', () => {
+    const result = summarizeAttribution(
+      [row({ lead_source_key: 'youtube', revenue: 250 })],
+      WINDOW,
+    )
+    expect(
+      result.sources.find((source) => source.lead_source_key === 'youtube'),
+    ).toMatchObject({
+      lead_source: 'YouTube',
+      booking_count: 1,
+      total_revenue: 250,
+    })
+  })
+
   it('credits lifetime revenue to the acquisition channel', () => {
     const rows = [
       row({

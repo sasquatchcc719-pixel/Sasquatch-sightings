@@ -646,14 +646,31 @@ export default function BookPage() {
   }, [])
 
   useEffect(() => {
+    const source = new URLSearchParams(window.location.search).get('utm_source')
     fetch('/api/public/lead-sources')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('failed'))))
+      .catch((error) => {
+        console.error(error)
+        return null
+      })
       .then((d) => {
-        if (Array.isArray(d.options) && d.options.length > 0) {
-          setLeadSourceOptions(d.options)
+        const options: PublicLeadSourceOption[] =
+          Array.isArray(d?.options) && d.options.length > 0
+            ? d.options
+            : getPublicLeadSourceOptions()
+        setLeadSourceOptions(options)
+
+        if (
+          source?.trim().toLowerCase() === 'youtube' &&
+          options.some((option) => option.key === 'youtube')
+        ) {
+          setForm((current) =>
+            current.lead_source
+              ? current
+              : { ...current, lead_source: 'youtube' },
+          )
         }
       })
-      .catch(console.error)
   }, [])
 
   // ── Fetch slots when date changes ──

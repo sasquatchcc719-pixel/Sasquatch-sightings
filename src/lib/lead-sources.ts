@@ -4,6 +4,7 @@ export const LEAD_SOURCE_KEYS = [
   'nextdoor',
   'facebook',
   'instagram',
+  'youtube',
   'yelp',
   'chatgpt',
   'gemini',
@@ -108,6 +109,17 @@ export const CANONICAL_LEAD_SOURCE_OPTIONS: LeadSourceOption[] = [
     internal_label: 'Instagram',
     reporting_category: 'social',
     display_order: 50,
+    is_active: true,
+    is_public: true,
+    requires_detail: false,
+    detail_label: null,
+  },
+  {
+    source_key: 'youtube',
+    customer_label: 'YouTube',
+    internal_label: 'YouTube',
+    reporting_category: 'social',
+    display_order: 55,
     is_active: true,
     is_public: true,
     requires_detail: false,
@@ -332,6 +344,7 @@ function keyFromComparable(value: string): LeadSourceKey | null {
   if (dense === 'nextdoor') return 'nextdoor'
   if (dense === 'facebook') return 'facebook'
   if (dense === 'instagram') return 'instagram'
+  if (['youtube', 'youtubead', 'youtubeads'].includes(dense)) return 'youtube'
   if (dense === 'yelp') return 'yelp'
   if (dense === 'chatgpt' || dense === 'openai') return 'chatgpt'
   if (dense === 'gemini' || dense === 'googleai') return 'gemini'
@@ -492,4 +505,4 @@ export function optionFromDatabaseRow(
 }
 
 export const LEAD_SOURCE_TOOL_OPTIONS_TEXT =
-  'Use canonical lead source keys only: google_search, google_lsa, nextdoor, facebook, instagram, yelp, chatgpt, gemini, claude, grok, perplexity, vehicle_wrap, door_hanger, business_card, nfc_partner, referral, realtor_property_manager, repeat_customer, other. Ask for the real marketing source. Never use Harry, Scout, Rabecca, Retell, Telegram, voice AI, or website as the lead source.'
+  'Use canonical lead source keys only: google_search, google_lsa, nextdoor, facebook, instagram, youtube, yelp, chatgpt, gemini, claude, grok, perplexity, vehicle_wrap, door_hanger, business_card, nfc_partner, referral, realtor_property_manager, repeat_customer, other. Ask for the real marketing source. Never use Harry, Scout, Rabecca, Retell, Telegram, voice AI, or website as the lead source.'
