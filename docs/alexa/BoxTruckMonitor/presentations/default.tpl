@@ -99,7 +99,9 @@
                                                     "fontSize": 12,
                                                     "color": "#9ab5a8"
                                                 }
-                                            ]
+                                            ],
+                                            "width": "100%",
+                                            "justifyContent": "spaceBetween"
                                         },
                                         {
                                             "type": "Text",
@@ -123,7 +125,8 @@
                                             "color": "#ffb4a9"
                                         }
                                     ]
-                                }
+                                },
+                                "spacing": 0
                             },
                             {
                                 "type": "Frame",
@@ -153,7 +156,9 @@
                                                     "fontSize": 12,
                                                     "color": "#9ab5a8"
                                                 }
-                                            ]
+                                            ],
+                                            "width": "100%",
+                                            "justifyContent": "spaceBetween"
                                         },
                                         {
                                             "type": "Text",
@@ -177,7 +182,8 @@
                                             "color": "#ffb4a9"
                                         }
                                     ]
-                                }
+                                },
+                                "spacing": 8
                             }
                         ]
                     },

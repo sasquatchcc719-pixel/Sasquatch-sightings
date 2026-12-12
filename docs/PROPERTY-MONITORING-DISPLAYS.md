@@ -11,7 +11,7 @@ The kitchen uses a native private Alexa skill/widget, **Box Truck Temperature**,
 - Development-stage, Alexa-hosted Node.js, `ask-sdk-core`.
 - Authoritative backend is **lambda/index.js in Amazon’s hosted editor**. Do not paste backend code into package.json.
 - [Backend editor](https://developer.amazon.com/alexa/console/ask/editor/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/development/en_US).
-- Widget resource/package: `BoxTruckMonitor`; version **1.0.5** adds Van alongside Box Truck (December 11, 2026).
+- Widget resource/package: `BoxTruckMonitor`; version **1.0.6** adds Van alongside Box Truck (December 11, 2026).
 - [Widget editor](https://developer.amazon.com/alexa/console/ask/displays/widget/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/dashboard?skillLocale=en_US#/resource/BoxTruckMonitor).
 - CloudWatch log group `/aws/lambda/f1ee2703-38be-4931-bc35-20d592b79792`, region `us-east-1`.
 - Features: 24-hour, 7-day, 30-day temperature charts, 31°F line, red below-threshold segments, FREEZE ALARM. Existing historical Telegram rule: alarm ≤31°F, recovery33°F; the newer Van sensor has its own33°F limit in Sightings.
@@ -35,7 +35,7 @@ The target device was discovered through an authenticated skill invocation and a
 
 Data Store HTTP 200 alone is not delivery: inspect the matching device's result. The worker reports delivered, pending or failed separately. Offline commands expire after 30 seconds; later cron runs fetch fresh readings. Probe readings older than 5 minutes show Last known and suppress old alarms. Source failures show an unavailable status; missing values stay dashes, never false 0°F.
 
-The native widget is still package ID `BoxTruckMonitor`, now labeled **Vehicle Temperatures**. Version1.0.5 binds `DS_BoxTruck` and `DS_Van` directly to the two Data Store objects. It has separate temperatures, freshness labels and alarm limits, plus the existing **Box truck history** action. That history still uses the original Alexa-hosted backend. Current non-secret widget source is checked in under `docs/alexa/BoxTruckMonitor/`; do not replace the backend with a starter ZIP. Ordinary sensor refresh requires neither opening the skill nor rebuilding the widget.
+The native widget is still package ID `BoxTruckMonitor`, now labeled **Vehicle Temperatures**. Version1.0.6 binds `DS_BoxTruck` and `DS_Van` directly to the two Data Store objects. It has separate temperatures, freshness labels and alarm limits, plus the existing **Box truck history** action. That history still uses the original Alexa-hosted backend. Current non-secret widget source is checked in under `docs/alexa/BoxTruckMonitor/`; do not replace the backend with a starter ZIP. Ordinary sensor refresh requires neither opening the skill nor rebuilding the widget. The first two-vehicle rollout reported Data Store delivery but the physical card still displayed the old Box Truck heading, even after an installation event reported package1.0.5. Reissued as1.0.6 after re-opening the saved APL and manifest to verify both bindings before rebuilding. Confirm the physical heading and both rows; Data Store SUCCESS and simulated-install success alone do not verify the visible layout.
 
 The Alexa console banner reports the hosted-skill migration deadline as March 2027; migrating the remaining history/voice Lambda is a separate follow-up.
 

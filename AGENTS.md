@@ -345,3 +345,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - Put the tiny 7 AM toggle in the calendar’s upper-left time-header cell; keep first-name staff filters beside Water Loss and align the weather and calendar cards at both edges.
 
 - Keep the desktop Operations calendar in weekly view with Day and Month hidden; date selection must keep the week visible. Phones default to daily view.
+
+- For Echo widget layout changes, re-open saved APL and manifest, rebuild that version, inspect the device’s UsagesInstalled packageVersion, and confirm the physical home card; Data Store delivery alone does not verify the visible layout.
