@@ -1,6 +1,15 @@
 #pragma once
 #include "gps_parser.h"
 
+// The modem clock may be useful for TLS before NTP, but is not evidence that
+// stored observations have the correct UTC time.
+inline bool observationClockReady(bool verified, int64_t epoch) {
+  return verified && epoch >= 1704067200;
+}
+inline bool observationIsFuture(int64_t epoch, int64_t now) {
+  return epoch > now + 300; // Match the telemetry API's five-minute tolerance.
+}
+
 // CCLK uses a signed timezone offset in quarter hours. This is only a TLS
 // bootstrap clock; GPS observations keep their own receiver-supplied UTC.
 inline bool parseModemClock(const char *response, int64_t &epoch) {

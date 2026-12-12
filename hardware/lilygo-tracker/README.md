@@ -14,6 +14,8 @@ Firmware **0.1.1** enables one externally powered DS18B20 temperature probe: ada
 
 The Waveshare RGB LED and camera pin map are not driven on H802. Camera requests return a clear unsupported error. Firmware identity and signed OTA board identity are distinct, so a Waveshare release cannot be installed on H802.
 
+Firmware **0.1.2 / sequence 10** requires NTP or a valid GPS UTC fix before recording temperature history or uploading. The modem clock is only a TLS bootstrap: it was observed seven hours ahead on startup, which poisoned an entire upload batch with a future temperature timestamp. After verified time is available, future-dated legacy temperature records are preserved in `/temperature-future-v1.bin` and removed from the active upload queue. Valid GPS and temperature records remain queued until acknowledged. USB status exposes `clockVerified` and `temperatureTimeRejected` for verification; do not loosen the server's future-timestamp validation.
+
 For cellular-only provisioning, `configure` accepts empty `ssid` and `password` strings with the normal HTTPS endpoint and unique device token. Supplying real Wi-Fi settings enables the existing fallback. Hologram APN remains `hologram`. Device credentials, original flash backup, SIM information and base coordinates stay outside Git. Never clone another vehicle's token.
 
 `modemDiagnostic` reports model, SIM readiness, registration, signal and GNSS power without identifiers or locations. Normal status includes board identity and detected PSRAM. `initializeStorage` explicitly initializes an unformatted queue; it never silently formats a failed mounted queue.

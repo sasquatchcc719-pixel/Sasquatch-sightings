@@ -11,6 +11,7 @@
 #include <Wire.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <esp_sntp.h>
 #include <atomic>
 #include <new>
 #include <freertos/FreeRTOS.h>
@@ -83,6 +84,8 @@ size_t queued = 0;
 size_t temperatureQueued = 0;
 uint32_t dropped = 0, sequence = 0;
 uint32_t temperatureDropped = 0, lastTemperatureSampleMs = 0;
+uint32_t temperatureTimeRejected = 0;
+std::atomic<bool> clockVerified{false};
 int latestSlot = -1;
 int latestTemperatureSlot = -1;
 char bootId[37];
@@ -254,6 +257,23 @@ void acknowledgeTemperature(int slot) {
     if (latestTemperatureSlot == slot) latestTemperatureSlot = -1;
   } else temperatureStorageReady = false;
 }
+bool quarantineFutureTemperatures(int64_t now) {
+  for (size_t slot = 0; slot < TEMPERATURE_QUEUE_SIZE; ++slot) {
+    if (!temperatureOrders[slot]) continue;
+    TemperatureRecord record;
+    if (!readTemperatureRecord(slot, record)) return false;
+    if (!observationIsFuture(record.epoch, now)) continue;
+    // Preserve wrongly dated legacy samples locally before removing them from
+    // uploads. One bad timestamp must not block valid GPS and temperatures.
+    File rejected = FFat.open("/temperature-future-v1.bin", "a");
+    if (!rejected || rejected.write(reinterpret_cast<const uint8_t *>(&record), sizeof(record)) != sizeof(record)) return false;
+    rejected.flush(); rejected.close();
+    acknowledgeTemperature(slot);
+    if (!temperatureStorageReady) return false;
+    ++temperatureTimeRejected;
+  }
+  return true;
+}
 String command(const char *text, uint32_t timeout = 1200) {
   if (cellularStarted) {
     modemReply = ModemReply{};
@@ -393,6 +413,7 @@ void pollGps() {
   if (time(nullptr) < 1704067200 || llabs(int64_t(time(nullptr)) - fix.epoch) > 60) {
     timeval now = {time_t(fix.epoch), 0}; settimeofday(&now, nullptr);
   }
+  clockVerified.store(true);
   // A repeated response from the same GPS second must not create new movement.
   if (fix.epoch != lastRecordedEpoch) {
     if (lastRecordedEpoch && fix.epoch > lastRecordedEpoch)
@@ -443,9 +464,11 @@ void printStatus(const char *event = "status") {
   doc["gpsPollResult"] = int(lastGpsResult);
   doc["gpsFixReplies"] = gpsFixReplies; doc["gpsEmptyReplies"] = gpsEmptyReplies; doc["gpsInvalidReplies"] = gpsInvalidReplies;
   doc["clockReady"] = time(nullptr) >= 1704067200;
+  doc["clockVerified"] = clockVerified.load();
   doc["storageReady"] = storageReady; doc["queued"] = queued;
   doc["temperatureStorageReady"] = temperatureStorageReady;
   doc["temperatureQueued"] = temperatureQueued; doc["temperatureDropped"] = temperatureDropped;
+  doc["temperatureTimeRejected"] = temperatureTimeRejected;
   doc["discardedOldest"] = dropped; doc["lastHttpCode"] = lastHttpCode;
   doc["lastTlsError"] = lastTlsError;
   if (std::isfinite(batteryV)) doc["batteryV"] = batteryV; else doc["batteryV"] = nullptr;
@@ -718,7 +741,8 @@ void collectUploadResults() {
   }
 }
 void postTelemetry() {
-  if (!uploaderReady || uploadInFlight || !configured || !internetReady() || time(nullptr) < 1704067200) return;
+  if (!uploaderReady || uploadInFlight || !configured || !internetReady() || !observationClockReady(clockVerified.load(), time(nullptr))) return;
+  if (!quarantineFutureTemperatures(time(nullptr))) { nextPostMs = millis() + 30000; return; }
   UploadRequest *request = new (std::nothrow) UploadRequest;
   if (!request) { nextPostMs = millis() + 2000; return; }
   batteryV = readBattery();
@@ -828,6 +852,7 @@ void setup() {
     }
   });
   WiFi.mode(WIFI_STA); WiFi.persistent(false); WiFi.setAutoReconnect(true);
+  sntp_set_time_sync_notification_cb([](struct timeval *) { clockVerified.store(true); });
   configTime(0, 0, "time.cloudflare.com", "pool.ntp.org", "time.google.com");
   connectWifi(); batteryV = readBattery(); printStatus("boot");
 }
@@ -836,7 +861,7 @@ void loop() {
   if (cellularRestartPending && !uploadInFlight) restartCellular();
   processSerial();
   TemperatureProbe::poll(millis());
-  if (std::isfinite(TemperatureProbe::celsius) && time(nullptr) >= 1704067200 &&
+  if (std::isfinite(TemperatureProbe::celsius) && observationClockReady(clockVerified.load(), time(nullptr)) &&
       ReportingPolicy::temperatureSampleDue(millis(), lastTemperatureSampleMs)) {
     saveTemperature(time(nullptr), TemperatureProbe::celsius);
     lastTemperatureSampleMs = millis();
