@@ -9,6 +9,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react'
+import { FinishedVideoRename } from '@/components/admin/marketing/FinishedVideoRename'
 import {
   StudioProjectCreate,
   StudioTrashAction,
@@ -88,11 +89,14 @@ export default async function ContentStudioPage({
               Finished MP4 · {formatDate(video.date)}
             </p>
           </div>
-          <Button asChild variant="outline">
-            <a href={`${source}&download=1`}>
-              <Download aria-hidden="true" /> Download MP4
-            </a>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <a href={`${source}&download=1`}>
+                <Download aria-hidden="true" /> Download MP4
+              </a>
+            </Button>
+            {actor.role === 'owner' && <FinishedVideoRename video={video} />}
+          </div>
         </header>
         <video
           controls

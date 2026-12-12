@@ -40,6 +40,10 @@ export async function createFinishedVideoUpload(
     .from(DAILY_EDIT_BUCKET)
     .createSignedUploadUrl(`${finishedVideoPrefix}${key}`, { upsert: false })
   if (error) throw error
+  // Browser uploads can include punctuation or Unicode that the key omits.
+  // A title is only visible after the corresponding MP4 exists in Storage.
+  if (!sha256 && describe(key)?.title !== title)
+    await saveFinishedVideoTitle(db, key, title)
   return { key, path: data.path, token: data.token, signedUrl: data.signedUrl }
 }
 
@@ -183,14 +187,60 @@ export async function listFinishedVideoPage(
         : null
     return video ? [video] : []
   })
-  return { videos, hasMore: data.length > limit }
+  return {
+    videos: await withFinishedVideoTitles(db, videos),
+    hasMore: data.length > limit,
+  }
+}
+
+async function withFinishedVideoTitles(db: Db, videos: FinishedVideo[]) {
+  const keys = videos.map(({ key }) => key)
+  // Keep the PostgREST query URL short even with long storage filenames.
+  const batchSize = 20
+  const batches = Array.from(
+    { length: Math.ceil(keys.length / batchSize) },
+    (_, index) => keys.slice(index * batchSize, (index + 1) * batchSize),
+  )
+  const rows = await Promise.all(
+    batches.map(async (batch) => {
+      const { data, error } = await db
+        .from('finished_video_titles')
+        .select('video_key, title')
+        .in('video_key', batch)
+      if (error) throw error
+      return data
+    }),
+  )
+  const titles = new Map(
+    rows.flat().map(({ video_key, title }) => [video_key, title]),
+  )
+  return videos.map((video) => ({
+    ...video,
+    title: titles.get(video.key) ?? video.title,
+  }))
+}
+
+async function saveFinishedVideoTitle(db: Db, key: string, title: string) {
+  const { error } = await db
+    .from('finished_video_titles')
+    .upsert({ video_key: key, title })
+  if (error) throw error
+}
+
+export async function renameFinishedVideo(db: Db, key: string, title: string) {
+  const video = describe(key)
+  if (!video || !(await finishedVideoSource(db, key, video.date))) return null
+  await saveFinishedVideoTitle(db, key, title)
+  return { ...video, title }
 }
 
 export async function findFinishedVideo(db: Db, key: string) {
   const video = describe(key)
   if (!video) return null
   const source = await finishedVideoSource(db, key, video.date)
-  return source ? { ...video, artifact: source.artifact } : null
+  if (!source) return null
+  const [named] = await withFinishedVideoTitles(db, [video])
+  return { ...named, artifact: source.artifact }
 }
 
 export async function finishedVideoSource(db: Db, key: string, date: string) {

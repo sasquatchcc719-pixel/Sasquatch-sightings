@@ -12,9 +12,14 @@ import {
   Plus,
   Send,
 } from 'lucide-react'
+import { FinishedVideoRename } from '@/components/admin/marketing/FinishedVideoRename'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/supabase/client'
 import { DAILY_EDIT_BUCKET } from '@/lib/daily-edit/shared'
+import {
+  contentStudioPage,
+  studioFinishedUrl,
+} from '@/lib/daily-edit/studio-shared'
 import {
   publishingApi,
   publishingPage,
@@ -24,6 +29,7 @@ import {
   type Channel,
   type DraftView,
   finishedVideoMaxBytes,
+  finishedVideoTitleMaxLength,
   type FinishedVideo,
 } from '@/lib/publishing/shared'
 import type { channelsForPublishing } from '@/lib/publishing/queue'
@@ -203,7 +209,64 @@ export function PublishingQueue({
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(15rem,0.85fr)_minmax(0,2fr)]">
         <aside className="space-y-4">
-          {owner && !test && <FinishedVideoUpload />}
+          {owner && !test && (
+            <>
+              <FinishedVideoUpload />
+              {data && (
+                <div className={card}>
+                  <h3 className="mb-3 font-semibold">Finished videos</h3>
+                  {data.finishedVideos.length ? (
+                    <ul className="divide-y">
+                      {data.finishedVideos.slice(0, 5).map((video) => (
+                        <li
+                          key={video.key}
+                          className="flex flex-wrap items-center gap-2 py-2"
+                        >
+                          <Link
+                            href={studioFinishedUrl(video.key)}
+                            className="min-w-0 flex-1 text-sm font-medium break-words hover:underline"
+                          >
+                            {video.title}
+                          </Link>
+                          <FinishedVideoRename
+                            video={video}
+                            onSaved={(saved) => {
+                              cache.setQueryData<QueueData>(
+                                ['publishing', false],
+                                (current) =>
+                                  current && {
+                                    ...current,
+                                    finishedVideos: current.finishedVideos.map(
+                                      (item) =>
+                                        item.key === saved.key ? saved : item,
+                                    ),
+                                  },
+                              )
+                              void cache.invalidateQueries({
+                                queryKey: ['publishing', false],
+                              })
+                            }}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">
+                      No finished videos yet.
+                    </p>
+                  )}
+                  {data.finishedVideos.length > 0 && (
+                    <Link
+                      href={`${contentStudioPage}#studio-finished`}
+                      className="text-muted-foreground mt-2 inline-block text-sm underline"
+                    >
+                      View all finished videos
+                    </Link>
+                  )}
+                </div>
+              )}
+            </>
+          )}
           <div className={card}>
             <label
               htmlFor="publishing-channel"
@@ -522,21 +585,19 @@ export function PublishingQueue({
 
 function FinishedVideoUpload() {
   const cache = useQueryClient()
+  const [file, setFile] = useState<File>()
+  const [title, setTitle] = useState('')
   const upload = useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async ({ file, title }: { file: File; title: string }) => {
       if (
         !/\.mp4$/i.test(file.name) ||
         !file.size ||
         file.size > finishedVideoMaxBytes
       )
         throw new Error('Choose an MP4 up to 50 MB.')
-      const title = file.name
-        .replace(/\.mp4$/i, '')
-        .trim()
-        .slice(0, 100)
       const slot = await api<{ path: string; token: string }>('', {
         action: 'upload-video',
-        title: title || 'Finished video',
+        title,
         bytes: file.size,
       })
       const { error } = await createClient()
@@ -550,7 +611,7 @@ function FinishedVideoUpload() {
           },
         )
       if (error) throw new Error('Upload failed. Select the MP4 and try again.')
-      return title || 'Finished video'
+      return title
     },
     onSuccess: () =>
       cache.invalidateQueries({ queryKey: ['publishing', false] }),
@@ -565,9 +626,8 @@ function FinishedVideoUpload() {
         className="mt-3 space-y-3"
         onSubmit={(event) => {
           event.preventDefault()
-          const file = new FormData(event.currentTarget).get('video')
-          if (file instanceof File && !upload.isPending && !upload.isSuccess)
-            upload.mutate(file)
+          if (file && title.trim() && !upload.isPending && !upload.isSuccess)
+            upload.mutate({ file, title: title.trim() })
         }}
       >
         <label className="block space-y-1 text-sm">
@@ -579,13 +639,39 @@ function FinishedVideoUpload() {
             className={field}
             required
             disabled={upload.isPending}
-            onChange={() => upload.reset()}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              setFile(file)
+              setTitle(
+                file
+                  ? file.name
+                      .replace(/\.mp4$/i, '')
+                      .trim()
+                      .slice(0, finishedVideoTitleMaxLength) || 'Finished video'
+                  : '',
+              )
+              upload.reset()
+            }}
+          />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>Video name</span>
+          <input
+            name="title"
+            className={field}
+            maxLength={finishedVideoTitleMaxLength}
+            value={title}
+            onChange={(event) => setTitle(event.currentTarget.value)}
+            disabled={upload.isPending || upload.isSuccess}
+            required
           />
         </label>
         <Button
           type="submit"
           size="sm"
-          disabled={upload.isPending || upload.isSuccess}
+          disabled={
+            !file || !title.trim() || upload.isPending || upload.isSuccess
+          }
         >
           {upload.isPending ? 'Uploading…' : 'Upload privately'}
         </Button>
@@ -596,7 +682,7 @@ function FinishedVideoUpload() {
         )}
         {upload.data && (
           <p role="status" className="text-sm">
-            {upload.data} is ready to use in a draft.
+            {upload.data} was saved under Finished videos below.
           </p>
         )}
       </form>

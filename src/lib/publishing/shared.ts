@@ -130,6 +130,13 @@ export const destination = z.object({
 })
 export type Destination = z.infer<typeof destination>
 export const finishedVideoMaxBytes = 50_000_000
+export const finishedVideoTitleMaxLength = 100
+export const finishedVideoTitle = z
+  .string()
+  .trim()
+  .min(1, 'Enter a name for the video.')
+  .max(finishedVideoTitleMaxLength)
+  .regex(/^[^\u0000-\u001f\u007f]+$/, 'Use a single line for the video name.')
 export const finishedVideoKey = z
   .string()
   .regex(

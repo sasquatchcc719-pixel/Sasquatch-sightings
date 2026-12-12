@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   createFinishedVideoUpload,
+  findFinishedVideo,
   importChatFinishedVideo,
+  listFinishedVideoPage,
+  renameFinishedVideo,
   verifyFinishedVideoUpload,
 } from './finished-video'
 
@@ -11,8 +14,14 @@ const upload = vi.fn()
 const info = vi.fn()
 const createSignedUploadUrl = vi.fn()
 const download = vi.fn()
+const list = vi.fn()
+const upsert = vi.fn()
+const readTitles = vi.fn()
 const db = {
-  storage: { from: () => ({ upload, info, createSignedUploadUrl, download }) },
+  from: () => ({ upsert, select: () => ({ in: readTitles }) }),
+  storage: {
+    from: () => ({ upload, info, createSignedUploadUrl, download, list }),
+  },
 } as unknown as Parameters<typeof importChatFinishedVideo>[0]
 const chatFile = 'https://files.oaiusercontent.com/sample'
 const bytes = Buffer.from([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109])
@@ -87,4 +96,58 @@ it('rejects non-file links before opening a network connection and rejects non-M
     'finished MP4',
   )
   expect(upload).not.toHaveBeenCalled()
+})
+
+it('preserves the chosen upload name when the storage filename drops punctuation or Unicode', async () => {
+  createSignedUploadUrl.mockResolvedValue({
+    data: { signedUrl: 'https://example.com/upload' },
+  })
+  upsert.mockResolvedValue({ error: null })
+  const title = 'Sasquatch’s Big Like!'
+  const { key } = await createFinishedVideoUpload(db, title)
+
+  expect(key).toMatch(/_Sasquatch s Big Like\.mp4$/)
+  expect(upsert).toHaveBeenCalledWith({ video_key: key, title })
+})
+
+it('renames a legacy upload in both library views without changing its media path', async () => {
+  const key = '2026-12-12_1fdb1de0-38f3-478f-8244-eee3c944539c_hf 20261212.mp4'
+  const oldKey =
+    '2026-12-11_1fdb1de0-38f3-478f-8244-eee3c944539c_Other video.mp4'
+  const files = [key, oldKey].map((name) => ({
+    name,
+    id: name,
+    metadata: { mimetype: 'video/mp4' },
+  }))
+  const title = 'Sasquatch Hits Like'
+  info.mockResolvedValue({
+    data: { contentType: 'video/mp4', size: bytes.length },
+  })
+  list.mockResolvedValue({ data: files })
+  upsert.mockResolvedValue({ error: null })
+  readTitles.mockResolvedValue({ data: [{ video_key: key, title }] })
+
+  await expect(renameFinishedVideo(db, key, title)).resolves.toEqual({
+    key,
+    date: '2026-12-12',
+    title,
+  })
+  expect(upsert).toHaveBeenCalledWith({ video_key: key, title })
+  await expect(listFinishedVideoPage(db, 0, 2)).resolves.toEqual({
+    videos: [
+      { key, date: '2026-12-12', title },
+      { key: oldKey, date: '2026-12-11', title: 'Other video' },
+    ],
+    hasMore: false,
+  })
+  await expect(findFinishedVideo(db, key)).resolves.toMatchObject({
+    key,
+    title,
+    artifact: `publishing-uploads/${key}`,
+  })
+  expect(upload).not.toHaveBeenCalled()
+
+  info.mockResolvedValueOnce({ error: { status: 404 } })
+  await expect(renameFinishedVideo(db, oldKey, 'Missing')).resolves.toBeNull()
+  expect(upsert).toHaveBeenCalledTimes(1)
 })

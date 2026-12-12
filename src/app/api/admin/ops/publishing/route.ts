@@ -6,6 +6,7 @@ import { MetaPublishingAccessError } from '@/lib/publishing/authorization'
 import {
   createFinishedVideoUpload,
   listFinishedVideos,
+  renameFinishedVideo,
 } from '@/lib/publishing/finished-video'
 import {
   approvePublishingDraft,
@@ -22,7 +23,9 @@ import {
   channelKey,
   destinationInput,
   draftRef,
+  finishedVideoKey,
   finishedVideoMaxBytes,
+  finishedVideoTitle,
   prepareInput,
   runInput,
 } from '@/lib/publishing/shared'
@@ -42,8 +45,13 @@ const commands = z.discriminatedUnion('action', [
   destinationInput.extend({ action: z.literal('destination') }),
   z.object({
     action: z.literal('upload-video'),
-    title: z.string().trim().min(1).max(100),
+    title: finishedVideoTitle,
     bytes: z.number().int().positive().max(finishedVideoMaxBytes),
+  }),
+  z.object({
+    action: z.literal('rename-video'),
+    key: finishedVideoKey,
+    title: finishedVideoTitle,
   }),
 ])
 
@@ -130,13 +138,25 @@ export async function POST(request: Request) {
       db = createAdminClient()
     if (input.action === 'prepare')
       return json({ draft: await preparePublishingDraft(db, input) })
-    if (actor.role !== 'owner')
+    if (actor.role !== 'owner') {
+      if (input.action === 'rename-video')
+        return json(
+          { error: 'Only the owner can rename finished videos.' },
+          403,
+        )
       return json(
         { error: 'The owner manages approval, publication, and accounts.' },
         403,
       )
+    }
     if (input.action === 'upload-video')
       return json(await createFinishedVideoUpload(db, input.title))
+    if (input.action === 'rename-video') {
+      const video = await renameFinishedVideo(db, input.key, input.title)
+      return video
+        ? json({ video })
+        : json({ error: 'This finished video could not be found.' }, 404)
+    }
     if (input.action === 'approve')
       return json({
         draft: await approvePublishingDraft(
