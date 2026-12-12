@@ -1,4 +1,9 @@
 import {
+  harryCalendarPath,
+  harryRoutineSnapshotInput,
+} from '@/lib/harry/routine-calendar'
+import { saveHarryRoutineCalendar } from '@/lib/harry/routine-calendar-store'
+import {
   approvePublishingDraftFromChat,
   channelsForPublishing,
   getPublishingDraft,
@@ -157,6 +162,7 @@ import {
   MCP_BUSINESS_SCOPE,
   MCP_CONTENT_EDIT_SCOPE,
   MCP_CONTENT_PUBLISH_SCOPE,
+  MCP_RESOURCE,
   MCP_RESOURCE_METADATA,
 } from './constants'
 import {
@@ -2591,6 +2597,38 @@ const toolDefinitions: ToolDefinition[] = [
           createAdminClient(),
           publicDraftKey.parse(input).id,
         ),
+      })
+    },
+  },
+  {
+    name: 'save_harry_routine_snapshot',
+    title: 'Sync Harry’s routines to Sightings',
+    description:
+      'Use only at the owner’s direction to mirror the full list of your own saved Dot routines into AI → Harry → Routine Calendar. Read the source schedule in Harry’s own Dot context, including all pages and paused tasks. Only send a snapshot when that list is complete. Use the real collection time as observedAt and preserve stable task IDs. Send only task titles, schedule metadata, recorded run status and private ChatGPT task links. Omit estimated dates that the source cannot confirm, raw task prompts and run contents. Requires business:write. This only updates the owner’s private view in Sightings.',
+    inputSchema: harryRoutineSnapshotInput,
+    outputSchema: z.object({
+      status: z.enum(['synced', 'already_current']),
+      syncedAt: z.string().nullable(),
+      routineCount: z.number().int().nullable(),
+      calendarUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = actorInfo(extra)
+      if (!actor.scopes.includes('business:write'))
+        throw new Error('The owner business write grant is required.')
+
+      const snapshot = harryRoutineSnapshotInput.parse(input)
+      const syncedAt = await saveHarryRoutineCalendar(
+        createAdminClient(),
+        actor.subject,
+        snapshot,
+      )
+      return toolResult({
+        status: syncedAt ? 'synced' : 'already_current',
+        syncedAt,
+        routineCount: syncedAt ? snapshot.routines.length : null,
+        calendarUrl: new URL(harryCalendarPath, MCP_RESOURCE).href,
       })
     },
   },

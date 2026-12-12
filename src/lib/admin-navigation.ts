@@ -404,6 +404,15 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     homeSection: 'comms',
   },
   {
+    id: 'harry',
+    name: 'Harry',
+    href: '/admin/ai/harry',
+    description: 'Harry’s routine calendar and scheduled work',
+    icon: 'bot',
+    homeSection: 'ai',
+    active: 'prefix',
+  },
+  {
     id: 'scout-logs',
     name: 'Scout Logs',
     href: '/admin/scout/logs',

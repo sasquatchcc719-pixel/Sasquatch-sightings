@@ -12,6 +12,11 @@ const thumbnailMocks = vi.hoisted(() => ({
   sign: vi.fn(),
   makeStandalone: vi.fn(),
 }))
+const saveHarryRoutineCalendar = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/harry/routine-calendar-store', () => ({
+  saveHarryRoutineCalendar,
+}))
 
 vi.mock('@/lib/daily-edit/store', async (original) => ({
   ...(await original<typeof import('@/lib/daily-edit/store')>()),
@@ -116,6 +121,37 @@ describe('Sasquatch read-only MCP server', () => {
     expect(result.isError).toBe(true)
     expect(JSON.stringify(result.content)).toContain(
       'OAuth authorization is required',
+    )
+  })
+
+  it('requires the owner business write grant to sync a complete private routine list', async () => {
+    const denied = await connectedClient(['business:read'])
+    const allowed = await connectedClient(['business:read', 'business:write'])
+    const snapshot = {
+      complete: true,
+      observedAt: '2026-12-12T22:00:00Z',
+      routines: [
+        {
+          id: 'test-1',
+          title: 'Run the brief',
+          status: 'active',
+          timing: 'fixed',
+        },
+      ],
+    }
+    saveHarryRoutineCalendar.mockResolvedValueOnce('2026-12-12T22:00:04Z')
+    const request = { name: 'save_harry_routine_snapshot', arguments: snapshot }
+
+    expect((await denied.callTool(request)).isError).toBe(true)
+    expect(saveHarryRoutineCalendar).not.toHaveBeenCalled()
+    expect((await allowed.callTool(request)).structuredContent).toMatchObject({
+      status: 'synced',
+      routineCount: 1,
+    })
+    expect(saveHarryRoutineCalendar).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-owner',
+      snapshot,
     )
   })
 

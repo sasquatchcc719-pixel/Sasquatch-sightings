@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.35.0",
+  "version": "1.36.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -91,6 +91,7 @@
     "request_publishing_telegram_review",
     "get_publishing_telegram_review",
     "publish_approved_draft",
-    "check_publishing_receipt"
+    "check_publishing_receipt",
+    "save_harry_routine_snapshot"
   ]
 }
