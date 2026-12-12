@@ -61,7 +61,7 @@ function BoxTruckTravelStatus() {
           {data?.hangingDoors && !isError
             ? 'David · Hanging door flyers'
             : tracker.driverName
-              ? `${tracker.name} · ${tracker.driverName}`
+              ? `${tracker.name} · ${tracker.driverName.split(' ')[0]}`
               : tracker.name}
         </span>
         <span className="text-muted-foreground shrink-0">· {status}</span>

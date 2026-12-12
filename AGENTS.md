@@ -341,3 +341,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - Fleet tracker names identify only the vehicle (Box Truck, Van); show the currently assigned technician separately and preserve historical trip operators.
 
 - Keep vehicle assignment controls tiny in the Operations header; plan vehicles beside each technician on each calendar date, with future choices isolated from today’s live driver and trip history.
+
+- Put the tiny 7 AM toggle in the calendar’s upper-left time-header cell; keep first-name staff filters beside Water Loss and align the weather and calendar cards at both edges.

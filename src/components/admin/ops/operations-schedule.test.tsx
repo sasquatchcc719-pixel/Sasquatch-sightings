@@ -350,6 +350,16 @@ describe('early schedule hours', () => {
       name: 'Show schedule from 7 AM',
     })
 
+    expect(
+      within(
+        screen.getByRole('group', { name: 'Calendar time controls' }),
+      ).getByRole('switch', { name: 'Show schedule from 7 AM' }),
+    ).toBe(earlyHoursToggle)
+    const primaryActions = screen.getByTestId('schedule-primary-actions')
+    expect(within(primaryActions).queryByRole('switch')).not.toBeInTheDocument()
+    expect(
+      within(primaryActions).getByRole('group', { name: 'Staff filter' }),
+    ).toBeInTheDocument()
     expect(earlyHoursToggle).toHaveAttribute('aria-checked', 'false')
     expect(
       screen.queryByRole('button', { name: /at 07:00$/ }),
