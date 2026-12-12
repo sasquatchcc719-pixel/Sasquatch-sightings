@@ -58,6 +58,7 @@ function database() {
       const builder = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
         update: vi.fn((value: Record<string, unknown>) => {
           payload = value
@@ -110,6 +111,7 @@ describe('cash exclusion during QuickBooks sync', () => {
       database(),
       invoice.id,
       'qb-a',
+      null,
     )
     expect(synced).toBe(false)
     expect(
@@ -140,9 +142,9 @@ describe('cash exclusion during QuickBooks sync', () => {
   it('cleans up when cash is saved after a sync has already linked the invoice', async () => {
     invoice.payment_method = 'square'
     const db = database()
-    expect(await finalizeQuickBooksInvoiceSync(db, invoice.id, 'qb-a')).toBe(
-      true,
-    )
+    expect(
+      await finalizeQuickBooksInvoiceSync(db, invoice.id, 'qb-a', null),
+    ).toBe(true)
     invoice.payment_method = 'cash'
     expect(await ensureInvoiceQuickBooksSyncJob(db, invoice.id)).toMatchObject({
       queued: false,
@@ -174,7 +176,7 @@ describe('cash exclusion during QuickBooks sync', () => {
     )
     const db = database()
     await expect(
-      finalizeQuickBooksInvoiceSync(db, invoice.id, 'qb-a'),
+      finalizeQuickBooksInvoiceSync(db, invoice.id, 'qb-a', null),
     ).rejects.toThrow('QB void invoice failed')
     expect(invoice).toMatchObject({
       quickbooks_invoice_id: 'qb-a',
@@ -220,7 +222,12 @@ describe('cash exclusion during QuickBooks sync', () => {
     async (method) => {
       invoice.payment_method = method
       expect(
-        await finalizeQuickBooksInvoiceSync(database(), invoice.id, 'qb-a'),
+        await finalizeQuickBooksInvoiceSync(
+          database(),
+          invoice.id,
+          'qb-a',
+          null,
+        ),
       ).toBe(true)
       expect(invoice).toMatchObject({
         quickbooks_invoice_id: 'qb-a',

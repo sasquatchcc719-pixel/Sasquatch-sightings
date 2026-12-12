@@ -44,6 +44,7 @@ export function isPermanentFailure(message: string): boolean {
   return (
     m.includes('quickbooks authorization is no longer valid') ||
     m.includes('docnumber collision') ||
+    m.includes('invoice needs reconciliation') ||
     m.includes('duplicate document number') ||
     m.includes('duplicate name exists') ||
     m.includes('not found')

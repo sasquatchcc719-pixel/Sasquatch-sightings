@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { sortLineItems } from '@/lib/ops/line-item-order'
-import { isPermanentFailure, retryTimestamp } from '@/lib/ops/quickbooks-sync-retry'
+import {
+  isPermanentFailure,
+  retryTimestamp,
+} from '@/lib/ops/quickbooks-sync-retry'
 import {
   getValidQBAccessToken,
   getQBConnectionStatus,
@@ -180,13 +184,14 @@ async function readQBErrorDetail(res: Response): Promise<string | null> {
   }
 }
 
-type QBInvoiceMatch = {
-  id: string
-  docNumber: string | null
-  customerId: string | null
-  customerName: string | null
-  txnDate: string | null
-  total: number | null
+type QBInvoice = {
+  Id: string
+  SyncToken: string
+  DocNumber?: string
+  CustomerRef?: { value: string }
+  PrivateNote?: string
+  TotalAmt?: number
+  Balance?: number
 }
 
 type QBPaymentTermRef = {
@@ -195,29 +200,6 @@ type QBPaymentTermRef = {
 }
 
 const qbPaymentTermCache = new Map<string, QBPaymentTermRef>()
-
-export const QUICKBOOKS_INVOICE_PREFIX = 'SASQ-'
-
-/**
- * Keep Sightings-created invoices in a dedicated QuickBooks DocNumber
- * namespace. QuickBooks and Sightings each maintain their own sequence, so a
- * plain numeric DocNumber can be independently claimed by both systems. The
- * customer-facing invoice number remains unchanged; only QuickBooks receives
- * the namespaced reference.
- */
-export function quickBooksInvoiceDocNumber(
-  invoiceNumber: string | number | null | undefined,
-): string {
-  if (invoiceNumber === null || invoiceNumber === undefined) return ''
-  const value = String(invoiceNumber).trim()
-  if (!value) return ''
-  const docNumber = value.startsWith(QUICKBOOKS_INVOICE_PREFIX)
-    ? value
-    : `${QUICKBOOKS_INVOICE_PREFIX}${value}`
-  if (docNumber.length > 21)
-    throw new Error('QuickBooks invoice DocNumber exceeds 21 characters')
-  return docNumber
-}
 
 function qbEscape(value: string): string {
   return value.replace(/'/g, "\\'")
@@ -284,86 +266,73 @@ async function resolveQBPaymentTerm(
   return ref
 }
 
-async function findQBInvoiceByDocNumber(
+function isVoidedQBInvoice(invoice: QBInvoice): boolean {
+  return (
+    invoice.TotalAmt === 0 && /^Voided(?:\s|$)/.test(invoice.PrivateNote || '')
+  )
+}
+
+async function findQBInvoiceForSync(
   realmId: string,
   accessToken: string,
-  docNumber: string,
-): Promise<QBInvoiceMatch | null> {
-  const query = encodeURIComponent(
-    `SELECT * FROM Invoice WHERE DocNumber = '${qbEscape(docNumber)}'`,
-  )
-  const res = await qbFetch(
-    realmId,
-    accessToken,
-    `/query?query=${query}&minorversion=65`,
-  )
-  if (!res.ok) return null
-
-  const data = await res.json()
-  const invoice = data?.QueryResponse?.Invoice?.[0]
-  if (!invoice?.Id) return null
-
-  return {
-    id: String(invoice.Id),
-    docNumber: invoice.DocNumber ? String(invoice.DocNumber) : null,
-    customerId: invoice.CustomerRef?.value
-      ? String(invoice.CustomerRef.value)
-      : null,
-    customerName: invoice.CustomerRef?.name
-      ? String(invoice.CustomerRef.name)
-      : null,
-    txnDate: invoice.TxnDate ? String(invoice.TxnDate) : null,
-    total:
-      invoice.TotalAmt !== undefined && invoice.TotalAmt !== null
-        ? Number(invoice.TotalAmt)
-        : null,
-  }
-}
-
-function centsMatch(left: number | null, right: number): boolean {
-  if (left === null || !Number.isFinite(left)) return false
-  return Math.round(left * 100) === Math.round(right * 100)
-}
-
-/**
- * Pull the QuickBooks TxnId out of a "Duplicate Document Number" fault.
- *
- * Only adopts the id when the fault names the DocNumber we actually sent, so
- * an unrelated collision still fails loudly.
- */
-export function adoptDuplicateInvoiceId(
-  bodyText: string,
-  docNumber: number | string,
-): string | null {
-  const doc = String(docNumber).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const m = new RegExp(`DocNumber=${doc}\\b[^]*?TxnId=(\\d+)`, 'i').exec(
-    bodyText,
-  )
-  return m?.[1] ?? null
-}
-
-function isSameQBInvoice(
-  existing: QBInvoiceMatch,
   customerId: string,
-  serviceDate: string,
-  expectedTotal: number,
-): boolean {
-  return (
-    existing.customerId === customerId &&
-    existing.txnDate === serviceDate &&
-    centsMatch(existing.total, expectedTotal)
-  )
-}
+  marker: string,
+  legacyDocNumber: string | null,
+): Promise<string | null> {
+  const pageSize = 1000
+  const matchingIds: string[] = []
+  const legacyMatches: QBInvoice[] = []
+  for (let start = 1; ; start += pageSize) {
+    const query = encodeURIComponent(
+      `SELECT * FROM Invoice WHERE CustomerRef = '${qbEscape(customerId)}' ORDERBY Id STARTPOSITION ${start} MAXRESULTS ${pageSize}`,
+    )
+    const res = await qbFetch(
+      realmId,
+      accessToken,
+      `/query?query=${query}&minorversion=65`,
+    )
+    if (!res.ok) {
+      throw new Error(`QB invoice identity lookup failed: HTTP ${res.status}`)
+    }
 
-function sumInvoiceTotal(
-  lineItems: Array<{ line_total: number }>,
-  discountAmount?: number,
-): number {
-  const subtotal = lineItems.reduce(
-    (sum, item) => sum + Number(item.line_total || 0),
-    0,
-  )
-  return Number((subtotal - Number(discountAmount || 0)).toFixed(2))
+    const data = await res.json()
+    if (!data.QueryResponse) {
+      throw new Error('QB invoice lookup returned no query response')
+    }
+    const invoices: QBInvoice[] = data.QueryResponse.Invoice ?? []
+    for (const invoice of invoices) {
+      if (
+        invoice.CustomerRef?.value !== customerId ||
+        isVoidedQBInvoice(invoice)
+      )
+        continue
+      const noteLines = (invoice.PrivateNote || '').split(/\r?\n/)
+      if (noteLines.includes(marker)) {
+        matchingIds.push(String(invoice.Id))
+      } else if (
+        legacyDocNumber &&
+        invoice.DocNumber === legacyDocNumber &&
+        !noteLines.some((line) => line.startsWith('Sightings sync key: '))
+      ) {
+        legacyMatches.push(invoice)
+      }
+    }
+    if (invoices.length < pageSize) break
+  }
+
+  if (matchingIds.length > 1) {
+    throw new Error(
+      `QB invoice needs reconciliation: multiple active invoices for ${marker}`,
+    )
+  }
+  if (matchingIds.length === 1) return matchingIds[0]
+  if (legacyMatches.length) {
+    const ids = legacyMatches.map((invoice) => invoice.Id).join(', ')
+    throw new Error(
+      `QB invoice needs reconciliation: legacy number ${legacyDocNumber} is already on QuickBooks invoice ${ids} for this customer. Confirm ownership before linking it.`,
+    )
+  }
+  return null
 }
 
 export async function voidQBInvoice(qbInvoiceId: string): Promise<void> {
@@ -381,10 +350,7 @@ export async function voidQBInvoice(qbInvoiceId: string): Promise<void> {
     throw new Error(`QB get invoice failed: ${getRes.status} ${text}`)
   }
   const getData = await getRes.json()
-  if (
-    getData.Invoice.PrivateNote === 'Voided' &&
-    getData.Invoice.TotalAmt === 0
-  ) {
+  if (isVoidedQBInvoice(getData.Invoice)) {
     return
   }
   const syncToken = getData.Invoice.SyncToken
@@ -409,18 +375,28 @@ export async function excludeCashInvoiceFromQuickBooks(
   supabase: ReturnType<typeof createAdminClient>,
   invoiceId: string,
   createdQuickBooksId?: string,
+  createKey?: string | null,
 ): Promise<boolean> {
   const { data: invoice, error } = await supabase
     .from('ops_invoices')
-    .select('payment_method, quickbooks_invoice_id')
+    .select(
+      'payment_method, quickbooks_invoice_id, quickbooks_invoice_create_key',
+    )
     .eq('id', invoiceId)
     .single()
   if (error) throw error
   if (invoice.payment_method !== 'cash') return false
+  if (
+    createKey !== undefined &&
+    createKey !== (invoice.quickbooks_invoice_create_key ?? null)
+  ) {
+    // A newer worker already retired this create attempt.
+    return true
+  }
 
   const qbId = createdQuickBooksId || invoice.quickbooks_invoice_id
   const now = new Date().toISOString()
-  const { error: holdError } = await supabase
+  let hold = supabase
     .from('ops_invoices')
     .update({
       sync_status: 'held',
@@ -428,14 +404,26 @@ export async function excludeCashInvoiceFromQuickBooks(
       updated_at: now,
     })
     .eq('id', invoiceId)
+    .eq('payment_method', 'cash')
+  const savedKey = invoice.quickbooks_invoice_create_key ?? null
+  hold =
+    savedKey === null
+      ? hold.is('quickbooks_invoice_create_key', null)
+      : hold.eq('quickbooks_invoice_create_key', savedKey)
+  const { data: held, error: holdError } = await hold.select('id').maybeSingle()
   if (holdError) throw holdError
+  if (!held) return false
 
   // On failure keep the link so the recurring cash reconciliation can retry.
   if (qbId) {
     await voidQBInvoice(qbId)
     const { error: clearError } = await supabase
       .from('ops_invoices')
-      .update({ quickbooks_invoice_id: null, sync_status: 'held' })
+      .update({
+        quickbooks_invoice_id: null,
+        quickbooks_invoice_create_key: randomUUID(),
+        sync_status: 'held',
+      })
       .eq('id', invoiceId)
       .eq('quickbooks_invoice_id', qbId)
     if (clearError) throw clearError
@@ -460,8 +448,9 @@ export async function finalizeQuickBooksInvoiceSync(
   supabase: ReturnType<typeof createAdminClient>,
   invoiceId: string,
   qbInvoiceId: string,
+  createKey: string | null,
 ): Promise<boolean> {
-  const { data, error } = await supabase
+  let link = supabase
     .from('ops_invoices')
     .update({
       quickbooks_invoice_id: qbInvoiceId,
@@ -470,15 +459,23 @@ export async function finalizeQuickBooksInvoiceSync(
     })
     .eq('id', invoiceId)
     .or('payment_method.is.null,payment_method.neq.cash')
-    .select('id')
-    .maybeSingle()
+  link =
+    createKey === null
+      ? link.is('quickbooks_invoice_create_key', null)
+      : link.eq('quickbooks_invoice_create_key', createKey)
+  const { data, error } = await link.select('id').maybeSingle()
   if (error) throw error
   if (data) return true
 
   // The conditional write lost to a cash save. Void the newly created QBO
   // invoice even when the payment route never saw its ID.
   if (
-    await excludeCashInvoiceFromQuickBooks(supabase, invoiceId, qbInvoiceId)
+    await excludeCashInvoiceFromQuickBooks(
+      supabase,
+      invoiceId,
+      qbInvoiceId,
+      createKey,
+    )
   ) {
     return false
   }
@@ -493,9 +490,9 @@ export async function reconcileStaleQuickBooksInvoiceLink(
   supabase: ReturnType<typeof createAdminClient>,
   invoiceId: string,
   qbInvoiceId: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const auth = await getValidQBAccessToken()
-  if (!auth) return false
+  if (!auth) return null
 
   const res = await qbFetch(
     auth.realmId,
@@ -503,7 +500,7 @@ export async function reconcileStaleQuickBooksInvoiceLink(
     `/invoice/${encodeURIComponent(qbInvoiceId)}?minorversion=65`,
   )
 
-  if (res.ok) return false
+  if (res.ok) return null
 
   let bodyText = ''
   try {
@@ -519,24 +516,33 @@ export async function reconcileStaleQuickBooksInvoiceLink(
         bodyText,
       ))
 
-  if (!missing) return false
+  if (!missing) {
+    throw new Error(`QB invoice link lookup failed: HTTP ${res.status}`)
+  }
 
-  await supabase
+  const createKey = randomUUID()
+  const { data, error } = await supabase
     .from('ops_invoices')
     .update({
       quickbooks_invoice_id: null,
+      quickbooks_invoice_create_key: createKey,
       sync_status: 'pending',
       updated_at: new Date().toISOString(),
     })
     .eq('id', invoiceId)
-
-  console.warn(
-    `[QB] Cleared stale quickbooks_invoice_id for invoice ${invoiceId} — not in QuickBooks (HTTP ${res.status})`,
-  )
-  return true
+    .eq('quickbooks_invoice_id', qbInvoiceId)
+    .select('id')
+    .maybeSingle()
+  if (error) throw error
+  if (!data) {
+    throw new Error(
+      `Invoice ${invoiceId} changed during QuickBooks reconciliation`,
+    )
+  }
+  return createKey
 }
 
-export async function createQBInvoice(params: {
+type QBInvoiceDetails = {
   qbCustomerId: string
   serviceDate: string
   lineItems: Array<{
@@ -551,42 +557,12 @@ export async function createQBInvoice(params: {
   }>
   discountAmount?: number
   paymentTermsDays?: number | null
-  /**
-   * Invoice number to set as QuickBooks DocNumber. Required when the QBO
-   * account has "Custom transaction numbers" enabled. Coerced to string.
-   */
-  docNumber?: string | number | null
-}): Promise<string> {
-  const auth = await getValidQBAccessToken()
-  if (!auth) throw new Error('QuickBooks not connected')
+}
 
-  const docNumber = quickBooksInvoiceDocNumber(params.docNumber)
-  const expectedTotal = sumInvoiceTotal(params.lineItems, params.discountAmount)
-
-  if (docNumber) {
-    const existing = await findQBInvoiceByDocNumber(
-      auth.realmId,
-      auth.accessToken,
-      docNumber,
-    )
-    if (existing) {
-      if (
-        isSameQBInvoice(
-          existing,
-          params.qbCustomerId,
-          params.serviceDate,
-          expectedTotal,
-        )
-      ) {
-        return existing.id
-      }
-
-      throw new Error(
-        `QB invoice DocNumber collision: ${docNumber} already belongs to ${existing.customerName || existing.customerId || 'another customer'} (${existing.txnDate || 'unknown date'}, $${existing.total ?? 'unknown'})`,
-      )
-    }
-  }
-
+async function buildQBInvoiceBody(
+  auth: { realmId: string; accessToken: string },
+  params: QBInvoiceDetails,
+): Promise<Record<string, unknown>> {
   const itemRefCache = new Map<string, { value: string; name: string } | null>()
   const lines: Record<string, unknown>[] = []
   for (const item of params.lineItems) {
@@ -649,82 +625,80 @@ export async function createQBInvoice(params: {
     body.SalesTermRef = paymentTerm
   }
 
-  if (docNumber) {
-    body.DocNumber = docNumber
-  }
+  return body
+}
+
+export async function createQBInvoice(
+  params: QBInvoiceDetails & {
+    invoiceId: string
+    createKey: string | null
+    invoiceNumber: number | string | null
+    batch?: boolean
+  },
+): Promise<string> {
+  const auth = await getValidQBAccessToken()
+  if (!auth) throw new Error('QuickBooks not connected')
+
+  const requestId = `si-${params.batch ? 'b' : 'i'}-${params.createKey ?? params.invoiceId}`
+  const marker = `Sightings sync key: ${requestId}`
+  const legacyDocNumber =
+    params.createKey === null && params.invoiceNumber != null
+      ? `SASQ-${params.invoiceNumber}`
+      : null
+  const findExisting = () =>
+    findQBInvoiceForSync(
+      auth.realmId,
+      auth.accessToken,
+      params.qbCustomerId,
+      marker,
+      legacyDocNumber,
+    )
+
+  const existing = await findExisting()
+  if (existing) return existing
+
+  const body = await buildQBInvoiceBody(auth, params)
+  // QuickBooks owns its number sequence. AUTO_GENERATE also works when
+  // custom transaction numbers are enabled.
+  body.DocNumber = 'AUTO_GENERATE'
+  body.PrivateNote = [
+    params.invoiceNumber == null
+      ? 'Sightings invoice'
+      : `Sightings invoice #${params.invoiceNumber}`,
+    marker,
+  ].join('\n')
 
   const res = await qbFetch(
     auth.realmId,
     auth.accessToken,
-    '/invoice?minorversion=65',
+    `/invoice?minorversion=65&requestid=${encodeURIComponent(requestId)}`,
     { method: 'POST', body: JSON.stringify(body) },
   )
-
   if (!res.ok) {
     const tid = res.headers.get('intuit_tid') || 'unknown'
-    let bodyText = ''
-    try {
-      bodyText = await res.text()
-    } catch {
-      bodyText = ''
+    const detail = await readQBErrorDetail(res)
+    if (/Duplicate Request ID/i.test(detail || '')) {
+      const found = await findExisting()
+      if (found) return found
+      throw new Error('QB invoice write is awaiting confirmation')
     }
-
-    // Two serverless workers can both pass the lookup before either POST
-    // finishes. QBO accepts one and rejects the other as a duplicate. Resolve
-    // that race as success only when the invoice QBO kept is the exact same
-    // customer/date/total; a real DocNumber collision must still fail.
-    if (docNumber && /Duplicate Document Number/i.test(bodyText)) {
-      const existing = await findQBInvoiceByDocNumber(
-        auth.realmId,
-        auth.accessToken,
-        docNumber,
-      )
-      if (
-        existing &&
-        isSameQBInvoice(
-          existing,
-          params.qbCustomerId,
-          params.serviceDate,
-          expectedTotal,
-        )
-      ) {
-        return existing.id
-      }
-    }
-
-    /**
-     * Last resort on a duplicate: take the id QuickBooks just told us.
-     *
-     * createQBInvoice writes to QuickBooks and only then does the caller
-     * store quickbooks_invoice_id. A worker killed between those two
-     * statements leaves the invoice in QuickBooks and no record of it here,
-     * so the next run tries to create it again and QBO refuses the DocNumber.
-     * The check above handles that, but only when customer, date and total
-     * all match exactly — any drift and a real, already-synced invoice is
-     * reported as a hard failure forever, which is how #18453 blocked the
-     * whole queue and #18696 landed in QuickBooks while reading "failed".
-     *
-     * The error body names the transaction outright:
-     *   "DocNumber=18696 is assigned to TxnType=Invoice with TxnId=6575"
-     * Adopt it, but only when the DocNumber it names is the one we sent.
-     */
-    if (docNumber) {
-      const claim = adoptDuplicateInvoiceId(bodyText, docNumber)
-      if (claim) {
-        console.warn(
-          `[QB] Adopting existing invoice ${claim} for DocNumber ${docNumber} — created by an earlier run that died before recording it`,
-        )
-        return claim
-      }
-    }
-
     throw new Error(
-      `QB create invoice failed: ${res.status} (tid: ${tid}) ${bodyText.slice(0, 500)}`,
+      `QB create invoice failed: ${res.status} (tid: ${tid}) ${detail || ''}`,
     )
   }
 
-  const data = await res.json()
-  return data.Invoice.Id
+  const { Invoice: invoice }: { Invoice?: QBInvoice } = await res.json()
+  if (
+    !invoice?.Id ||
+    invoice.CustomerRef?.value !== params.qbCustomerId ||
+    !(invoice.PrivateNote || '').split(/\r?\n/).includes(marker) ||
+    isVoidedQBInvoice(invoice)
+  ) {
+    throw new Error(
+      'QB invoice needs reconciliation: create response did not confirm ownership',
+    )
+  }
+  return String(invoice.Id)
 }
 
 // Resolves a QuickBooks Item ref for an invoice line. Prefers the cached
@@ -930,6 +904,7 @@ export async function syncBatchInvoiceToQuickBooks(batchInvoiceId: string) {
       total,
       discount_amount,
       invoice_number,
+      quickbooks_invoice_create_key,
       quickbooks_invoice_id,
       ops_customers!ops_batch_invoices_customer_id_fkey (
         id, full_name, business_name, email, phone, quickbooks_customer_id,
@@ -1069,14 +1044,15 @@ export async function syncBatchInvoiceToQuickBooks(batchInvoiceId: string) {
       lineItems,
       discountAmount: Number(batchInvoice.discount_amount || 0),
       paymentTermsDays: customer.quickbooks_payment_terms_days,
-      docNumber:
-        (batchInvoice as { invoice_number?: number | string | null })
-          .invoice_number ?? null,
+      invoiceId: batchInvoice.id,
+      createKey: batchInvoice.quickbooks_invoice_create_key ?? null,
+      invoiceNumber: batchInvoice.invoice_number ?? null,
+      batch: true,
     })
 
     // Persist the external id before uploading documents. A retry can now
     // resume attachments without ever creating a second QuickBooks invoice.
-    await supabase
+    const { error: linkError } = await supabase
       .from('ops_batch_invoices')
       .update({
         quickbooks_invoice_id: qbInvoiceId,
@@ -1085,6 +1061,7 @@ export async function syncBatchInvoiceToQuickBooks(batchInvoiceId: string) {
         updated_at: new Date().toISOString(),
       })
       .eq('id', batchInvoice.id)
+    if (linkError) throw linkError
   }
 
   const auth = await getValidQBAccessToken()
@@ -1370,7 +1347,7 @@ export async function syncAppointmentToQuickBooks(appointmentId: string) {
         ops_service_addresses ( street_1, street_2, city, state, zip_code )
       ),
       ops_invoices (
-        id, status, payment_method, subtotal, total, discount_amount, percentage_discount_amount, invoice_number, quickbooks_invoice_id,
+        id, status, payment_method, subtotal, total, discount_amount, percentage_discount_amount, invoice_number, quickbooks_invoice_id, quickbooks_invoice_create_key,
         ops_invoice_line_items ( id, sort_order, created_at, description, quantity, unit_price, line_total, service_catalog_item_id )
       )
     `,
@@ -1442,13 +1419,17 @@ export async function syncAppointmentToQuickBooks(appointmentId: string) {
     // Cash-settled jobs stay out of QuickBooks entirely.
     const invPm = (invoice as { payment_method?: string | null }).payment_method
     let invQbId: string | null = invoice.quickbooks_invoice_id
+    let createKey = invoice.quickbooks_invoice_create_key ?? null
     if (invQbId) {
-      const cleared = await reconcileStaleQuickBooksInvoiceLink(
+      const replacementKey = await reconcileStaleQuickBooksInvoiceLink(
         supabase,
         invoice.id,
         invQbId,
       )
-      if (cleared) invQbId = null
+      if (replacementKey) {
+        invQbId = null
+        createKey = replacementKey
+      }
     }
 
     if (!invQbId) {
@@ -1477,15 +1458,16 @@ export async function syncAppointmentToQuickBooks(appointmentId: string) {
             Number(invoice.discount_amount || 0) +
             Number(invoice.percentage_discount_amount || 0),
           paymentTermsDays: customer.quickbooks_payment_terms_days,
-          docNumber:
-            (invoice as { invoice_number?: number | string | null })
-              .invoice_number ?? null,
+          invoiceId: invoice.id,
+          createKey,
+          invoiceNumber: invoice.invoice_number ?? null,
         })
 
         const synced = await finalizeQuickBooksInvoiceSync(
           supabase,
           invoice.id,
           qbInvoiceId,
+          createKey,
         )
         if (!synced) return
 
@@ -1539,8 +1521,8 @@ export async function syncAppointmentToQuickBooks(appointmentId: string) {
 }
 
 /**
- * After line items or totals change locally, replace the QuickBooks invoice so
- * it matches. Skips paid invoices (payments are already applied in QBO).
+ * Update the existing QuickBooks invoice after a local edit. Paid invoices
+ * are excluded, including payments recorded in QuickBooks only.
  */
 export async function resyncInvoiceToQuickBooks(invoiceId: string) {
   const conn = await getQBConnectionStatus()
@@ -1557,7 +1539,6 @@ export async function resyncInvoiceToQuickBooks(invoiceId: string) {
       payment_method,
       discount_amount,
       percentage_discount_amount,
-      invoice_number,
       quickbooks_invoice_id,
       appointment_id,
       ops_invoice_line_items ( id, sort_order, created_at, description, quantity, unit_price, line_total )
@@ -1571,20 +1552,6 @@ export async function resyncInvoiceToQuickBooks(invoiceId: string) {
   if ((inv as { payment_method?: string | null }).payment_method === 'cash') {
     return
   }
-
-  const clearedStale = await reconcileStaleQuickBooksInvoiceLink(
-    supabase,
-    inv.id,
-    inv.quickbooks_invoice_id,
-  )
-  if (clearedStale) return
-
-  const { data: invAfter } = await supabase
-    .from('ops_invoices')
-    .select('quickbooks_invoice_id')
-    .eq('id', invoiceId)
-    .single()
-  if (!invAfter?.quickbooks_invoice_id) return
 
   if (inv.status === 'paid') {
     console.warn(
@@ -1620,16 +1587,40 @@ export async function resyncInvoiceToQuickBooks(invoiceId: string) {
       }))
     : []
 
-  const qbIdToReplace = invAfter.quickbooks_invoice_id
-
-  try {
-    await voidQBInvoice(qbIdToReplace)
-  } catch (err) {
-    console.error(`[QB resync] Could not void invoice ${qbIdToReplace}:`, err)
+  const auth = await getValidQBAccessToken()
+  if (!auth) throw new Error('QuickBooks not connected')
+  const qbInvoiceId = inv.quickbooks_invoice_id
+  const read = await qbFetch(
+    auth.realmId,
+    auth.accessToken,
+    `/invoice/${encodeURIComponent(qbInvoiceId)}?minorversion=65`,
+  )
+  if (!read.ok) {
+    // The normal queue will recreate a confirmed deleted transaction.
+    await reconcileStaleQuickBooksInvoiceLink(supabase, inv.id, qbInvoiceId)
     return
   }
 
-  const qbInvoiceId = await createQBInvoice({
+  const { Invoice: existing }: { Invoice: QBInvoice } = await read.json()
+  if (
+    existing?.Id !== qbInvoiceId ||
+    !existing.SyncToken ||
+    existing.CustomerRef?.value !== qbCustomerId ||
+    isVoidedQBInvoice(existing)
+  ) {
+    throw new Error(
+      `QB invoice needs reconciliation: verify the saved link to ${qbInvoiceId}`,
+    )
+  }
+  if (
+    typeof existing.Balance !== 'number' ||
+    typeof existing.TotalAmt !== 'number' ||
+    existing.Balance !== existing.TotalAmt
+  ) {
+    return
+  }
+
+  const body = await buildQBInvoiceBody(auth, {
     qbCustomerId,
     serviceDate: appt.appointment_date,
     lineItems,
@@ -1637,10 +1628,25 @@ export async function resyncInvoiceToQuickBooks(invoiceId: string) {
       Number(inv.discount_amount || 0) +
       Number(inv.percentage_discount_amount || 0),
     paymentTermsDays: cust.quickbooks_payment_terms_days,
-    docNumber:
-      (inv as { invoice_number?: number | string | null }).invoice_number ??
-      null,
   })
 
-  await finalizeQuickBooksInvoiceSync(supabase, invoiceId, qbInvoiceId)
+  if (await excludeCashInvoiceFromQuickBooks(supabase, inv.id)) return
+  const res = await qbFetch(
+    auth.realmId,
+    auth.accessToken,
+    '/invoice?minorversion=65',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ...body,
+        Id: qbInvoiceId,
+        SyncToken: existing.SyncToken,
+        sparse: true,
+      }),
+    },
+  )
+  if (!res.ok) {
+    const detail = await readQBErrorDetail(res)
+    throw new Error(`QB update invoice failed: ${res.status} ${detail || ''}`)
+  }
 }

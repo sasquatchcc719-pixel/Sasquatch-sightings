@@ -116,7 +116,10 @@ async function alertOnExhaustedJobs(
 export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization')
-    if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    if (
+      !process.env.CRON_SECRET ||
+      authHeader !== `Bearer ${process.env.CRON_SECRET}`
+    ) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
@@ -307,6 +310,7 @@ export async function GET(request: NextRequest) {
               discount_amount,
               percentage_discount_amount,
               invoice_number,
+              quickbooks_invoice_create_key,
               quickbooks_invoice_id,
               appointment_id,
               ops_invoice_line_items ( id, sort_order, created_at, description, quantity, unit_price, line_total ),
@@ -339,13 +343,17 @@ export async function GET(request: NextRequest) {
           }
 
           let qbLinkedId = invRow.quickbooks_invoice_id
+          let createKey = invRow.quickbooks_invoice_create_key ?? null
           if (qbLinkedId) {
-            const cleared = await reconcileStaleQuickBooksInvoiceLink(
+            const replacementKey = await reconcileStaleQuickBooksInvoiceLink(
               supabase,
               invRow.id,
               qbLinkedId,
             )
-            if (cleared) qbLinkedId = null
+            if (replacementKey) {
+              qbLinkedId = null
+              createKey = replacementKey
+            }
           }
 
           if (qbLinkedId) {
@@ -390,15 +398,16 @@ export async function GET(request: NextRequest) {
               Number(invRow.discount_amount || 0) +
               Number(invRow.percentage_discount_amount || 0),
             paymentTermsDays: custRow.quickbooks_payment_terms_days,
-            docNumber:
-              (invRow as { invoice_number?: number | string | null })
-                .invoice_number ?? null,
+            invoiceId: invRow.id,
+            createKey,
+            invoiceNumber: invRow.invoice_number ?? null,
           })
 
           const synced = await finalizeQuickBooksInvoiceSync(
             supabase,
             invoiceId,
             qbInvoiceId,
+            createKey,
           )
           if (!synced) {
             results.synced++
