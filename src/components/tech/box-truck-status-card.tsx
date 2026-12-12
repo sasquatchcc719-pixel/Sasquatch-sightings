@@ -28,7 +28,9 @@ export function BoxTruckStatusCard() {
   const trip = isError ? null : data?.arrival
   const status = isError
     ? 'Truck status unavailable'
-    : (data?.vehicleStatus ?? 'Checking tracker…')
+    : data === null
+      ? 'No vehicle assigned for today'
+      : (data?.vehicleStatus ?? 'Checking tracker…')
 
   return (
     <section

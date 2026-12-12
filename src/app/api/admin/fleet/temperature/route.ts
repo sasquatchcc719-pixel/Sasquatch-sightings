@@ -8,7 +8,7 @@ import {
 import { createAdminClient } from '@/supabase/server'
 
 const columns =
-  'id,probe_temperature_c,probe_received_at,temperature_low_f,temperature_high_f'
+  'id,name,probe_temperature_c,probe_received_at,temperature_low_f,temperature_high_f'
 const limit = z.number().min(-67).max(257).nullable()
 const settings = z
   .object({ lowF: limit, highF: limit })
@@ -84,6 +84,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(
     {
+      vehicleName: data?.name ?? null,
       temperatureF:
         data?.probe_temperature_c == null
           ? null

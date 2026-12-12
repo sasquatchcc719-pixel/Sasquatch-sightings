@@ -112,7 +112,9 @@ it('keeps alarm settings protected from technician writes', async () => {
 
 it('reads the explicit van sensor while still enforcing technician assignment', async () => {
   const id = '00000000-0000-4000-8000-000000000001'
-  mocks.maybeSingle.mockResolvedValue({ data: { id, probe_temperature_c: 20 } })
+  mocks.maybeSingle.mockResolvedValue({
+    data: { id, name: 'Van', probe_temperature_c: 20 },
+  })
   const response = await GET(
     new NextRequest('https://example.test/api?trackerId=' + id),
   )
@@ -122,5 +124,8 @@ it('reads the explicit van sensor while still enforcing technician assignment', 
     'fleet_dispatch_tracking.staff_user_id',
     'assigned-tech',
   )
-  expect((await response.json()).temperatureF).toBe(68)
+  expect(await response.json()).toMatchObject({
+    temperatureF: 68,
+    vehicleName: 'Van',
+  })
 })

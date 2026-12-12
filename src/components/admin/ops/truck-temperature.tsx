@@ -34,6 +34,7 @@ type HistoryReading = {
   spread_f?: number | null
 }
 type TemperatureData = TruckTemperature & {
+  vehicleName?: string | null
   history: HistoryReading[]
   outdoorHistoryUnavailable?: boolean
 }
@@ -86,6 +87,7 @@ export function TruckTemperatureButton({
   })
   const outdoorF = useContext(OutdoorTemperatureContext)
   const reading = query.data
+  const vehicleLabel = reading?.vehicleName ?? label
   const stale =
     query.isError ||
     !reading?.receivedAt ||
@@ -132,7 +134,7 @@ export function TruckTemperatureButton({
               aria-hidden="true"
               className="h-3.5 w-3.5 shrink-0 text-cyan-200"
             />
-            <span className="min-w-0">{label}</span>
+            <span className="min-w-0">{vehicleLabel}</span>
             {!compact && (
               <ChevronRight
                 aria-hidden="true"
@@ -190,7 +192,7 @@ export function TruckTemperatureButton({
         <div className="p-4 sm:p-6">
           <div className="flex items-center justify-between gap-4">
             <h2 id={titleId} className="text-lg font-semibold">
-              {label} temperature
+              {vehicleLabel} temperature
             </h2>
             <button
               type="button"
