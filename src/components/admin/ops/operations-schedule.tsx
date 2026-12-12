@@ -351,11 +351,13 @@ export function OperationsSchedule({
   const router = useRouter()
   const searchParams = useSearchParams()
   const requestedView = searchParams.get('view')
-  const [view, setView] = useState<ScheduleView>(() =>
-    requestedView === 'day' || requestedView === 'month'
+  const [isMobile, setIsMobile] = useState(false)
+  const [mobileView, setMobileView] = useState<ScheduleView>(() =>
+    requestedView === 'week' || requestedView === 'month'
       ? requestedView
-      : 'week',
+      : 'day',
   )
+  const view: ScheduleView = isMobile ? mobileView : 'week'
   const [showEarlyHours, setShowEarlyHours] = useState(false)
   const focusedAppointmentId = searchParams.get('appointment')
   const [anchorDate, setAnchorDate] = useState(() => {
@@ -488,17 +490,13 @@ export function OperationsSchedule({
     startOfMonth(new Date()),
   )
 
-  const [isMobile, setIsMobile] = useState(false)
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 639px)')
     setIsMobile(mq.matches)
-    if (!requestedView && (mq.matches || window.innerWidth < 768)) {
-      setView('day')
-    }
     const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches)
     mq.addEventListener('change', handler)
     return () => mq.removeEventListener('change', handler)
-  }, [requestedView])
+  }, [])
 
   const openDatePicker = () => {
     setPickerMonth(startOfMonth(anchorDate))
@@ -2506,7 +2504,10 @@ export function OperationsSchedule({
                 aria-label="Calendar view"
                 className="border-border flex shrink-0 rounded-lg border p-0.5"
               >
-                {(['week', 'day', 'month'] as ScheduleView[]).map((option) => (
+                {(isMobile
+                  ? (['week', 'day', 'month'] as ScheduleView[])
+                  : (['week'] as ScheduleView[])
+                ).map((option) => (
                   <Button
                     key={option}
                     type="button"
@@ -2514,7 +2515,7 @@ export function OperationsSchedule({
                     variant={view === option ? 'default' : 'ghost'}
                     className="h-9 px-2.5 capitalize sm:h-7 sm:px-2"
                     aria-pressed={view === option}
-                    onClick={() => setView(option)}
+                    onClick={() => setMobileView(option)}
                   >
                     {option}
                   </Button>
@@ -2673,7 +2674,7 @@ export function OperationsSchedule({
                         aria-pressed={isSelected}
                         onClick={() => {
                           setAnchorDate(new Date(`${dk}T12:00:00`))
-                          if (view !== 'day') setView('day')
+                          if (isMobile) setMobileView('day')
                         }}
                         className={`flex min-w-9 shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 transition ${
                           isSelected
@@ -3139,7 +3140,7 @@ export function OperationsSchedule({
                     aria-label={`Open ${getViewLabel('day', date)} · ${count} scheduled`}
                     onClick={() => {
                       setAnchorDate(date)
-                      setView('day')
+                      setMobileView('day')
                     }}
                     className={`flex min-h-12 min-w-0 flex-col items-center justify-center rounded-md border text-xs font-semibold hover:bg-emerald-50 ${dateKey === selectedDateKey ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : isCurrentMonth ? 'border-slate-200 text-slate-900' : 'border-slate-200 bg-slate-50 text-slate-500'}`}
                   >

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -80,6 +81,14 @@ function mockSchedule(
   return fetchMock
 }
 
+function setPhoneViewport() {
+  vi.mocked(window.matchMedia).mockReturnValue({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  } as unknown as MediaQueryList)
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   params.set('date', '2026-09-12')
@@ -100,6 +109,107 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+describe('responsive calendar defaults', () => {
+  it.each([null, 'day', 'month'])(
+    'keeps desktop weekly after date selection (requested view: %s)',
+    async (requested) => {
+      vi.stubGlobal('innerWidth', 700)
+      if (requested) params.set('view', requested)
+      const fetch = mockSchedule(1, [])
+      render(<OperationsSchedule />)
+      const picker = screen.getByRole('group', { name: 'Calendar view' })
+      expect(
+        within(picker).getByRole('button', { name: /^week$/i }),
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(picker).queryByRole('button', { name: /^day$/i }),
+      ).not.toBeInTheDocument()
+      expect(
+        within(picker).queryByRole('button', { name: /^month$/i }),
+      ).not.toBeInTheDocument()
+      await screen.findByRole('group', { name: 'Staff filter' })
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Calendar dates' })).getByRole(
+          'button',
+          { name: /^Sun 13$/i },
+        ),
+      )
+      await waitFor(() =>
+        expect(fetch).toHaveBeenCalledWith(
+          '/api/admin/ops/schedule?start_date=2026-09-13&end_date=2026-09-19',
+          { cache: 'no-store' },
+        ),
+      )
+      expect(
+        within(picker).getByRole('button', { name: /^week$/i }),
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        screen.getByRole('button', { name: 'Open Sunday' }),
+      ).toBeInTheDocument()
+    },
+  )
+
+  it('returns to weekly when the viewport changes from phone to desktop', async () => {
+    const addEventListener = vi.fn()
+    vi.mocked(window.matchMedia).mockReturnValue({
+      matches: true,
+      addEventListener,
+      removeEventListener: vi.fn(),
+    } as unknown as MediaQueryList)
+    mockSchedule(1, [])
+    render(<OperationsSchedule />)
+    await screen.findByRole('group', { name: 'Staff filter' })
+    expect(screen.getByRole('button', { name: /^day$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const onChange = addEventListener.mock.calls[0][1]
+    act(() => onChange({ matches: false }))
+    expect(screen.getByRole('button', { name: /^week$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(
+      screen.queryByRole('button', { name: /^day$/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Open Sunday' }),
+    ).toBeInTheDocument()
+  })
+
+  it('defaults phones to daily and keeps daily after date selection', async () => {
+    setPhoneViewport()
+    const fetch = mockSchedule(1, [])
+    render(<OperationsSchedule />)
+    const picker = screen.getByRole('group', { name: 'Calendar view' })
+    expect(
+      within(picker).getByRole('button', { name: /^day$/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await screen.findByRole('group', { name: 'Staff filter' })
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Calendar dates' })).getByRole(
+        'button',
+        { name: /^Sun 13$/i },
+      ),
+    )
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/admin/ops/schedule?start_date=2026-09-13&end_date=2026-09-19',
+        { cache: 'no-store' },
+      ),
+    )
+    expect(
+      within(picker).getByRole('button', { name: /^day$/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('button', { name: 'Create on 2026-09-13 at 09:00' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Open Sunday' }),
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe('schedule slot actions', () => {
@@ -156,6 +266,7 @@ describe('schedule slot actions', () => {
     { y: 220, top: '232px', transform: '' },
     { y: 650, top: '638px', transform: 'translateY(-100%)' },
   ])('opens next to a single tap at y=$y', async ({ y, top, transform }) => {
+    setPhoneViewport()
     vi.stubGlobal('innerWidth', 390)
     vi.stubGlobal('innerHeight', 844)
     params.set('view', 'day')
@@ -287,11 +398,19 @@ describe('schedule staff selection', () => {
         screen.getByText('This week · After labor / paid hour'),
       ).toBeVisible()
       const viewPicker = screen.getByRole('group', { name: 'Calendar view' })
-      const dayView = within(viewPicker).getByRole('button', { name: /^day$/i })
+      const dayView = within(viewPicker).queryByRole('button', {
+        name: /^day$/i,
+      })
       const weekView = within(viewPicker).getByRole('button', {
         name: /^week$/i,
       })
       expect(phone ? dayView : weekView).toHaveAttribute('aria-pressed', 'true')
+      if (!phone) {
+        expect(dayView).not.toBeInTheDocument()
+        expect(
+          within(viewPicker).queryByRole('button', { name: /^month$/i }),
+        ).not.toBeInTheDocument()
+      }
       if (!phone) expect(screen.getByText('David · Week Total')).toBeVisible()
       const efficiency = screen.getByRole('button', {
         name: /David’s hourly efficiency/,
@@ -319,11 +438,11 @@ describe('schedule staff selection', () => {
       expect(screen.queryByText('David Job')).not.toBeInTheDocument()
       expect(screen.queryByText('Unassigned Job')).not.toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: /^Day$/i }))
-      expect(dayLanes()).toEqual(['staff-1'])
-      fireEvent.click(screen.getByRole('button', { name: /^Month$/i }))
-      expect(charles).toHaveAttribute('aria-pressed', 'true')
       if (phone) {
+        fireEvent.click(screen.getByRole('button', { name: /^Day$/i }))
+        expect(dayLanes()).toEqual(['staff-1'])
+        fireEvent.click(screen.getByRole('button', { name: /^Month$/i }))
+        expect(charles).toHaveAttribute('aria-pressed', 'true')
         fireEvent.click(
           screen.getByRole('button', {
             name: 'Open Wednesday, September 9, 2026 · 1 scheduled',
@@ -386,15 +505,21 @@ describe('early schedule hours', () => {
       const { container } = render(<OperationsSchedule />)
 
       await screen.findByRole('link', { name: /Saturday Customer/ })
+      if (!mobile)
+        fireEvent.click(screen.getByRole('button', { name: 'Open Saturday' }))
       expect(screen.getByText('08:00 - 11:00')).toBeVisible()
       expect(
         screen.getByRole('switch', { name: 'Show schedule from 7 AM' }),
       ).toHaveAttribute('aria-checked', 'true')
-      expect(screen.getByRole('button', { name: /at 07:00$/ })).toBeVisible()
+      expect(
+        screen.getAllByRole('button', { name: /at 07:00$/ })[0],
+      ).toBeVisible()
       fireEvent.click(
         screen.getByRole('switch', { name: 'Show schedule from 7 AM' }),
       )
-      expect(screen.getByRole('button', { name: /at 07:00$/ })).toBeVisible()
+      expect(
+        screen.getAllByRole('button', { name: /at 07:00$/ })[0],
+      ).toBeVisible()
       expect(
         container.querySelector('[data-appointment-id="saturday-job"]'),
       ).toHaveStyle({ top: '90px' })
@@ -402,6 +527,7 @@ describe('early schedule hours', () => {
   )
 
   it('returns to 9 AM on a normal day and restores early hours when navigating back', async () => {
+    setPhoneViewport()
     params.set('view', 'day')
     mockSchedule(1, [{ ...saturdayJob, start_time: '08:00:00' }])
     render(<OperationsSchedule />)
@@ -434,6 +560,7 @@ describe('early schedule hours', () => {
   ])(
     'keeps 9 AM when an early job is outside the active schedule: %j',
     async (override) => {
+      setPhoneViewport()
       params.set('view', 'day')
       const fetchMock = mockSchedule(1, [
         { ...saturdayJob, start_time: '08:00:00', ...override },
@@ -466,6 +593,7 @@ describe('early schedule hours', () => {
   })
 
   it('reveals jobs even earlier than 7 AM without changing their displayed time', async () => {
+    setPhoneViewport()
     params.set('view', 'day')
     mockSchedule(1, [{ ...saturdayJob, start_time: '06:30:00' }])
     render(<OperationsSchedule />)
@@ -533,6 +661,8 @@ describe('collapsible weekend schedule', () => {
   it.each([0, 2])(
     'keeps Saturday fully usable in day view with %i staff',
     async (staffCount) => {
+      setPhoneViewport()
+      params.set('view', 'week')
       mockSchedule(staffCount)
       const { container } = render(<OperationsSchedule />)
       await screen.findByTitle('1 on Saturday — click to open the day')
@@ -790,6 +920,8 @@ describe('collapsible weekend schedule', () => {
 
 describe('commercial estimate scheduling', () => {
   it('offers a dedicated top action and prefilled calendar-cell action', async () => {
+    setPhoneViewport()
+    params.set('view', 'week')
     mockSchedule(1, [])
     render(<OperationsSchedule />)
 
@@ -830,6 +962,8 @@ describe('commercial estimate scheduling', () => {
   })
 
   it('renders an amber commercial walkthrough card with business, contact, address, technician, and detail link', async () => {
+    setPhoneViewport()
+    params.set('view', 'week')
     mockSchedule(1, [
       {
         ...saturdayJob,
