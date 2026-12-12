@@ -3,6 +3,10 @@ import {
   harryRoutineSnapshotInput,
 } from '@/lib/harry/routine-calendar'
 import { saveHarryRoutineCalendar } from '@/lib/harry/routine-calendar-store'
+import { harryRulesPath, harryRulesSnapshotInput } from '@/lib/harry/rules'
+import { saveHarryRuleLibrary } from '@/lib/harry/rules-store'
+import { harryActivityInput, harryActivityPath } from '@/lib/harry/activity'
+import { saveHarryDashboardSnapshot } from '@/lib/harry/dashboard-store'
 import {
   approvePublishingDraftFromChat,
   channelsForPublishing,
@@ -2604,7 +2608,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'save_harry_routine_snapshot',
     title: 'Sync Harry’s routines to Sightings',
     description:
-      'Use only at the owner’s direction to mirror the full list of your own saved Dot routines into AI → Harry → Routine Calendar. Read the source schedule in Harry’s own Dot context, including all pages and paused tasks. Only send a snapshot when that list is complete. Use the real collection time as observedAt and preserve stable task IDs. Send only task titles, schedule metadata, recorded run status and private ChatGPT task links. Omit estimated dates that the source cannot confirm, raw task prompts and run contents. Requires business:write. This only updates the owner’s private view in Sightings.',
+      'Use only at the owner’s direction to mirror the full list of your own saved Dot routines into AI → Harry → Routine Calendar. Read the source schedule in Harry’s own Dot context, including all pages and paused tasks. Only send a snapshot when that list is complete. Use the real collection time as observedAt and preserve stable task IDs. Send titles, short factual task summaries, schedule metadata, recorded run status and private ChatGPT task links. Omit estimated dates that the source cannot confirm, raw task prompts and run contents. Requires business:write. This only updates the owner’s private view in Sightings.',
     inputSchema: harryRoutineSnapshotInput,
     outputSchema: z.object({
       status: z.enum(['synced', 'already_current']),
@@ -2629,6 +2633,71 @@ const toolDefinitions: ToolDefinition[] = [
         syncedAt,
         routineCount: syncedAt ? snapshot.routines.length : null,
         calendarUrl: new URL(harryCalendarPath, MCP_RESOURCE).href,
+      })
+    },
+  },
+  {
+    name: 'save_harry_rules_snapshot',
+    title: 'Sync Harry’s saved custom rules to Sightings',
+    description:
+      'Use only at the owner’s direction to mirror their complete, explicitly viewable ChatGPT Custom rules list into AI → Harry → Rules. Copy the exact member-saved rule text and its handling choice when shown. If you cannot see the complete authoritative list, report that and skip the sync. Omit system, workspace and hidden instructions, memory, credentials, and guesses. Requires business:write. This updates an owner-only display and never changes what Harry is permitted to do.',
+    inputSchema: harryRulesSnapshotInput,
+    outputSchema: z.object({
+      status: z.enum(['synced', 'already_current']),
+      syncedAt: z.string().nullable(),
+      ruleCount: z.number().int().nullable(),
+      rulesUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = actorInfo(extra)
+      if (!actor.scopes.includes('business:write'))
+        throw new Error('The owner business write grant is required.')
+
+      const snapshot = harryRulesSnapshotInput.parse(input)
+      const syncedAt = await saveHarryRuleLibrary(
+        createAdminClient(),
+        actor.subject,
+        snapshot.observedAt,
+        snapshot.rules,
+      )
+      return toolResult({
+        status: syncedAt ? 'synced' : 'already_current',
+        syncedAt,
+        ruleCount: syncedAt ? snapshot.rules.length : null,
+        rulesUrl: new URL(harryRulesPath, MCP_RESOURCE).href,
+      })
+    },
+  },
+  {
+    name: 'save_harry_activity_snapshot',
+    title: 'Sync Harry’s Activity to Sightings',
+    description:
+      'Use only at the owner’s direction to mirror authoritative, complete activity from Harry’s own Dot context. Include outstanding questions and approvals, ongoing work, and recorded runs visible from the last seven days. Keep stable IDs, actual run times, factual status summaries, and authenticated ChatGPT links when available. If you cannot see the complete source for one of the lists, report that and skip the snapshot. Omit raw task instructions, full results, secrets, and customer details. Requires business:write. This updates the private view only.',
+    inputSchema: harryActivityInput,
+    outputSchema: z.object({
+      status: z.enum(['synced', 'already_current']),
+      syncedAt: z.string().nullable(),
+      activityUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = actorInfo(extra)
+      if (!actor.scopes.includes('business:write'))
+        throw new Error('The owner business write grant is required.')
+
+      const snapshot = harryActivityInput.parse(input)
+      const syncedAt = await saveHarryDashboardSnapshot(
+        createAdminClient(),
+        actor.subject,
+        'activity',
+        snapshot.observedAt,
+        snapshot.activity,
+      )
+      return toolResult({
+        status: syncedAt ? 'synced' : 'already_current',
+        syncedAt,
+        activityUrl: new URL(harryActivityPath, MCP_RESOURCE).href,
       })
     },
   },

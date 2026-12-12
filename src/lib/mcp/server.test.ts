@@ -13,9 +13,17 @@ const thumbnailMocks = vi.hoisted(() => ({
   makeStandalone: vi.fn(),
 }))
 const saveHarryRoutineCalendar = vi.hoisted(() => vi.fn())
+const saveHarryRuleLibrary = vi.hoisted(() => vi.fn())
+const saveHarryDashboardSnapshot = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/harry/routine-calendar-store', () => ({
   saveHarryRoutineCalendar,
+}))
+vi.mock('@/lib/harry/rules-store', () => ({
+  saveHarryRuleLibrary,
+}))
+vi.mock('@/lib/harry/dashboard-store', () => ({
+  saveHarryDashboardSnapshot,
 }))
 
 vi.mock('@/lib/daily-edit/store', async (original) => ({
@@ -152,6 +160,66 @@ describe('Sasquatch read-only MCP server', () => {
       expect.anything(),
       'test-owner',
       snapshot,
+    )
+  })
+
+  it('only accepts a complete owner-authorized custom rules snapshot', async () => {
+    const denied = await connectedClient(['business:read'])
+    const allowed = await connectedClient(['business:read', 'business:write'])
+    saveHarryRuleLibrary.mockResolvedValueOnce('2026-12-12T22:01:00Z')
+    const snapshot = {
+      complete: true,
+      observedAt: '2026-12-12T22:00:00Z',
+      rules: [{ text: 'Ask before sending.', handling: 'ask_first' }],
+    }
+    const request = { name: 'save_harry_rules_snapshot', arguments: snapshot }
+
+    expect((await denied.callTool(request)).isError).toBe(true)
+    expect(saveHarryRuleLibrary).not.toHaveBeenCalled()
+    expect((await allowed.callTool(request)).structuredContent).toMatchObject({
+      status: 'synced',
+      ruleCount: 1,
+    })
+    expect(saveHarryRuleLibrary).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-owner',
+      snapshot.observedAt,
+      snapshot.rules,
+    )
+  })
+
+  it('stores reported work, decisions, and run history as a private activity snapshot', async () => {
+    const actor = await connectedClient(['business:read', 'business:write'])
+    saveHarryDashboardSnapshot.mockResolvedValueOnce('2026-12-12T22:01:00Z')
+    const snapshot = {
+      complete: true,
+      observedAt: '2026-12-12T22:00:00Z',
+      activity: {
+        attention: [
+          { id: 'decision-1', title: 'Review draft', status: 'approval' },
+        ],
+        work: [{ id: 'job-1', title: 'Prepare the brief', status: 'running' }],
+        runs: [
+          {
+            id: 'run-1',
+            title: 'Morning check',
+            status: 'completed',
+            at: '2026-12-12T15:00:00Z',
+          },
+        ],
+      },
+    }
+    const result = await actor.callTool({
+      name: 'save_harry_activity_snapshot',
+      arguments: snapshot,
+    })
+    expect(result.structuredContent).toMatchObject({ status: 'synced' })
+    expect(saveHarryDashboardSnapshot).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-owner',
+      'activity',
+      snapshot.observedAt,
+      snapshot.activity,
     )
   })
 

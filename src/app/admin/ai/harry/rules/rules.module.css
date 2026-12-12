@@ -1,0 +1,141 @@
+.searchbar,
+.search,
+.tools,
+.toolButton,
+.empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.searchbar {
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid var(--harry-line);
+}
+.search {
+  flex: 1 1 24rem;
+  max-width: 37rem;
+  padding: 0 12px;
+  border: 1px solid #3a5265;
+  border-radius: 8px;
+  background: #162735;
+  color: var(--harry-accent);
+}
+.search:focus-within {
+  border-color: var(--harry-accent);
+}
+.search input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 0;
+  color: var(--harry-text);
+  outline: 0;
+  font-size: 14px;
+}
+.search input::placeholder,
+.results,
+.empty p,
+.import p {
+  color: var(--harry-muted);
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.search button {
+  padding: 4px;
+}
+.results {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.rules {
+  padding-inline: 18px;
+}
+.rules li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 9px 16px;
+  padding-block: 15px;
+}
+.rules li + li {
+  border-top: 1px solid var(--harry-line);
+}
+.rules li div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.rules h2,
+.empty h2 {
+  margin-bottom: 5px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.rules p {
+  color: #d7e5ed;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.handling {
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #183936;
+  color: #a2e7d7;
+  font-size: 11px;
+}
+.empty {
+  padding: 20px;
+}
+.empty p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.tools {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.toolButton {
+  width: fit-content;
+  min-height: 35px;
+  padding: 0 11px;
+  border: 1px solid #354a5b;
+  border-radius: 8px;
+  background: #192a39;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.toolButton:hover {
+  background: #284356;
+}
+.toolButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.import {
+  flex-basis: min(100%, 38rem);
+}
+.import form {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 12px;
+  border: 1px solid var(--harry-line);
+  border-radius: 9px;
+  background: var(--harry-panel);
+}
+.import label,
+.import p,
+.import textarea {
+  font-size: 13px;
+}
+.import textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #354a5b;
+  border-radius: 6px;
+  background: #162735;
+}

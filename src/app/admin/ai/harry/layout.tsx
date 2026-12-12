@@ -1,9 +1,7 @@
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { CalendarDays } from 'lucide-react'
 import { HarryAvatar } from '@/components/admin/harry-avatar'
 import { getUserWithRole } from '@/lib/auth'
-import { harryCalendarPath } from '@/lib/harry/routine-calendar'
+import { HarryTabs } from './harry-tabs'
 import styles from './routine-calendar/calendar.module.css'
 
 export default async function HarryLayout({
@@ -21,11 +19,7 @@ export default async function HarryLayout({
           <HarryAvatar className={styles.avatar} />
           <span>Harry</span>
         </div>
-        <nav aria-label="Harry" className={styles.subnav}>
-          <Link href={harryCalendarPath} aria-current="page">
-            <CalendarDays aria-hidden="true" size={16} /> Routine Calendar
-          </Link>
-        </nav>
+        <HarryTabs />
       </header>
       {children}
     </div>

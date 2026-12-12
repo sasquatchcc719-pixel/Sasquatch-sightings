@@ -48,16 +48,22 @@
   align-self: stretch;
   display: flex;
   align-items: stretch;
+  gap: 16px;
 }
 .subnav a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 0 4px;
-  border-bottom: 2px solid var(--harry-accent);
-  color: var(--harry-accent);
+  border-bottom: 2px solid transparent;
+  color: var(--harry-muted);
   font-size: 13px;
   font-weight: 650;
+  white-space: nowrap;
+}
+.subnav a[aria-current='page'] {
+  border-color: var(--harry-accent);
+  color: var(--harry-accent);
 }
 
 .calendar {
@@ -76,6 +82,65 @@
 
 .heading {
   flex-wrap: wrap;
+}
+.headingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chatEntry {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.chatButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid #355267;
+  border-radius: 8px;
+  background: #192c3d;
+  color: var(--harry-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.chatButton:hover {
+  background: #284356;
+}
+.chatSettings {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 8px;
+  width: min(300px, calc(100vw - 66px));
+  padding: 12px;
+  border: 1px solid #3a5a71;
+  border-radius: 9px;
+  background: #162735;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 35%);
+  font-size: 12px;
+}
+.chatSettings input {
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid #3a5a71;
+  border-radius: 5px;
+}
+.chatSettings p {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+}
+.chatSettings > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 .heading h1 {
   font-size: clamp(1.85rem, 3vw, 2.75rem);
@@ -369,16 +434,112 @@
   flex: 0 0 auto;
   margin-top: 2px;
 }
-a.rowTitle:hover {
+button.rowTitle {
+  text-align: left;
+}
+button.rowTitle:hover {
   color: var(--harry-accent);
   text-decoration: underline;
 }
-a.runTitle:hover {
+.runButton {
+  display: block;
+  width: 100%;
+  padding: 7px 6px 8px 8px;
+  border-radius: inherit;
+  text-align: left;
+}
+.runButton:hover .runTitle {
   color: #086452;
+  text-decoration: underline;
+}
+.dialog {
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  border: 1px solid #3d5968;
+  border-radius: 15px;
+  background: var(--harry-panel);
+  color: var(--harry-text);
+}
+.dialog::backdrop {
+  background: rgb(4 12 20 / 75%);
+}
+.dialog article {
+  padding: 20px;
+}
+.dialogHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dialogHeader > svg {
+  flex: 0 0 auto;
+  color: var(--harry-accent);
+  margin-top: 3px;
+}
+.dialogHeader h2 {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+.dialogHeader button {
+  display: grid;
+  flex: 0 0 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--harry-muted);
+}
+.dialogHeader button:hover {
+  background: #243d50;
+  color: var(--harry-text);
+}
+.routineSummary {
+  margin-top: 13px;
+  white-space: pre-wrap;
+  color: #d5e4ee;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.routineFacts {
+  display: grid;
+  gap: 9px;
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid var(--harry-line);
+}
+.routineFacts div {
+  display: grid;
+  grid-template-columns: minmax(105px, 0.45fr) minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+}
+.routineFacts dt {
+  color: var(--harry-muted);
+}
+.routineFacts dd {
+  overflow-wrap: anywhere;
+}
+.dialogLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 17px;
+  color: var(--harry-accent);
+  font-size: 13px;
+  font-weight: 650;
+}
+.dialogLink:hover {
   text-decoration: underline;
 }
 
 @media (min-width: 880px) {
+  .chatSettings {
+    left: auto;
+    right: 0;
+  }
   .day {
     min-height: clamp(230px, 29vh, 370px);
   }
@@ -394,7 +555,6 @@ a.runTitle:hover {
   }
   .runCard {
     min-width: 0;
-    padding: 7px 6px 8px 8px;
     border: 1px solid #cee5dd;
     border-left: 2px solid #32917c;
     border-radius: 7px;
@@ -421,9 +581,28 @@ a.runTitle:hover {
   }
 }
 
+@media (max-width: 600px) {
+  .harryHeader {
+    display: grid;
+    gap: 2px;
+  }
+  .identity {
+    padding: 3px 0 8px;
+  }
+  .subnav {
+    min-height: 36px;
+  }
+}
 @media (max-width: 460px) {
   .harryHeader {
-    gap: 19px;
+    gap: 2px;
+  }
+  .subnav {
+    gap: 8px;
+  }
+  .subnav a {
+    font-size: 12px;
+    gap: 4px;
   }
   .calendar {
     gap: 13px;

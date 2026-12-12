@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowUpRight,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -21,6 +20,8 @@ import {
   type HarryRoutineSnapshot,
 } from '@/lib/harry/routine-calendar'
 import styles from './calendar.module.css'
+import { RoutineDetail } from './routine-detail'
+import { HarryChatLink } from './harry-chat-link'
 
 const dayFormat = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
@@ -62,7 +63,7 @@ const lastRunStatus = {
   unknown: 'Status unknown',
 } as const
 const syncInstruction =
-  'Sync your complete saved Dot routine list to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include all pages and paused routines. Use the actual collection time, stable IDs, confirmed run times, and verified run status. Send schedule metadata only. If the full inventory or the Sightings tool is unavailable, report what is missing without syncing a partial list. Show me the sync receipt.'
+  'Sync your complete saved Dot routine list to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include all pages and paused routines. Use the actual collection time, stable IDs, confirmed run times, and verified run status. Write a short, factual summary of what each task does using its saved instructions. Omit the full prompt and run contents. If the full inventory or the Sightings tool is unavailable, report what is missing without syncing a partial list. Show me the sync receipt.'
 const calendarDate = (day: string) => new Date(`${day}T12:00:00Z`)
 
 function scheduledTime(at: number, routine: HarryRoutine) {
@@ -79,28 +80,6 @@ function routineState(routine: HarryRoutine) {
   return 'Time pending'
 }
 
-function RoutineTitle({
-  routine,
-  className,
-}: {
-  routine: HarryRoutine
-  className?: string
-}) {
-  return routine.url ? (
-    <a
-      className={className}
-      href={routine.url}
-      target="_blank"
-      rel="noreferrer"
-    >
-      <span>{routine.title}</span>
-      <ArrowUpRight size={13} aria-hidden="true" />
-    </a>
-  ) : (
-    <span className={className}>{routine.title}</span>
-  )
-}
-
 function LastRun({ routine }: { routine: HarryRoutine }) {
   if (!routine.lastRun) return null
   return (
@@ -113,16 +92,19 @@ function LastRun({ routine }: { routine: HarryRoutine }) {
 
 export function RoutineCalendar({
   today,
+  ownerId,
   snapshot,
   loadFailed,
 }: {
   today: string
+  ownerId: string
   snapshot: HarryRoutineSnapshot | null
   loadFailed: boolean
 }) {
   const router = useRouter()
   const [selectedDay, setSelectedDay] = useState<string>()
   const [copied, setCopied] = useState(false)
+  const [detail, setDetail] = useState<{ id: string; at?: number } | null>(null)
   const activeDay = selectedDay ?? today
   const week = calendarWeek(activeDay)
   const { byDay, withoutTime } = useMemo(
@@ -130,6 +112,8 @@ export function RoutineCalendar({
     [snapshot],
   )
   const agenda = byDay.get(activeDay) ?? []
+  const detailedRoutine =
+    detail && snapshot?.routines.find(({ id }) => id === detail.id)
 
   useEffect(() => {
     const refresh = () => {
@@ -155,30 +139,33 @@ export function RoutineCalendar({
             <Clock3 size={14} aria-hidden="true" /> Mountain Time
           </p>
         </div>
-        <div className={styles.syncStatus}>
-          <span className={styles.syncLight} data-live={Boolean(snapshot)} />
-          <span>
-            {snapshot ? (
-              <>
-                Last synced{' '}
-                <time dateTime={snapshot.syncedAt}>
-                  {syncTime.format(new Date(snapshot.syncedAt))}
-                </time>
-              </>
-            ) : loadFailed ? (
-              'Sync status unavailable'
-            ) : (
-              'Awaiting first sync'
-            )}
-          </span>
-          <button
-            type="button"
-            aria-label="Refresh schedule"
-            title="Refresh schedule"
-            onClick={() => router.refresh()}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-          </button>
+        <div className={styles.headingActions}>
+          <HarryChatLink ownerId={ownerId} />
+          <div className={styles.syncStatus}>
+            <span className={styles.syncLight} data-live={Boolean(snapshot)} />
+            <span>
+              {snapshot ? (
+                <>
+                  Last synced{' '}
+                  <time dateTime={snapshot.syncedAt}>
+                    {syncTime.format(new Date(snapshot.syncedAt))}
+                  </time>
+                </>
+              ) : loadFailed ? (
+                'Sync status unavailable'
+              ) : (
+                'Awaiting first sync'
+              )}
+            </span>
+            <button
+              type="button"
+              aria-label="Refresh schedule"
+              title="Refresh schedule"
+              onClick={() => router.refresh()}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -251,13 +238,16 @@ export function RoutineCalendar({
                       className={styles.runCard}
                       data-timing={routine.timing}
                     >
-                      <time dateTime={new Date(at).toISOString()}>
-                        {scheduledTime(at, routine)}
-                      </time>
-                      <RoutineTitle
-                        routine={routine}
-                        className={styles.runTitle}
-                      />
+                      <button
+                        className={styles.runButton}
+                        type="button"
+                        onClick={() => setDetail({ id: routine.id, at })}
+                      >
+                        <time dateTime={new Date(at).toISOString()}>
+                          {scheduledTime(at, routine)}
+                        </time>
+                        <span className={styles.runTitle}>{routine.title}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -287,10 +277,13 @@ export function RoutineCalendar({
                       {scheduledTime(at, routine)}
                     </time>
                     <div>
-                      <RoutineTitle
-                        routine={routine}
+                      <button
                         className={styles.rowTitle}
-                      />
+                        type="button"
+                        onClick={() => setDetail({ id: routine.id, at })}
+                      >
+                        {routine.title}
+                      </button>
                       <LastRun routine={routine} />
                     </div>
                   </li>
@@ -314,10 +307,13 @@ export function RoutineCalendar({
                 {withoutTime.map((routine) => (
                   <li key={routine.id} className={styles.watchRow}>
                     <div>
-                      <RoutineTitle
-                        routine={routine}
+                      <button
                         className={styles.rowTitle}
-                      />
+                        type="button"
+                        onClick={() => setDetail({ id: routine.id })}
+                      >
+                        {routine.title}
+                      </button>
                       {routine.cadence && <p>{routine.cadence}</p>}
                       <LastRun routine={routine} />
                     </div>
@@ -375,6 +371,13 @@ export function RoutineCalendar({
             </button>
           )}
         </div>
+      )}
+      {detail && detailedRoutine && (
+        <RoutineDetail
+          routine={detailedRoutine}
+          at={detail.at}
+          onClose={() => setDetail(null)}
+        />
       )}
     </section>
   )

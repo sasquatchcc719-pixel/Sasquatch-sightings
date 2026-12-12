@@ -22,6 +22,7 @@ export default async function HarryRoutineCalendarPage() {
   return (
     <RoutineCalendar
       today={mountainDateKey(new Date())}
+      ownerId={user.id}
       snapshot={snapshot}
       loadFailed={loadFailed}
     />

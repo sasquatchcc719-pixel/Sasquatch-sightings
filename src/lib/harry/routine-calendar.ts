@@ -4,9 +4,19 @@ import { mountainDateKey } from '@/lib/ops/calendar-dates'
 export const harryCalendarPath = '/admin/ai/harry/routine-calendar'
 
 const instant = z.iso.datetime({ offset: true })
+export const harryChatLink = z
+  .url({
+    protocol: /^https$/,
+    hostname: /^(chatgpt\.com|chat\.openai\.com)$/,
+  })
+  .refine((url) => {
+    const { username, password, port } = new URL(url)
+    return !username && !password && !port
+  }, 'Use a regular ChatGPT link.')
 const routine = z.strictObject({
   id: z.string().trim().min(1).max(160),
   title: z.string().trim().min(1).max(160),
+  summary: z.string().trim().min(1).max(1200).optional(),
   status: z.enum(['active', 'paused', 'finished']),
   timing: z.enum(['fixed', 'flexible', 'condition', 'event']),
   cadence: z.string().trim().min(1).max(160).optional(),
@@ -24,16 +34,7 @@ const routine = z.strictObject({
       ]),
     })
     .optional(),
-  url: z
-    .url({
-      protocol: /^https$/,
-      hostname: /^(chatgpt\.com|chat\.openai\.com)$/,
-    })
-    .refine((url) => {
-      const { username, password, port } = new URL(url)
-      return !username && !password && !port
-    }, 'Use a regular ChatGPT task link.')
-    .optional(),
+  url: harryChatLink.optional(),
 })
 
 export const harryRoutineRows = z.array(routine).max(100)
