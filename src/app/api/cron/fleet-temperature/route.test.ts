@@ -78,6 +78,38 @@ describe('fleet temperature alerts', () => {
     expect(mocks.notify).not.toHaveBeenCalled()
   })
 
+  it('uses the van’s own 33°F limit for its Telegram alert', async () => {
+    mocks.trackers = [
+      {
+        ...tracker(33, null),
+        name: 'Van',
+        temperature_low_f: 33,
+        temperature_high_f: null,
+      },
+    ]
+    expect((await GET(request())).status).toBe(200)
+    expect(mocks.notify).toHaveBeenCalledTimes(1)
+    expect(mocks.notify.mock.calls[0][0]).toContain(
+      'Van temperature alarm: 33.0°F (low limit 33°F)',
+    )
+  })
+
+  it('clears the van alarm at 35°F after the two-degree recovery margin', async () => {
+    mocks.trackers = [
+      {
+        ...tracker(35, 'low'),
+        name: 'Van',
+        temperature_low_f: 33,
+        temperature_high_f: null,
+      },
+    ]
+    expect((await GET(request())).status).toBe(200)
+    expect(mocks.update).toHaveBeenCalledWith({ temperature_alarm_sent: null })
+    expect(mocks.notify.mock.calls[0][0]).toContain(
+      'Van temperature recovered: 35.0°F',
+    )
+  })
+
   it('sends one recovery message at 33°F', async () => {
     mocks.trackers = [tracker(33, 'low')]
 
