@@ -57,7 +57,13 @@ function fixture() {
     ],
     fleet_dispatch_tracking: assignments,
   }
-  const rpc = vi.fn().mockResolvedValue({ error: null })
+  const rpc = vi
+    .fn()
+    .mockImplementation(async (name: string) =>
+      name === 'read_fleet_vehicle_driver_plan'
+        ? { data: assignments, error: null }
+        : { error: null },
+    )
   const db = {
     rpc,
     from(table: string) {
@@ -227,7 +233,7 @@ it('requires write scope, binds the preview to its owner and executes once with 
   const result = await executePreparedAction(command, actor, f.db)
   expect(result.driver).toBe('Owner technician')
   expect(f.rpc).toHaveBeenCalledWith(
-    'set_fleet_vehicle_driver_checked',
+    'set_fleet_vehicle_driver_day',
     expect.objectContaining({
       p_tracker_id: van,
       p_staff_user_id: charles,
@@ -235,7 +241,11 @@ it('requires write scope, binds the preview to its owner and executes once with 
     }),
   )
   expect(await executePreparedAction(command, actor, f.db)).toEqual(result)
-  expect(f.rpc).toHaveBeenCalledOnce()
+  expect(
+    f.rpc.mock.calls.filter(
+      ([name]) => name === 'set_fleet_vehicle_driver_day',
+    ),
+  ).toHaveLength(1)
 })
 
 it('rejects expired previews and changed assignments rather than reporting success', async () => {
@@ -253,7 +263,11 @@ it('rejects expired previews and changed assignments rather than reporting succe
       f.db,
     ),
   ).rejects.toThrow('expired')
-  expect(f.rpc).not.toHaveBeenCalled()
+  expect(
+    f.rpc.mock.calls.filter(
+      ([name]) => name === 'set_fleet_vehicle_driver_day',
+    ),
+  ).toHaveLength(0)
   f.rpc.mockResolvedValue({ error: { code: '40001' } })
   await expect(
     executeVehicleDriver(
@@ -282,4 +296,19 @@ it('requires an existing saved base before previewing a first assignment', async
     base_vehicle_id: van,
   })
   expect(prepared.payload.base_tracker_id).toBe(van)
+})
+
+it('binds Harry’s preview and execution to the requested calendar date', async () => {
+  const f = fixture()
+  const prepared = await prepareVehicleDriver(f.db, owner, {
+    date: '2027-03-15',
+    vehicle_id: truck,
+    technician_id: david,
+  })
+  expect(prepared.preview.date).toBe('2027-03-15')
+  await executeVehicleDriver(prepared.payload, f.db)
+  expect(f.rpc).toHaveBeenCalledWith(
+    'set_fleet_vehicle_driver_day',
+    expect.objectContaining({ p_date: '2027-03-15' }),
+  )
 })

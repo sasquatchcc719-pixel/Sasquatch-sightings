@@ -95,7 +95,7 @@ export function TruckWeatherCard({
   return (
     <section
       aria-label="Palmer Lake weather"
-      className={`overflow-hidden rounded-2xl border shadow-lg ${compact ? 'p-2.5' : 'p-3'} ${
+      className={`self-start overflow-hidden rounded-2xl border shadow-lg ${compact ? 'p-2.5' : 'p-3'} ${
         cold
           ? 'border-amber-300/40 bg-gradient-to-br from-amber-950/90 to-slate-950 text-amber-50 shadow-amber-950/20'
           : 'border-cyan-300/20 bg-gradient-to-br from-slate-900 to-cyan-950/80 text-slate-100 shadow-cyan-950/20'
@@ -166,17 +166,17 @@ export function TruckWeatherCard({
           </p>
         </div>
       </div>
+      {temperature && (
+        <OutdoorTemperatureContext.Provider value={weather?.currentF ?? null}>
+          <div className={`w-full min-w-0 ${compact ? 'mt-1.5' : 'mt-2'}`}>
+            {temperature}
+          </div>
+        </OutdoorTemperatureContext.Provider>
+      )}
       <div
         id={detailsId}
         className={compact && !detailsOpen ? 'hidden sm:block' : undefined}
       >
-        {temperature && (
-          <OutdoorTemperatureContext.Provider value={weather?.currentF ?? null}>
-            <div className={`w-full min-w-0 ${compact ? 'mt-1.5' : 'mt-2'}`}>
-              {temperature}
-            </div>
-          </OutdoorTemperatureContext.Provider>
-        )}
         <p
           className={`text-[10px] leading-tight text-slate-400 ${compact ? 'mt-1.5' : 'mt-2'}`}
         >

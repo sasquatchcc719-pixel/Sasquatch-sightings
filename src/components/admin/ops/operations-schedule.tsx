@@ -108,7 +108,11 @@ import {
 import { ScheduleDispatchPanel } from './schedule-dispatch-panel'
 import { ScheduleWeekSummary } from './schedule-week-summary'
 import CalendarWeather from './calendar-weather'
-import CalendarVehicleAssignments from './calendar-vehicle-assignments'
+import CalendarVehicleAssignments, {
+  CalendarVehicleProvider,
+  CalendarVehicleSelect,
+  CalendarVehicleFeedback,
+} from './calendar-vehicle-assignments'
 
 function formatQueuedDuration(minutes: number): string {
   const wholeMinutes = Math.max(0, Math.round(minutes))
@@ -2213,7 +2217,7 @@ export function OperationsSchedule({
     : null
 
   return (
-    <div className="space-y-3 sm:space-y-6">
+    <CalendarVehicleProvider date={selectedDateKey}>
       {/* Notify customer prompt — pinned to the bottom of the viewport so it
           is always on screen no matter where the card was dropped or how the
           calendar is scrolled. Stays until answered. */}
@@ -2517,6 +2521,7 @@ export function OperationsSchedule({
                 ))}
               </div>
 
+              <CalendarVehicleAssignments date={selectedDateKey} compact />
               <ScheduleDispatchPanel
                 day={selectedDateKey}
                 staffFilter={staffFilter}
@@ -2590,7 +2595,7 @@ export function OperationsSchedule({
               ) : null}
             </div>
 
-            <CalendarVehicleAssignments />
+            <CalendarVehicleFeedback />
 
             {view !== 'month' || staffList.length > 0 ? (
               <div className="mt-auto space-y-2 border-t border-white/10 pt-2">
@@ -3197,7 +3202,10 @@ export function OperationsSchedule({
                     <div className="text-sm font-semibold">
                       {date.getDate()}
                     </div>
-                    <CalendarWeather date={dateKey} compact />
+                    <div className="flex items-center gap-1">
+                      <CalendarVehicleAssignments date={dateKey} compact />
+                      <CalendarWeather date={dateKey} compact />
+                    </div>
                     {(dayAppointments.length > 0 || dayEvents.length > 0) && (
                       <Badge variant="outline">
                         {dayAppointments.length + dayEvents.length}
@@ -3396,6 +3404,13 @@ export function OperationsSchedule({
                                 className={`mt-1 text-xs font-medium ${isOpen ? 'text-emerald-600' : 'text-slate-400'}`}
                               >
                                 {isOpen ? 'OPEN' : 'CLOSED'}
+                                <span className="ml-2 inline-block">
+                                  <CalendarVehicleSelect
+                                    date={dateKey}
+                                    staffId={staff.id}
+                                    staffName={staff.display_name}
+                                  />
+                                </span>
                               </div>
                               <div className="mt-1 text-xs font-medium tracking-[0.2em] text-slate-500 uppercase">
                                 {WEEKDAY_LABELS[anchorDate.getDay()]}
@@ -3520,22 +3535,34 @@ export function OperationsSchedule({
                                           STAFF_LANE_COLORS.length
                                       ]
                                     return (
-                                      <button
+                                      <div
                                         key={staff.id}
-                                        type="button"
-                                        title={`${staff.display_name}: click to toggle ${open ? 'closed' : 'open'}`}
-                                        onClick={() =>
-                                          toggleStaffAvailability(staff.id, dk)
-                                        }
-                                        className="flex-1 truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm transition hover:opacity-80 active:scale-95"
-                                        style={{
-                                          backgroundColor: open
-                                            ? color
-                                            : '#9ca3af',
-                                        }}
+                                        className="flex min-w-0 flex-1 items-center gap-1"
                                       >
-                                        {staff.display_name.split(' ')[0]}
-                                      </button>
+                                        <button
+                                          type="button"
+                                          title={`${staff.display_name}: click to toggle ${open ? 'closed' : 'open'}`}
+                                          onClick={() =>
+                                            toggleStaffAvailability(
+                                              staff.id,
+                                              dk,
+                                            )
+                                          }
+                                          className="flex-1 truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm transition hover:opacity-80 active:scale-95"
+                                          style={{
+                                            backgroundColor: open
+                                              ? color
+                                              : '#9ca3af',
+                                          }}
+                                        >
+                                          {staff.display_name.split(' ')[0]}
+                                        </button>
+                                        <CalendarVehicleSelect
+                                          date={dk}
+                                          staffId={staff.id}
+                                          staffName={staff.display_name}
+                                        />
+                                      </div>
                                     )
                                   })}
                                 </div>
@@ -4309,6 +4336,6 @@ export function OperationsSchedule({
           </p>
         </Card>
       </div>
-    </div>
+    </CalendarVehicleProvider>
   )
 }

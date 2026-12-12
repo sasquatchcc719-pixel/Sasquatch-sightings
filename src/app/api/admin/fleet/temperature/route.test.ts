@@ -109,3 +109,18 @@ it('keeps alarm settings protected from technician writes', async () => {
   ).toBe(401)
   expect(mocks.select).not.toHaveBeenCalled()
 })
+
+it('reads the explicit van sensor while still enforcing technician assignment', async () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  mocks.maybeSingle.mockResolvedValue({ data: { id, probe_temperature_c: 20 } })
+  const response = await GET(
+    new NextRequest('https://example.test/api?trackerId=' + id),
+  )
+  expect(response.status).toBe(200)
+  expect(mocks.eq).toHaveBeenCalledWith('id', id)
+  expect(mocks.eq).toHaveBeenCalledWith(
+    'fleet_dispatch_tracking.staff_user_id',
+    'assigned-tech',
+  )
+  expect((await response.json()).temperatureF).toBe(68)
+})

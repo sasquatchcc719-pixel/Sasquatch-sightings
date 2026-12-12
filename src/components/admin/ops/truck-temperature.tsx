@@ -1,6 +1,6 @@
 'use client'
 
-import { useContext, useRef, useState, type FormEvent } from 'react'
+import { useContext, useId, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Thermometer, X } from 'lucide-react'
 import {
@@ -38,10 +38,19 @@ type TemperatureData = TruckTemperature & {
   outdoorHistoryUnavailable?: boolean
 }
 
-async function readTemperature(days?: number): Promise<TemperatureData> {
-  const response = await fetch(days ? `${endpoint}?days=${days}` : endpoint, {
-    cache: 'no-store',
-  })
+async function readTemperature(
+  days?: number,
+  trackerId?: string,
+): Promise<TemperatureData> {
+  const params = new URLSearchParams()
+  if (days) params.set('days', String(days))
+  if (trackerId) params.set('trackerId', trackerId)
+  const response = await fetch(
+    params.size ? `${endpoint}?${params}` : endpoint,
+    {
+      cache: 'no-store',
+    },
+  )
   if (response.status === 401) throw new Error('Unauthorized')
   if (!response.ok) throw new Error('Temperature unavailable')
   return response.json()
@@ -57,14 +66,21 @@ const formatTime = (time: number | string, includeDate = false) =>
 
 export function TruckTemperatureButton({
   canEditAlarms = true,
+  trackerId,
+  label = BOX_TRUCK_NAME,
+  compact = false,
 }: {
+  trackerId?: string
+  label?: string
+  compact?: boolean
   canEditAlarms?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
   const [open, setOpen] = useState(false)
   const query = useQuery({
-    queryKey: ['truck-temperature'],
-    queryFn: () => readTemperature(),
+    queryKey: ['truck-temperature', trackerId ?? 'assigned'],
+    queryFn: () => readTemperature(undefined, trackerId),
     refetchInterval: 30_000,
     retry: false,
   })
@@ -102,16 +118,38 @@ export function TruckTemperatureButton({
           dialog.current?.showModal()
           setOpen(true)
         }}
-        className={`flex min-h-16 w-full min-w-0 items-start gap-1 rounded-xl border px-2 py-2 text-left transition hover:bg-white/10 ${alarm ? 'border-amber-400/60 bg-amber-900/30' : 'border-cyan-300/25 bg-white/5'}`}
+        className={`flex w-full min-w-0 gap-1 text-left transition hover:bg-white/10 ${compact ? 'items-center rounded-md px-1.5 py-1' : 'min-h-16 items-start rounded-xl border px-2 py-2'} ${alarm ? 'border-amber-400/60 bg-amber-900/30' : 'border-cyan-300/25 bg-white/5'}`}
       >
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
-            <Thermometer aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-cyan-200" />
-            <span className="min-w-0">{BOX_TRUCK_NAME}</span>
-            <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 shrink-0 text-slate-300" />
+        <span
+          className={
+            compact
+              ? 'flex min-w-0 flex-1 items-center gap-2'
+              : 'min-w-0 flex-1'
+          }
+        >
+          <span className="flex items-center gap-1 text-[11px] leading-tight font-medium">
+            <Thermometer
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 text-cyan-200"
+            />
+            <span className="min-w-0">{label}</span>
+            {!compact && (
+              <ChevronRight
+                aria-hidden="true"
+                className="ml-auto h-3.5 w-3.5 shrink-0 text-slate-300"
+              />
+            )}
           </span>
-          <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-            <span className="font-mono text-lg font-bold tabular-nums">
+          <span
+            className={
+              compact
+                ? 'ml-auto flex items-baseline gap-1.5'
+                : 'mt-1 flex flex-wrap items-baseline gap-x-1.5'
+            }
+          >
+            <span
+              className={`font-mono font-bold tabular-nums ${compact ? 'text-sm' : 'text-lg'}`}
+            >
               {reading?.temperatureF != null
                 ? `${reading.temperatureF.toFixed(1)}°F`
                 : '—'}
@@ -123,7 +161,9 @@ export function TruckTemperatureButton({
                 ? `${alarm === 'low' ? 'Low' : 'High'} alarm`
                 : reading?.temperatureF != null
                   ? stale
-                    ? `Last seen ${formatTime(reading.receivedAt!, true)} MT`
+                    ? compact
+                      ? 'Stale'
+                      : `Last seen ${formatTime(reading.receivedAt!, true)} MT`
                     : 'Live'
                   : query.isPending
                     ? 'Checking…'
@@ -132,7 +172,7 @@ export function TruckTemperatureButton({
                       : 'No probe reading'}
             </span>
           </span>
-          {spread != null && (
+          {!compact && spread != null && (
             <span className="mt-1 block text-[11px] leading-tight text-slate-300">
               {spread === 0
                 ? 'Same as outdoors'
@@ -143,14 +183,14 @@ export function TruckTemperatureButton({
       </button>
       <dialog
         ref={dialog}
-        aria-labelledby="truck-temperature-title"
+        aria-labelledby={titleId}
         onClose={() => setOpen(false)}
         className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-cyan-300/25 bg-slate-950 text-slate-100 backdrop:bg-black/65"
       >
         <div className="p-4 sm:p-6">
           <div className="flex items-center justify-between gap-4">
-            <h2 id="truck-temperature-title" className="text-lg font-semibold">
-              {BOX_TRUCK_NAME} temperature
+            <h2 id={titleId} className="text-lg font-semibold">
+              {label} temperature
             </h2>
             <button
               type="button"
@@ -161,22 +201,33 @@ export function TruckTemperatureButton({
               <X className="h-5 w-5" />
             </button>
           </div>
-          {open && <TemperatureDetails canEditAlarms={canEditAlarms} />}
+          {open && (
+            <TemperatureDetails
+              trackerId={trackerId}
+              canEditAlarms={canEditAlarms}
+            />
+          )}
         </div>
       </dialog>
     </>
   )
 }
 
-function TemperatureDetails({ canEditAlarms }: { canEditAlarms: boolean }) {
+function TemperatureDetails({
+  canEditAlarms,
+  trackerId,
+}: {
+  canEditAlarms: boolean
+  trackerId?: string
+}) {
   const [range, setRange] = useState<
     (typeof TEMPERATURE_HISTORY_RANGES)[number]
   >(TEMPERATURE_HISTORY_RANGES[0])
   const { days, bucketMinutes, interval } = range
   const showExtremes = days >= 30
   const query = useQuery({
-    queryKey: ['truck-temperature', days],
-    queryFn: () => readTemperature(days),
+    queryKey: ['truck-temperature', trackerId ?? 'assigned', days],
+    queryFn: () => readTemperature(days, trackerId),
     refetchInterval: 60_000,
   })
   const data = query.data
@@ -389,6 +440,7 @@ function TemperatureDetails({ canEditAlarms }: { canEditAlarms: boolean }) {
       </p>
       {canEditAlarms && data && (
         <AlarmSettings
+          trackerId={trackerId}
           key={`${data.lowF}:${data.highF}`}
           lowF={data.lowF}
           highF={data.highF}
@@ -399,9 +451,10 @@ function TemperatureDetails({ canEditAlarms }: { canEditAlarms: boolean }) {
 }
 
 function AlarmSettings({
+  trackerId,
   lowF,
   highF,
-}: Pick<TruckTemperature, 'lowF' | 'highF'>) {
+}: Pick<TruckTemperature, 'lowF' | 'highF'> & { trackerId?: string }) {
   const cache = useQueryClient()
   const [low, setLow] = useState(lowF?.toString() ?? '')
   const [high, setHigh] = useState(highF?.toString() ?? '')
@@ -413,21 +466,24 @@ function AlarmSettings({
     setSaving(true)
     setError('')
     try {
-      const response = await fetch(endpoint, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lowF: low === '' ? null : Number(low),
-          highF: high === '' ? null : Number(high),
-        }),
-      })
+      const response = await fetch(
+        trackerId ? `${endpoint}?trackerId=${trackerId}` : endpoint,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lowF: low === '' ? null : Number(low),
+            highF: high === '' ? null : Number(high),
+          }),
+        },
+      )
       if (!response.ok)
         throw new Error(
           (await response.json()).error || 'Unable to save alarm settings',
         )
       const updated = await response.json()
       cache.setQueriesData<TemperatureData>(
-        { queryKey: ['truck-temperature'] },
+        { queryKey: ['truck-temperature', trackerId ?? 'assigned'] },
         (current) =>
           current
             ? { ...current, lowF: updated.lowF, highF: updated.highF }

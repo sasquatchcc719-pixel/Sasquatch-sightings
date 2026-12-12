@@ -72,7 +72,9 @@ function mockSchedule(
             staff,
             currentUserRole: 'owner',
           }
-        : { trackers: [] },
+        : url.startsWith('/api/admin/fleet/drivers?')
+          ? { vehicles: [], staff: [], defaults: [], plans: [] }
+          : { trackers: [] },
   }))
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -101,7 +103,7 @@ afterEach(() => {
 })
 
 describe('schedule slot actions', () => {
-  it('puts current vehicle assignments directly on the calendar toolbar', async () => {
+  it('keeps the toolbar tiny and places dated vehicle selectors beside technicians', async () => {
     const fetch = mockSchedule(2)
     const original = fetch.getMockImplementation()!
     fetch.mockImplementation(async (url: string) => {
@@ -112,11 +114,16 @@ describe('schedule slot actions', () => {
             trackers: [{ id: 'van', name: 'Van', enabled: true }],
           }),
         }
-      if (url === '/api/admin/fleet/drivers')
+      if (url.startsWith('/api/admin/fleet/drivers?'))
         return {
           ok: true,
           json: async () => ({
-            assignments: [
+            vehicles: [
+              { id: 'van', name: 'Van' },
+              { id: 'truck', name: 'Box Truck' },
+            ],
+            plans: [],
+            defaults: [
               {
                 tracker_id: 'van',
                 staff_user_id: 'staff-0',
@@ -133,18 +140,17 @@ describe('schedule slot actions', () => {
       return original(url)
     })
     render(<OperationsSchedule />)
+    const selectors = await screen.findAllByLabelText(/^Vehicle for Tech 1 on/)
+    await waitFor(() => expect(selectors[0]).toHaveValue('van'))
     expect(
-      await screen.findByRole('heading', { name: 'Vehicles now' }),
-    ).toBeVisible()
-    expect(await screen.findByLabelText('Technician for Van')).toHaveValue(
-      'staff-0',
-    )
+      screen.queryByRole('heading', { name: 'Vehicles now' }),
+    ).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Save driver for Van' }),
-    ).toBeDisabled()
+      screen.queryByRole('button', { name: 'Save driver for Van' }),
+    ).not.toBeInTheDocument()
     expect(
-      screen.getByText('Switch the current driver here. Changes apply now.'),
-    ).toBeInTheDocument()
+      screen.getAllByRole('button', { name: /^Vehicle plan for/ }).length,
+    ).toBeGreaterThan(0)
   })
   it.each([
     { y: 220, top: '232px', transform: '' },

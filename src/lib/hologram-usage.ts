@@ -11,6 +11,8 @@ type HologramCellularLink = {
 
 type HologramDevice = {
   id?: number | string | null
+  name?: string | null
+  imei?: string | null
   simcardid?: number | string | null
   intended_plan_data?: number | null
   whenclaimed?: string | null
@@ -63,14 +65,21 @@ async function hologramRequest<T>(path: string, apiKey: string): Promise<T> {
     } catch {
       // Keep provider failures concise and never log response bodies wholesale.
     }
-    throw new Error(`Hologram request failed (${response.status})${providerError}`)
+    throw new Error(
+      `Hologram request failed (${response.status})${providerError}`,
+    )
   }
   return response.json() as Promise<T>
 }
 
-export async function readCellularUsage(): Promise<CellularUsage> {
+export async function readCellularUsage(
+  selectedDeviceId?: string,
+): Promise<CellularUsage> {
   const apiKey = process.env.HOLOGRAM_API_KEY?.trim()
-  const deviceId = process.env.HOLOGRAM_DEVICE_ID?.trim() || DEFAULT_DEVICE_ID
+  const deviceId =
+    selectedDeviceId ||
+    process.env.HOLOGRAM_DEVICE_ID?.trim() ||
+    DEFAULT_DEVICE_ID
   const orgId = process.env.HOLOGRAM_ORG_ID?.trim() || DEFAULT_ORG_ID
   if (!apiKey) throw new Error('Hologram usage is not configured')
 
@@ -171,4 +180,20 @@ export async function readCellularUsage(): Promise<CellularUsage> {
     status: cellularLink?.state ?? null,
     updatedAt: new Date().toISOString(),
   }
+}
+
+export async function listCellularDevices() {
+  const apiKey = process.env.HOLOGRAM_API_KEY?.trim()
+  if (!apiKey) throw new Error('Hologram usage is not configured')
+  const orgId = process.env.HOLOGRAM_ORG_ID?.trim() || DEFAULT_ORG_ID
+  const devices = await hologramRequest<HologramDeviceListResponse>(
+    `/devices?orgid=${encodeURIComponent(orgId)}&limit=100&withlocation=false`,
+    apiKey,
+  )
+  if (!devices.success) throw new Error('Carrier devices unavailable')
+  return (devices.data ?? []).map((d) => ({
+    id: String(d.id),
+    name: d.name ?? String(d.id),
+    imeiLast6: d.imei?.slice(-6) ?? null,
+  }))
 }

@@ -6,12 +6,15 @@ const originalDeviceId = process.env.HOLOGRAM_DEVICE_ID
 const originalOrgId = process.env.HOLOGRAM_ORG_ID
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-13T20:00:00Z'))
   process.env.HOLOGRAM_API_KEY = 'test-key'
   process.env.HOLOGRAM_DEVICE_ID = '6874649'
   process.env.HOLOGRAM_ORG_ID = '112601'
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   process.env.HOLOGRAM_API_KEY = originalKey
   process.env.HOLOGRAM_DEVICE_ID = originalDeviceId

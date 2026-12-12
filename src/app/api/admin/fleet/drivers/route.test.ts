@@ -42,7 +42,8 @@ it('validates IDs and rejects extra writable fields', async () => {
 it('changes drivers through one atomic server-only function', async () => {
   const response = await PATCH(request({ trackerId, staffUserId }))
   expect(await response.json()).toEqual({ ok: true })
-  expect(mocks.rpc).toHaveBeenCalledWith('set_fleet_vehicle_driver', {
+  expect(mocks.rpc).toHaveBeenCalledWith('set_fleet_vehicle_driver_day', {
+    p_date: expect.any(String),
     p_tracker_id: trackerId,
     p_staff_user_id: staffUserId,
     p_base_tracker_id: null,
@@ -53,7 +54,8 @@ it('can mark a vehicle not in use without disabling telemetry', async () => {
   expect((await PATCH(request({ trackerId, staffUserId: null }))).status).toBe(
     200,
   )
-  expect(mocks.rpc).toHaveBeenCalledWith('set_fleet_vehicle_driver', {
+  expect(mocks.rpc).toHaveBeenCalledWith('set_fleet_vehicle_driver_day', {
+    p_date: expect.any(String),
     p_tracker_id: trackerId,
     p_staff_user_id: null,
     p_base_tracker_id: null,
@@ -95,6 +97,8 @@ it('returns active staff and assignment labels without private coordinates or to
         return q
       },
       eq: () => q,
+      gte: () => q,
+      lte: () => q,
       order: () => Promise.resolve(result),
       then: (resolve: (r: unknown) => unknown) =>
         Promise.resolve(result).then(resolve),
@@ -106,4 +110,19 @@ it('returns active staff and assignment labels without private coordinates or to
   expect(body.staff[0].display_name).toBe('David')
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(selections.join()).not.toMatch(/token_hash|latitude|longitude|\*/)
+})
+
+it('saves the requested future date rather than changing the current day', async () => {
+  expect(
+    (await PATCH(request({ date: '2027-03-15', trackerId, staffUserId })))
+      .status,
+  ).toBe(200)
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    'set_fleet_vehicle_driver_day',
+    expect.objectContaining({ p_date: '2027-03-15' }),
+  )
+  expect(
+    (await PATCH(request({ date: '2027-02-30', trackerId, staffUserId })))
+      .status,
+  ).toBe(400)
 })

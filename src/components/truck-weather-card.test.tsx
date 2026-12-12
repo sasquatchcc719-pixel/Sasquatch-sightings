@@ -47,7 +47,10 @@ describe('dashboard truck weather', () => {
     render(<TruckWeatherCard compact temperature={<span>Box Truck</span>} />)
     expect(await screen.findByText('33°F')).toBeVisible()
     const details = screen.getByRole('button', { name: 'Weather details' })
-    const panel = screen.getByText('Box Truck').closest('[id]')
+    const panel = document.getElementById(
+      details.getAttribute('aria-controls')!,
+    )
+    expect(screen.getByText('Box Truck')).toBeVisible()
     expect(details).toHaveAttribute('aria-expanded', 'false')
     expect(details).toHaveAttribute('aria-controls', panel?.id)
     expect(panel).toHaveClass('hidden', 'sm:block')

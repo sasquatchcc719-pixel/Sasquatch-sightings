@@ -876,6 +876,7 @@ async function storePreview(params: {
 
 export async function previewVehicleDriver(
   input: {
+    date?: string
     vehicle_id: string
     technician_id: string | null
     base_vehicle_id?: string

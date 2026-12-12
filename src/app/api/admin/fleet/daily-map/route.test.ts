@@ -9,13 +9,14 @@ const mocks = vi.hoisted(() => ({
   bases: [] as unknown[],
   error: null as unknown,
   planned: vi.fn(),
+  rpc: vi.fn(),
 }))
 vi.mock('@/lib/ops/planned-driving', () => ({
   loadPlannedDriving: mocks.planned,
 }))
 vi.mock('@/lib/auth', () => ({ requireAnyRole: mocks.guard }))
 vi.mock('@/supabase/server', () => ({
-  createAdminClient: () => ({ from: mocks.from }),
+  createAdminClient: () => ({ from: mocks.from, rpc: mocks.rpc }),
 }))
 import { GET } from './route'
 const request = (date = '2026-10-19') =>
@@ -23,8 +24,17 @@ const request = (date = '2026-10-19') =>
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.error = null
+  mocks.rpc.mockResolvedValue({
+    data: [{ tracker_id: 'van', staff_user_id: 'staff1' }],
+    error: null,
+  })
   mocks.bases = [
-    { staff_user_id: 'staff1', base_latitude: 39.2, base_longitude: -104.9 },
+    {
+      tracker_id: 'van',
+      staff_user_id: 'staff1',
+      base_latitude: 39.2,
+      base_longitude: -104.9,
+    },
   ]
   mocks.planned.mockResolvedValue([])
   mocks.guard.mockResolvedValue({})

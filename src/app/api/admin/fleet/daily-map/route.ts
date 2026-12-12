@@ -102,10 +102,18 @@ export async function GET(request: NextRequest) {
     ? await db
         .from('fleet_dispatch_tracking')
         .select(
-          'staff_user_id,base_latitude,base_longitude,fleet_trackers!inner(enabled)',
+          'tracker_id,staff_user_id,base_latitude,base_longitude,fleet_trackers!inner(enabled)',
         )
         .eq('fleet_trackers.enabled', true)
     : null
+  const plan = includeRoutes
+    ? await db.rpc('read_fleet_vehicle_driver_plan', { p_date: date })
+    : null
+  if (plan?.error)
+    return NextResponse.json(
+      { error: 'Unable to load planned vehicle drivers' },
+      { status: 503 },
+    )
   if (bases?.error)
     return NextResponse.json(
       { error: 'Unable to load saved vehicle bases' },
@@ -121,6 +129,16 @@ export async function GET(request: NextRequest) {
             plannedDrives: await loadPlannedDriving(
               jobs,
               (bases?.data ?? [])
+                .map((base) => ({
+                  ...base,
+                  staff_user_id:
+                    plan?.data?.find(
+                      (p: {
+                        tracker_id: string
+                        staff_user_id: string | null
+                      }) => p.tracker_id === base.tracker_id,
+                    )?.staff_user_id ?? null,
+                }))
                 .filter((base) => base.staff_user_id != null)
                 .map((base) => ({
                   staffId: base.staff_user_id,

@@ -93,6 +93,8 @@ routes that ID through the same dedicated confirmation/recovery workflow and
 does not create an invoice or customer notification. Owner grants are unchanged. Deployment
 and connector metadata refresh must be verified separately from source tests.
 
-## Current vehicle assignments
+## Daily vehicle assignments
 
 Harry can read `list_fleet_vehicle_drivers`, prepare `preview_vehicle_driver`, and apply the exact `execute_vehicle_driver` confirmation using `business:write`. A direct owner instruction authorizes the matching internal change. “Me” resolves from the authenticated owner’s active staff record. Assignments apply now rather than to the calendar-selected date; null means Not in use. Execution checks the preview’s assignment versions under the same lock as the calendar action, preserves vehicle bases and past trip operators, and updates machine-hour check-in ownership. No customer message or payroll change is made.
+
+Vehicle planning tools accept an optional `date`. The Operations calendar places the vehicle selector beside each technician on that date, and David’s portal shows today’s assignment read-only. Saved plans preserve prior trip operators and route machine-hour check-ins through the current physical vehicle.

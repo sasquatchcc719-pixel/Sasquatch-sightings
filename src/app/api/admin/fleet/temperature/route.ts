@@ -24,6 +24,9 @@ export async function GET(request: NextRequest) {
   if (access.role === 'tech' && !access.staff)
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  const trackerId = request.nextUrl.searchParams.get('trackerId')
+  if (trackerId && !z.uuid().safeParse(trackerId).success)
+    return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
   const db = createAdminClient()
   const trackers = db.from('fleet_trackers')
   const boxTruck =
@@ -32,10 +35,9 @@ export async function GET(request: NextRequest) {
           .select(`${columns},fleet_dispatch_tracking!inner(staff_user_id)`)
           .eq('fleet_dispatch_tracking.staff_user_id', access.staff!.id)
       : trackers.select(columns)
-  const { data, error } = await boxTruck
-    .eq('name', BOX_TRUCK_NAME)
-    .eq('enabled', true)
-    .maybeSingle()
+  if (trackerId) boxTruck.eq('id', trackerId)
+  else if (access.role !== 'tech') boxTruck.eq('name', BOX_TRUCK_NAME)
+  const { data, error } = await boxTruck.eq('enabled', true).maybeSingle()
   if (error)
     return NextResponse.json(
       { error: 'Unable to load truck temperature' },
@@ -119,6 +121,9 @@ export async function PATCH(request: NextRequest) {
     )
 
   const { lowF, highF } = parsed.data
+  const trackerId = request.nextUrl.searchParams.get('trackerId')
+  if (trackerId && !z.uuid().safeParse(trackerId).success)
+    return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
   const { error, data } = await createAdminClient()
     .from('fleet_trackers')
     .update({
@@ -126,7 +131,7 @@ export async function PATCH(request: NextRequest) {
       temperature_high_f: highF,
       temperature_alarm_sent: null,
     })
-    .eq('name', BOX_TRUCK_NAME)
+    .eq(trackerId ? 'id' : 'name', trackerId ?? BOX_TRUCK_NAME)
     .eq('enabled', true)
     .select('id')
     .maybeSingle()

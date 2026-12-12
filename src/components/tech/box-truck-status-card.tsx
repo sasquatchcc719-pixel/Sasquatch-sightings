@@ -24,7 +24,6 @@ export function BoxTruckStatusCard() {
     refetchInterval: 10_000,
     retry: false,
   })
-  if (data === null && !isError) return null
 
   const trip = isError ? null : data?.arrival
   const status = isError
@@ -41,38 +40,45 @@ export function BoxTruckStatusCard() {
           <Truck aria-hidden="true" className="size-5 text-emerald-300" />
         </div>
         <div>
-          <h2 className="text-sm font-semibold">
-            {data?.vehicleName ?? 'Assigned vehicle'}
-          </h2>
+          <h2 className="text-sm font-semibold">Today’s vehicle</h2>
+          <p className="text-base font-semibold text-emerald-200">
+            {isError
+              ? 'Assignment unavailable'
+              : data === null
+                ? 'No vehicle assigned'
+                : (data?.vehicleName ?? 'Checking assignment…')}
+          </p>
           <p className="mt-0.5 text-xs text-slate-300">{status}</p>
         </div>
       </div>
-      <div className="min-w-0" role="status">
-        {trip?.status === 'en_route' ? (
-          <>
-            <p className="text-xs text-slate-300">
-              Customer ETA ·{' '}
-              {trip.arrivingSoon ? 'Arriving soon' : 'On the way'}
+      {data && (
+        <div className="min-w-0" role="status">
+          {trip?.status === 'en_route' ? (
+            <>
+              <p className="text-xs text-slate-300">
+                Customer ETA ·{' '}
+                {trip.arrivingSoon ? 'Arriving soon' : 'On the way'}
+              </p>
+              <p className="text-xl font-semibold text-emerald-200 tabular-nums">
+                {mountainTime.formatRange(
+                  new Date(trip.earliest),
+                  new Date(trip.latest),
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-slate-300">
+              {isError || trip?.status === 'waiting'
+                ? 'Live ETA temporarily unavailable'
+                : trip?.status === 'arrived'
+                  ? 'Customer view shows Arrived'
+                  : isPending
+                    ? 'Checking customer ETA…'
+                    : 'No active customer ETA'}
             </p>
-            <p className="text-xl font-semibold text-emerald-200 tabular-nums">
-              {mountainTime.formatRange(
-                new Date(trip.earliest),
-                new Date(trip.latest),
-              )}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-slate-300">
-            {isError || trip?.status === 'waiting'
-              ? 'Live ETA temporarily unavailable'
-              : trip?.status === 'arrived'
-                ? 'Customer view shows Arrived'
-                : isPending
-                  ? 'Checking customer ETA…'
-                  : 'No active customer ETA'}
-          </p>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }

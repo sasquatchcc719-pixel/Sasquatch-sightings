@@ -383,7 +383,7 @@ export function getCapabilityCatalog(
       {
         area: 'vehicle_driver_assignments',
         workflows: [
-          'read current vehicle drivers',
+          'read vehicle drivers for a calendar date',
           'assign the van or box truck to an active technician',
           'mark a vehicle Not in use',
         ],
@@ -395,12 +395,12 @@ export function getCapabilityCatalog(
         access: 'available' as const,
         scope: 'business:write',
         side_effects: [
-          'Changes current vehicle assignment and machine-hour check-in vehicle.',
+          'Saves a date-specific vehicle plan; today activates immediately, future plans activate on their date.',
         ],
         approval:
           'A direct authenticated owner instruction authorizes the exact matching preview.',
         limitations: [
-          'Applies now, independently of calendar date; preserves earlier trip drivers and saved vehicle bases.',
+          'Accepts a Mountain-time date (default today). Plans last one date; other unplanned days use defaults. Preserves earlier trips and saved bases.',
         ],
       },
       {

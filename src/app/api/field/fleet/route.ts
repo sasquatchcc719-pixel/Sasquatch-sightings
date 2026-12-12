@@ -17,6 +17,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const supabase = createAdminClient()
+  const activation = await supabase.rpc('apply_fleet_vehicle_driver_day')
+  if (activation.error)
+    return NextResponse.json(
+      { error: 'Unable to load today’s vehicle assignment' },
+      { status: 503 },
+    )
   let vehicle: { id: string; name: string } | null = null
   const assignedOnly = request.nextUrl.searchParams.get('scope') === 'assigned'
   if (assignedOnly) {

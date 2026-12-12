@@ -143,6 +143,10 @@
     {
       "path": "/api/cron/canvass-notifications",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/fleet-drivers",
+      "schedule": "* * * * *"
     }
   ],
   "redirects": []

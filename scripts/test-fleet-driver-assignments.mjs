@@ -66,5 +66,47 @@ assert.equal((await db.query('select count(*)::int n from asset_meter_logs')).ro
 assert.equal(Number((await db.query('select current_meter from fleet_assets')).rows[0].current_meter),1501)
 await db.exec('set role authenticated')
 await assert.rejects(db.query('select set_fleet_vehicle_driver($1,$2,null)',[truck,charles]),e=>e.code==='42501')
+await db.exec('reset role');
+await db.exec(await readFile(new URL('../supabase/migrations/20261212002522_scheduled_vehicle_drivers.sql',import.meta.url),'utf8'))
+const today=(await db.query("select (clock_timestamp() at time zone 'America/Denver')::date::text d")).rows[0].d
+const tomorrow=(await db.query("select ($1::date+1)::text d",[today])).rows[0].d
+const later=(await db.query("select ($1::date+2)::text d",[today])).rows[0].d
+const live=async()=> (await db.query('select tracker_id,staff_user_id,enabled_at from fleet_dispatch_tracking order by tracker_id')).rows
+const beforePlan=JSON.stringify(await live())
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[tomorrow,truck,david])
+assert.equal(JSON.stringify(await live()),beforePlan,'future plans never touch live assignments')
+assert.equal((await db.query('select staff_user_id from read_fleet_vehicle_driver_plan($1) where tracker_id=$2',[tomorrow,truck])).rows[0].staff_user_id,david)
+assert.equal((await db.query('select staff_user_id from read_fleet_vehicle_driver_plan($1) where tracker_id=$2',[later,van])).rows[0].staff_user_id,david,'next unplanned day uses the default van')
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[today,truck,david])
+assert.equal((await db.query('select staff_user_id from fleet_dispatch_tracking where tracker_id=$1',[truck])).rows[0].staff_user_id,david)
+await assert.rejects(db.query('select log_assigned_vehicle_meter($1,1502,$2,$2,$3)',[machine,david,van]),e=>e.code==='22023')
+const unchanged=JSON.stringify(await live())
+await db.query('select apply_fleet_vehicle_driver_day()')
+assert.equal(JSON.stringify(await live()),unchanged,'repeated activation does not interrupt trips')
+const planned=(await db.query('select * from read_fleet_vehicle_driver_plan($1)',[tomorrow])).rows
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[tomorrow,truck,charles])
+await assert.rejects(db.query('select set_fleet_vehicle_driver_day($1,$2,$3,null,$4)',[tomorrow,truck,david,JSON.stringify(planned)]),e=>e.code==='40001')
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[today,van,charles])
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[today,van,david])
+assert.equal((await db.query('select count(*)::int n from fleet_dispatch_tracking where staff_user_id=$1',[david])).rows[0].n,1)
+await db.query('select set_fleet_vehicle_driver_day($1,$2,null)',[today,van])
+assert.equal((await db.query('select staff_user_id from fleet_dispatch_tracking where tracker_id=$1',[van])).rows[0].staff_user_id,null)
+// Simulate leaving a date-specific override: removing today's snapshot restores defaults.
+await db.query('delete from fleet_vehicle_driver_days where work_date=$1',[today])
+await db.query('select apply_fleet_vehicle_driver_day()')
+assert.equal((await db.query('select staff_user_id from fleet_dispatch_tracking where tracker_id=$1',[van])).rows[0].staff_user_id,david)
+const afterRestore=JSON.stringify(await live())
+await db.query("select set_fleet_vehicle_driver_day($1::date-1,$2,$3)",[today,truck,charles])
+assert.equal(JSON.stringify(await live()),afterRestore,'past plans do not rewrite live assignments')
+assert.equal((await db.query('select staff_user_id from fleet_job_trips limit 1')).rows[0].staff_user_id,david)
+// An inactive saved/default driver cannot break cellular uploads or other drivers.
+await db.query('update staff_users set is_active=false where id=$1',[david])
+await db.query("insert into fleet_tracker_points(tracker_id,recorded_at,latitude,longitude,speed_mps,seq) values($1,now()+interval '2 seconds',39.02,-104.8,8,2)",[van])
+assert.equal((await db.query('select staff_user_id from fleet_dispatch_tracking where tracker_id=$1',[van])).rows[0].staff_user_id,null)
+await db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[today,truck,charles])
+await db.query('select log_assigned_vehicle_meter($1,1503,$2,$2,$3)',[machine,charles,truck])
+await db.exec('set role authenticated')
+await assert.rejects(db.query('select set_fleet_vehicle_driver_day($1,$2,$3)',[today,truck,charles]),e=>e.code==='42501')
+await assert.rejects(db.query('select * from fleet_vehicle_driver_days'),e=>e.code==='42501')
 await db.exec('reset role'); await db.close()
 console.log('PASS: driver moves, unique active vehicle, base reuse, no-op saves, historical operator, validation and private access')

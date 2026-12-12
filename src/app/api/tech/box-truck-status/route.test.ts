@@ -60,6 +60,7 @@ beforeEach(() => {
     id: DAVID_CANVASS_USER_ID,
     staff: { id: 'david-staff-id', is_active: true },
   })
+  mocks.rpc.mockResolvedValue({ error: null })
   mocks.createClient.mockReturnValue({ from: mocks.from, rpc: mocks.rpc })
 })
 
@@ -73,7 +74,11 @@ it('limits the live arrival window to David and his assigned truck and job', asy
   const trackers = query(truck)
   const links = query(link)
   mocks.from.mockReturnValueOnce(trackers).mockReturnValueOnce(links)
-  mocks.rpc.mockImplementation(() => query(enRoute))
+  mocks.rpc.mockImplementation((name: string) =>
+    name === 'apply_fleet_vehicle_driver_day'
+      ? Promise.resolve({ error: null })
+      : query(enRoute),
+  )
 
   const response = await GET()
   expect(response.headers.get('Cache-Control')).toBe('private, no-store')

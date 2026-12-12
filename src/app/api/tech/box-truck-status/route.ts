@@ -34,6 +34,8 @@ export async function GET() {
 
   const db = createAdminClient()
   try {
+    const activation = await db.rpc('apply_fleet_vehicle_driver_day')
+    if (activation.error) throw activation.error
     const { data: truck, error } = await db
       .from('fleet_trackers')
       .select(

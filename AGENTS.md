@@ -339,3 +339,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - Serial flashing: wait for esptool to exit successfully and verify the flash hash before opening any serial monitor; concurrent port access can interrupt the transfer.
 
 - Fleet tracker names identify only the vehicle (Box Truck, Van); show the currently assigned technician separately and preserve historical trip operators.
+
+- Keep vehicle assignment controls tiny in the Operations header; plan vehicles beside each technician on each calendar date, with future choices isolated from today’s live driver and trip history.
