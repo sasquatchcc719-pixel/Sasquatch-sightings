@@ -1,0 +1,19 @@
+.portrait {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #458679;
+  border-radius: 26%;
+  background: radial-gradient(circle at 50% 30%, #72a496, #224a44 76%);
+}
+
+.portrait img {
+  position: absolute;
+  top: -22%;
+  left: 50%;
+  width: 320%;
+  max-width: none;
+  height: auto;
+  transform: translateX(-50%);
+}

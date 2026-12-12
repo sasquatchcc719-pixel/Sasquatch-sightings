@@ -31,8 +31,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { NavigationIconName } from '@/lib/admin-navigation'
+import { HarryAvatar } from './harry-avatar'
 
-const icons: Record<NavigationIconName, LucideIcon> = {
+type VectorIconName = Exclude<NavigationIconName, 'harry'>
+
+const icons: Record<VectorIconName, LucideIcon> = {
   award: Award,
   ban: Ban,
   'bar-chart': BarChart3,
@@ -64,7 +67,7 @@ const icons: Record<NavigationIconName, LucideIcon> = {
   users: Users,
 }
 
-export function getNavigationIcon(name: NavigationIconName): LucideIcon {
+export function getNavigationIcon(name: VectorIconName): LucideIcon {
   return icons[name]
 }
 import { createElement } from 'react'
@@ -76,5 +79,6 @@ export function NavigationIcon({
   name: NavigationIconName
   className?: string
 }) {
+  if (name === 'harry') return createElement(HarryAvatar, { className })
   return createElement(icons[name], { className })
 }

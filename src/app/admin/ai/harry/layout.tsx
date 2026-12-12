@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Bot, CalendarDays } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
+import { HarryAvatar } from '@/components/admin/harry-avatar'
 import { getUserWithRole } from '@/lib/auth'
 import { harryCalendarPath } from '@/lib/harry/routine-calendar'
 import styles from './routine-calendar/calendar.module.css'
@@ -17,9 +18,7 @@ export default async function HarryLayout({
     <div className={styles.shell}>
       <header className={styles.harryHeader}>
         <div className={styles.identity}>
-          <span className={styles.avatar}>
-            <Bot aria-hidden="true" size={22} />
-          </span>
+          <HarryAvatar className={styles.avatar} />
           <span>Harry</span>
         </div>
         <nav aria-label="Harry" className={styles.subnav}>

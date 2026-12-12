@@ -27,7 +27,11 @@
   letter-spacing: -0.025em;
 }
 
-.avatar,
+.avatar {
+  width: 46px;
+  height: 46px;
+}
+
 .setupIcon {
   display: grid;
   place-items: center;

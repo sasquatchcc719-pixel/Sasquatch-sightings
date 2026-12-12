@@ -30,6 +30,7 @@ export type NavigationIconName =
   | 'eye'
   | 'flask'
   | 'fuel'
+  | 'harry'
   | 'link'
   | 'mail'
   | 'map'
@@ -408,7 +409,7 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     name: 'Harry',
     href: '/admin/ai/harry',
     description: 'Harry’s routine calendar and scheduled work',
-    icon: 'bot',
+    icon: 'harry',
     homeSection: 'ai',
     active: 'prefix',
   },
