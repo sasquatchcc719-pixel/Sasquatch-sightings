@@ -347,3 +347,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - Keep the desktop Operations calendar in weekly view with Day and Month hidden; date selection must keep the week visible. Phones default to daily view.
 
 - For Echo widget layout changes, re-open saved APL and manifest, rebuild that version, deploy the hosted skill and wait for success, inspect the device’s UsagesInstalled packageVersion, and confirm the physical home card; Data Store delivery alone does not verify the visible layout.
+
+- For kitchen Echo or weather-station display changes, start with `docs/alexa/README.md`; extend the confirmed `FleetTemperatureMonitor` widget, preserve automatic refresh, and verify supported sizing before promising a larger home card.

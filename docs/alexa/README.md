@@ -1,0 +1,103 @@
+# Kitchen Echo widget: working baseline and update guide
+
+Saved December 11, 2026 after Charles found the replacement widget on the Echo's second widget page, after three or four old Box Truck copies. Start here for future vehicle or weather-station updates.
+
+## The working resource
+
+| Item                       | Value                                                        |
+| -------------------------- | ------------------------------------------------------------ |
+| Visible heading            | Vehicle temperatures                                         |
+| Widget package ID          | `FleetTemperatureMonitor`                                    |
+| Installed baseline version | `1.0.0`                                                      |
+| Skill                      | Sasquatch Property Monitor                                   |
+| Invocation                 | “Alexa, open sasquatch monitor”                              |
+| Skill ID                   | `amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792`       |
+| Stage / locale             | Development / en-US                                          |
+| Target                     | Alexa (Echo Show 21), the kitchen device                     |
+| Legacy resource            | `BoxTruckMonitor`; old single-vehicle copies remain separate |
+
+[Edit the working widget](https://developer.amazon.com/alexa/console/ask/displays/widget/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/dashboard?skillLocale=en_US#/resource/FleetTemperatureMonitor). [Hosted backend editor](https://developer.amazon.com/alexa/console/ask/editor/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/development/en_US).
+
+The new package's actual installation event was `Alexa.DataStore.PackageManager.UsagesInstalled`, `FleetTemperatureMonitor`, version `1.0.0`, location `FAVORITE`, at `2026-12-12T01:53:04Z` (December 11, 6:53 PM Mountain). Charles subsequently confirmed finding that new widget on the second page. Individual displayed numeric values were not separately dictated back. A real scheduled push after installation reported both probes fresh and device delivery successful.
+
+## Files and backups
+
+The portable, non-secret package is checked into this repository:
+
+```text
+docs/alexa/FleetTemperatureMonitor/
+  manifest.json
+  presentations/default.tpl
+  documents/document.json
+  datasources/default.json
+```
+
+`default.tpl` is an `APL_PRESENTATION` wrapper pointing to the document and datasource files. Do not paste raw APL into that wrapper. `src/lib/echo-show-widget-package.test.ts` checks the paths and both bindings. The neighboring `BoxTruckMonitor` folder is a legacy backup, not the resource to extend.
+
+Private recovery on this Mac:
+
+```text
+/Users/chuckdeezil/Documents/Codex/2026-12-11/echo-show-refresh/
+  confirmed-working-backup/
+  SasquatchPropertyMonitor/       # private Alexa-hosted Git checkout
+  automatic-delivery.log          # safe delivery evidence
+```
+
+The confirmed backup includes a fresh full skill-package export, hosted Lambda source, a Git bundle, archive checksums, and a recovery note. The Lambda source contains existing credentials: keep this backup private and out of the Sightings repository. Its hosted commit is `60fbf97227ca64f8267923477ffb7e83ad82c440`. The skill is also recoverable from its Amazon-hosted Git repository using the official ASK CLI; use the configured `echo-widget-repair` profile in `~/.ask/cli_config`. Never print that file or tokens. ASK CLI version used here: `2.30.7`.
+
+From a new empty private directory, these are the official recovery commands (export creates `skill-package/`; init creates a separate hosted project directory):
+
+```bash
+umask 077
+npx --yes --package ask-cli@2.30.7 ask smapi export-package \
+  --skill-id amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792 \
+  --stage development --profile echo-widget-repair
+npx --yes --package ask-cli@2.30.7 ask init \
+  --hosted-skill-id amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792 \
+  --profile echo-widget-repair
+```
+
+The first exports the package structure and current widget sources; the second retrieves the hosted Lambda repository as well. The authoring tool's **Export Code** download contains only document/datasource JSON, not the complete package or backend. If ASK authorization has expired or been revoked, renew the existing developer profile through Amazon; do not copy credentials into commands or this guide.
+
+## Automatic refresh
+
+Sightings sensor readings → authenticated Vercel cron → Alexa Data Store → home widget. The Echo does not need an open skill session or a tap to refresh.
+
+- Worker: `src/lib/echo-show-temperature.ts`.
+- Route: `src/app/api/cron/echo-show-temperature/route.ts`; every minute in `vercel.json`.
+- Namespace: `SasquatchPropertyMonitor`.
+- `boxTruck` → `DS_BoxTruck`; `van` → `DS_Van`.
+- Visible fields: `displayTemperature`, `displayLow`, `displayHigh`, `updatedLabel`, `alarmActive`, `alarmLabel`.
+- Missing values remain dashes; readings older than five minutes show last-known status and suppress old alarms.
+- Production secret names: `ECHO_SHOW_CLIENT_ID`, `ECHO_SHOW_CLIENT_SECRET`, `ECHO_SHOW_DEVICE_ID`, plus the existing cron authorization. The worker reads approved vehicle fields server-side; no GPS, customer records, jobs, or operators go to the widget.
+
+Ordinary sensor-value changes need only the scheduled Data Store push. Do not rebuild or reinstall to refresh readings. The older interactive/history Lambda still fetches only Box Truck; the cron supplies both vehicles. Preserve the existing Box Truck history action until its replacement is implemented.
+
+## Update the layout without repeating the installation loop
+
+1. Export the current cloud package before editing. Verify the working package ID is **FleetTemperatureMonitor**, not the old BoxTruckMonitor. Back up any changed backend privately.
+2. Edit `documents/document.json`, retain both Data Store bindings, and increment `manifest.version` from the currently exported version. Keep the existing package ID for ordinary updates. Save APL and manifest, re-open them, and verify the saved content.
+3. Build the skill model, then deploy the hosted skill and wait for success. In the console the relevant controls are **Build Model / Build skill**, then **Code → Deploy**. A backend Git push to hosted `master` also deploys that backend; check the hosted deployment status rather than assuming the push finished it.
+4. Check the selected physical target after changing Preview/Install mode. It must say **Alexa (Echo Show 21)**. The older **Living Room Show** entry is a different target.
+5. Preview is optional and does not load Data Store values. In this incident previews never appeared on the physical screen. Do not repeatedly send Preview or Install as a substitute for evidence.
+6. If a development package update needs installation, send **one** controlled install of the intended package/version. Inspect its real CloudWatch `UsagesInstalled` receipt. Repeated Install sends can create additional home cards.
+7. Ask Charles to check the new home card, including other widget pages. Confirm the heading, both vehicle rows and changing readings. An authoring preview, “Installation Simulated Successfully,” or Data Store HTTP 200 alone is insufficient.
+8. Check scheduled delivery logs for the matching device's successful result and freshness. Preserve missing/stale/error behavior. Save the exact non-secret package in Git, run the package test and relevant worker tests, then commit/push main and verify the production release for Sightings changes.
+
+The successful recovery sequence here was: save/build a separate blank resource with the two-vehicle document → deploy the skill → install **FleetTemperatureMonitor 1.0.0** once → verify its actual receipt → locate the new card on the second widget page. Merely incrementing the legacy resource to 1.0.5/1.0.6 did not visibly replace old cards. The exact reason those old instances retained their layout is not established; do not describe it as a proven cache bug or assume deployment alone solved it.
+
+## Diagnosis and duplicate cleanup
+
+CloudWatch log group: `/aws/lambda/f1ee2703-38be-4931-bc35-20d592b79792`, us-east-1. Open it from the hosted editor's **CloudWatch Logs** control. Search recent events for the package ID or `Widget package context`; set a recent time range to avoid scanning historical installs first.
+
+The small hosted request interceptor records request type, package IDs/version if provided, and a shortened SHA-256 device fingerprint. Compare that fingerprint locally with the configured target without exposing raw IDs. Physical requests here listed the package ID but omitted `packageVersion`; the installation receipt provided version proof. A tap on an existing home card triggers useful evidence. The user only needs to open it and reply in this chat; there is no text-entry step on the Echo.
+
+Keep the new **Vehicle temperatures** card. The old **Box Truck** cards can be removed from the physical widget panel after confirming the desired card. Do not delete the old skill history backend or remove Data Store objects as duplicate cleanup. No remote home-card cleanup control was established in this session.
+
+## Next: a larger property and weather dashboard
+
+Charles wants substantial further updates to this card, including a much larger view containing the weather-station data. Preserve that requirement. Planned readings include outdoor temperature, humidity, wind, pressure and precipitation, with property/vehicle temperatures retained where useful. See [property monitoring context](../PROPERTY-MONITORING-DISPLAYS.md) for the Pi, greenhouse/shed plans and hardware order; existing weather-station fixture values are not verified sensor data.
+
+Before designing a larger home card, check current device/platform sizing support. Amazon's [APL package reference](https://developer.amazon.com/en-US/docs/alexa/alexa-presentation-language/apl-package-reference.html) currently documents `WIDGET_M` as the accepted publishing viewport; changing the authoring simulator size does not establish a larger native widget slot. Plan an expanded full-screen APL dashboard opened from the card if the desired home-card size is unavailable. Do not promise a larger native card before testing it on this Echo.
+
+Extend the approved read-only server-side producer and explicit Data Store bindings for real weather readings, with timestamps, units and stale/unavailable states. Keep it independent of Sightings' Operations weather card: changes there do not automatically change this native Alexa widget. The console also reports an Alexa-hosted migration deadline of March 2027; retain the source and plan that backend migration before the deadline rather than rebuilding this card from old starter files.
