@@ -1,0 +1,35 @@
+{
+  "manifest": {
+    "id": "BoxTruckMonitor",
+    "version": "1.0.5",
+    "installStateChanges": "INFORM",
+    "updateStateChanges": "AUTOMATIC",
+    "presentationDefinitions": [
+      {
+        "url": "presentations/default.tpl"
+      }
+    ],
+    "appliesTo": "${viewport.mode == 'HUB'}"
+  },
+  "packageVersion": "1.0",
+  "packageType": "APL_PACKAGE",
+  "publishingInformation": {
+    "schemaVersion": "1.0",
+    "locales": {
+      "en-US": [
+        {
+          "targetViewport": "WIDGET_M",
+          "metadata": {
+            "name": "Vehicle Temperatures",
+            "description": "Private live temperatures for the Sasquatch box truck and van.",
+            "keywords": ["box truck", "temperature"],
+            "iconUri": "https://sightings.sasquatchcarpet.com/apple-touch-icon.png",
+            "previews": [
+              "https://d3ozx4qyxcxwzd.cloudfront.net/default_preview.png"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

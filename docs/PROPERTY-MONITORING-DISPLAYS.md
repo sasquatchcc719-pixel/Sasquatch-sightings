@@ -11,7 +11,7 @@ The kitchen uses a native private Alexa skill/widget, **Box Truck Temperature**,
 - Development-stage, Alexa-hosted Node.js, `ask-sdk-core`.
 - Authoritative backend is **lambda/index.js in Amazon’s hosted editor**. Do not paste backend code into package.json.
 - [Backend editor](https://developer.amazon.com/alexa/console/ask/editor/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/development/en_US).
-- Widget resource/package: `BoxTruckMonitor`; last historically verified version **1.0.4**.
+- Widget resource/package: `BoxTruckMonitor`; version **1.0.5** adds Van alongside Box Truck (December 11, 2026).
 - [Widget editor](https://developer.amazon.com/alexa/console/ask/displays/widget/amzn1.ask.skill.f1ee2703-38be-4931-bc35-20d592b79792/dashboard?skillLocale=en_US#/resource/BoxTruckMonitor).
 - CloudWatch log group `/aws/lambda/f1ee2703-38be-4931-bc35-20d592b79792`, region `us-east-1`.
 - Features: 24-hour, 7-day, 30-day temperature charts, 31°F line, red below-threshold segments, FREEZE ALARM. Existing historical Telegram rule: alarm ≤31°F, recovery33°F; the newer Van sensor has its own33°F limit in Sightings.
@@ -23,9 +23,21 @@ The widget reads the Alexa Data Store namespace `SasquatchPropertyMonitor`, key 
 
 The recovered backend calls refreshBoxTruck only on install, launch/temperature intent, or widget tap. It fetches Sightings and sends a PUT_OBJECT to the current skill user ID. There is no recovered background producer, explaining why opening the card refreshes its home-screen value. `updateStateChanges: AUTOMATIC` updates the package, not sensor data.
 
-The fix requires regular server-side Data Store pushes, independent of skill sessions, using the existing `alexa::datastore` authorization and a registered skill user/device target. Persist the authenticated installation target; bound offline delivery retries and surface stale/error status. Guard null readings explicitly—Number(null) must never produce a false0°F reading.
+The fix requires regular server-side Data Store pushes, independent of skill sessions, using the existing `alexa::datastore` authorization and a registered skill user/device target. Persist the authenticated installation target; bound offline delivery retries and surface stale/error status. Guard null readings explicitly—Number(null) must never produce a false 0°F reading.
 
 [Amazon Data Store API](https://developer.amazon.com/en-US/docs/alexa/alexa-presentation-language/data-store-rest-api-reference.html) supports out-of-session USER/DEVICES targets. [Widget data guidance](https://developer.amazon.com/en-US/docs/alexa/alexa-presentation-language/about-widgets-and-apl.html) describes regular updates. No Alexa notification permission is needed just to refresh widget data; the user chose existing Telegram alerts.
+
+### Background refresh (December 11, 2026)
+
+Sightings now runs `/api/cron/echo-show-temperature` every minute through Vercel Cron. The route requires `CRON_SECRET`; `src/lib/echo-show-temperature.ts` reads only enabled **Box Truck** and **Van** probe temperatures, timestamps and alarm limits through the existing server-side database client. It sends two `PUT_OBJECT` commands in namespace `SasquatchPropertyMonitor`, keys `boxTruck` and `van`. No GPS, jobs, customer data or operator assignments are sent.
+
+The target device was discovered through an authenticated skill invocation and a successful Data Store dispatch; Charles confirmed the kitchen home card changed to 43.1°F without opening it. Production Secrets `ECHO_SHOW_CLIENT_ID`, `ECHO_SHOW_CLIENT_SECRET`, `ECHO_SHOW_DEVICE_ID` persist the existing skill credential and that one compatible Echo target. The worker targets `DEVICES`, not every device on the household account. Device/account IDs and credentials stay out of Git and normal logs.
+
+Data Store HTTP 200 alone is not delivery: inspect the matching device's result. The worker reports delivered, pending or failed separately. Offline commands expire after 30 seconds; later cron runs fetch fresh readings. Probe readings older than 5 minutes show Last known and suppress old alarms. Source failures show an unavailable status; missing values stay dashes, never false 0°F.
+
+The native widget is still package ID `BoxTruckMonitor`, now labeled **Vehicle Temperatures**. Version1.0.5 binds `DS_BoxTruck` and `DS_Van` directly to the two Data Store objects. It has separate temperatures, freshness labels and alarm limits, plus the existing **Box truck history** action. That history still uses the original Alexa-hosted backend. Current non-secret widget source is checked in under `docs/alexa/BoxTruckMonitor/`; do not replace the backend with a starter ZIP. Ordinary sensor refresh requires neither opening the skill nor rebuilding the widget.
+
+The Alexa console banner reports the hosted-skill migration deadline as March 2027; migrating the remaining history/voice Lambda is a separate follow-up.
 
 ### Narrow cloud feed
 

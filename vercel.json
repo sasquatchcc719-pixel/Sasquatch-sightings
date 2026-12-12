@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/echo-show-temperature",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/publishing",
       "schedule": "* * * * *"
     },
