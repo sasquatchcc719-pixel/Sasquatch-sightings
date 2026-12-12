@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import {
   isPermanentFailure,
@@ -628,6 +628,58 @@ async function buildQBInvoiceBody(
   return body
 }
 
+async function qbUsesCustomInvoiceNumbers(auth: {
+  realmId: string
+  accessToken: string
+}): Promise<boolean> {
+  const res = await qbFetch(
+    auth.realmId,
+    auth.accessToken,
+    '/preferences?minorversion=65',
+  )
+  if (!res.ok)
+    throw new Error(
+      `QB invoice numbering preference lookup failed: HTTP ${res.status}`,
+    )
+  const data = await res.json()
+  const custom = data.Preferences?.SalesFormsPrefs?.CustomTxnNumbers
+  if (typeof custom !== 'boolean')
+    throw new Error('QB invoice numbering preference unavailable')
+  return custom
+}
+
+function customQBInvoiceNumber(requestId: string): string {
+  // QuickBooks limits DocNumber to 21 characters. The letter at the end
+  // keeps this outside the numeric sequences used for manual invoices.
+  const digest = createHash('sha256').update(requestId).digest('hex')
+  return `SQ-${digest.slice(0, 17).toUpperCase()}S`
+}
+
+async function qbInvoiceNumberBelongsToAnother(
+  auth: { realmId: string; accessToken: string },
+  docNumber: string,
+  marker: string,
+): Promise<boolean> {
+  const query = encodeURIComponent(
+    `SELECT * FROM Invoice WHERE DocNumber = '${qbEscape(docNumber)}'`,
+  )
+  const res = await qbFetch(
+    auth.realmId,
+    auth.accessToken,
+    `/query?query=${query}&minorversion=65`,
+  )
+  if (!res.ok)
+    throw new Error(`QB invoice number lookup failed: HTTP ${res.status}`)
+  const data = await res.json()
+  const invoices: QBInvoice[] = data.QueryResponse?.Invoice ?? []
+  return (
+    invoices.length > 0 &&
+    invoices.every(
+      (invoice) => !(invoice.PrivateNote || '').split(/\r?\n/).includes(marker),
+    )
+  )
+}
+
 export async function createQBInvoice(
   params: QBInvoiceDetails & {
     invoiceId: string
@@ -657,10 +709,8 @@ export async function createQBInvoice(
   const existing = await findExisting()
   if (existing) return existing
 
+  const customNumbers = await qbUsesCustomInvoiceNumbers(auth)
   const body = await buildQBInvoiceBody(auth, params)
-  // QuickBooks owns its number sequence. AUTO_GENERATE also works when
-  // custom transaction numbers are enabled.
-  body.DocNumber = 'AUTO_GENERATE'
   body.PrivateNote = [
     params.invoiceNumber == null
       ? 'Sightings invoice'
@@ -668,37 +718,55 @@ export async function createQBInvoice(
     marker,
   ].join('\n')
 
-  const res = await qbFetch(
-    auth.realmId,
-    auth.accessToken,
-    `/invoice?minorversion=65&requestid=${encodeURIComponent(requestId)}`,
-    { method: 'POST', body: JSON.stringify(body) },
-  )
-  if (!res.ok) {
-    const tid = res.headers.get('intuit_tid') || 'unknown'
-    const detail = await readQBErrorDetail(res)
-    if (/Duplicate Request ID/i.test(detail || '')) {
-      const found = await findExisting()
-      if (found) return found
-      throw new Error('QB invoice write is awaiting confirmation')
-    }
-    throw new Error(
-      `QB create invoice failed: ${res.status} (tid: ${tid}) ${detail || ''}`,
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const writeKey = attempt === 0 ? requestId : `${requestId}-${attempt}`
+    const docNumber = customNumbers ? customQBInvoiceNumber(writeKey) : null
+    if (docNumber) body.DocNumber = docNumber
+
+    const res = await qbFetch(
+      auth.realmId,
+      auth.accessToken,
+      `/invoice?minorversion=65&requestid=${encodeURIComponent(writeKey)}`,
+      { method: 'POST', body: JSON.stringify(body) },
     )
+    if (!res.ok) {
+      const tid = res.headers.get('intuit_tid') || 'unknown'
+      const detail = await readQBErrorDetail(res)
+      if (
+        /Duplicate Request ID|Duplicate Document Number/i.test(detail || '')
+      ) {
+        const found = await findExisting()
+        if (found) return found
+        if (
+          docNumber &&
+          (await qbInvoiceNumberBelongsToAnother(auth, docNumber, marker))
+        )
+          continue
+        throw new Error('QB invoice write is awaiting confirmation')
+      }
+      throw new Error(
+        `QB create invoice failed: ${res.status} (tid: ${tid}) ${detail || ''}`,
+      )
+    }
+
+    const { Invoice: invoice }: { Invoice?: QBInvoice } = await res.json()
+    if (
+      !invoice?.Id ||
+      invoice.CustomerRef?.value !== params.qbCustomerId ||
+      !(invoice.PrivateNote || '').split(/\r?\n/).includes(marker) ||
+      isVoidedQBInvoice(invoice) ||
+      (docNumber !== null && invoice.DocNumber !== docNumber)
+    ) {
+      throw new Error(
+        'QB invoice needs reconciliation: create response did not confirm ownership and numbering',
+      )
+    }
+    return String(invoice.Id)
   }
 
-  const { Invoice: invoice }: { Invoice?: QBInvoice } = await res.json()
-  if (
-    !invoice?.Id ||
-    invoice.CustomerRef?.value !== params.qbCustomerId ||
-    !(invoice.PrivateNote || '').split(/\r?\n/).includes(marker) ||
-    isVoidedQBInvoice(invoice)
-  ) {
-    throw new Error(
-      'QB invoice needs reconciliation: create response did not confirm ownership',
-    )
-  }
-  return String(invoice.Id)
+  throw new Error(
+    'QB invoice needs reconciliation: all generated document numbers are already in use',
+  )
 }
 
 // Resolves a QuickBooks Item ref for an invoice line. Prefers the cached

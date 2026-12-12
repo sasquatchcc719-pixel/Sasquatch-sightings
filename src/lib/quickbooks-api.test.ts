@@ -50,10 +50,16 @@ function invoices(...rows: unknown[]): Response {
   return response({ QueryResponse: { Invoice: rows } })
 }
 
-function createdInvoice(body: { PrivateNote: string }) {
+function numberingPreferences(custom: boolean): Response {
+  return response({
+    Preferences: { SalesFormsPrefs: { CustomTxnNumbers: custom } },
+  })
+}
+
+function createdInvoice(body: { DocNumber?: string; PrivateNote: string }) {
   return {
     Id: '7500',
-    DocNumber: '7501',
+    DocNumber: body.DocNumber || '7501',
     CustomerRef: customer,
     PrivateNote: body.PrivateNote,
   }
@@ -63,8 +69,9 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
 
 describe('QuickBooks invoice creation', () => {
-  it('syncs a legacy collision using a QuickBooks-assigned number and keeps the Sightings reference', async () => {
+  it('syncs a legacy collision with a stable custom number and keeps the Sightings reference', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/preferences?')) return numberingPreferences(true)
       if (!init?.method) {
         expect(decodeURIComponent(url)).toContain("CustomerRef = '969'")
         return invoices(oldOwner)
@@ -72,7 +79,7 @@ describe('QuickBooks invoice creation', () => {
 
       const body = JSON.parse(String(init.body))
       expect(body).toMatchObject({
-        DocNumber: 'AUTO_GENERATE',
+        DocNumber: expect.stringMatching(/^SQ-[A-F0-9]{17}S$/),
         PrivateNote:
           'Sightings invoice #19068\nSightings sync key: si-i-sightings-invoice',
       })
@@ -84,12 +91,13 @@ describe('QuickBooks invoice creation', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(createQBInvoice(params)).resolves.toBe('7500')
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('sets Net 45 for a monthly invoice and uses a separate request key', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const decoded = decodeURIComponent(url)
+      if (url.includes('/preferences?')) return numberingPreferences(false)
       if (decoded.includes('SELECT * FROM Invoice')) return invoices()
       if (decoded.includes("SELECT * FROM Term WHERE Name = 'Net 45'")) {
         return response({
@@ -101,6 +109,7 @@ describe('QuickBooks invoice creation', () => {
 
       const body = JSON.parse(String(init?.body))
       expect(new URL(url).searchParams.get('requestid')).toBe('si-b-batch-key')
+      expect(body).not.toHaveProperty('DocNumber')
       expect(body).toMatchObject({
         TxnDate: '2026-09-15',
         DueDate: '2026-10-30',
@@ -123,7 +132,8 @@ describe('QuickBooks invoice creation', () => {
 
   it('recovers an invoice from its private marker after the create response is lost', async () => {
     let saved: ReturnType<typeof createdInvoice> | undefined
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/preferences?')) return numberingPreferences(true)
       if (!init?.method) return saved ? invoices(saved) : invoices()
       saved = createdInvoice(JSON.parse(String(init.body)))
       throw new Error('Connection reset')
@@ -144,6 +154,7 @@ describe('QuickBooks invoice creation', () => {
     const createKeys = new Set<string>()
     const writes: string[] = []
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/preferences?')) return numberingPreferences(true)
       if (!init?.method) return saved ? invoices(saved) : invoices()
       const key = new URL(url).searchParams.get('requestid')!
       if (createKeys.has(key)) {
@@ -169,10 +180,53 @@ describe('QuickBooks invoice creation', () => {
     expect(writes).toEqual(['si-i-stable-key'])
   })
 
-  it('does not link an unrelated invoice named in a duplicate fault', async () => {
+  it('switches to a deterministic alternate only after confirming another invoice owns the number', async () => {
+    const posted: Array<{ docNumber: string; requestId: string | null }> = []
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/preferences?')) return numberingPreferences(true)
+      const decoded = decodeURIComponent(url)
+      if (decoded.includes('WHERE CustomerRef')) return invoices()
+      if (decoded.includes('WHERE DocNumber')) {
+        expect(decoded).toContain(posted[0].docNumber)
+        return invoices({ ...oldOwner, DocNumber: posted[0].docNumber })
+      }
+      const body = JSON.parse(String(init?.body))
+      posted.push({
+        docNumber: body.DocNumber,
+        requestId: new URL(url).searchParams.get('requestid'),
+      })
+      if (posted.length === 1) {
+        return response(
+          {
+            Fault: {
+              Error: [
+                {
+                  Message: 'Duplicate Document Number Error',
+                  Detail: `DocNumber=${body.DocNumber} is assigned to TxnType=Invoice with TxnId=7428`,
+                },
+              ],
+            },
+          },
+          400,
+        )
+      }
+      return response({ Invoice: createdInvoice(body) })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(createQBInvoice(params)).resolves.toBe('7500')
+    expect(posted.map((x) => x.requestId)).toEqual([
+      'si-i-sightings-invoice',
+      'si-i-sightings-invoice-1',
+    ])
+    expect(posted[0].docNumber).not.toBe(posted[1].docNumber)
+  })
+
+  it('waits if a duplicate fault cannot be corroborated by a QuickBooks read', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(invoices())
+      .mockResolvedValueOnce(numberingPreferences(true))
       .mockResolvedValueOnce(
         response(
           {
@@ -180,8 +234,7 @@ describe('QuickBooks invoice creation', () => {
               Error: [
                 {
                   Message: 'Duplicate Document Number Error',
-                  Detail:
-                    'DocNumber=SASQ-19068 is assigned to TxnType=Invoice with TxnId=7428',
+                  Detail: 'QuickBooks named TxnId=7428 in the error',
                 },
               ],
             },
@@ -189,11 +242,14 @@ describe('QuickBooks invoice creation', () => {
           400,
         ),
       )
+      .mockResolvedValueOnce(invoices())
+      .mockResolvedValueOnce(invoices())
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(createQBInvoice(params)).rejects.toThrow(
-      'Duplicate Document Number',
+      'awaiting confirmation',
     )
+    expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 
   it('flags an unlinked legacy invoice for the same customer without creating a duplicate', async () => {
