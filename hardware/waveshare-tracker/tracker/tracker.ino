@@ -894,6 +894,10 @@ void loop() {
     nextPostMs = 0;
   }
   hadInternet = internetReady();
+  // A parked five-minute deadline must not survive resumed movement. Keep
+  // normal retry backoff and avoid extra sends from stop/start GPS jitter.
+  if (ReportingPolicy::shouldAdvanceMovingUpload(millis(), lastHeartbeatMs, nextPostMs,
+      freshFix() && currentFix.speedMps > 0.5, failures > 0)) nextPostMs = millis();
   if (internetReady() && int32_t(millis() - nextPostMs) >= 0) postTelemetry();
   if (millis() - lastStatusMs >= 10000) { lastStatusMs = millis(); printStatus(); }
 #ifndef SASQUATCH_LILYGO_SIM7670G_S3

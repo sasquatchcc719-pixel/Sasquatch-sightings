@@ -17,6 +17,12 @@ inline uint32_t uploadIntervalMs(bool moving, bool backlog) {
   return moving ? MOVING_UPLOAD_INTERVAL_MS : PARKED_UPLOAD_INTERVAL_MS;
 }
 
+inline bool shouldAdvanceMovingUpload(uint32_t now, uint32_t lastUpload,
+                                     uint32_t nextUpload, bool moving, bool retrying) {
+  return moving && !retrying && now - lastUpload >= MOVING_UPLOAD_INTERVAL_MS &&
+    int32_t(nextUpload - now) > 0;
+}
+
 inline bool otaCheckDue(uint32_t now, uint32_t lastCheck) {
   return !lastCheck || now - lastCheck >= OTA_CHECK_INTERVAL_MS;
 }
