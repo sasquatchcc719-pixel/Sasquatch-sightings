@@ -151,6 +151,30 @@ describe('responsive calendar defaults', () => {
     },
   )
 
+  it('keeps weekly view in a desktop window narrower than a phone breakpoint', async () => {
+    vi.stubGlobal('innerWidth', 550)
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query) =>
+        ({
+          matches:
+            query.includes('max-width') && !query.includes('pointer: coarse'),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
+    mockSchedule(1, [])
+    render(<OperationsSchedule />)
+    await screen.findByRole('group', { name: 'Staff filter' })
+
+    expect(screen.getByRole('button', { name: /^week$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(
+      screen.queryByRole('button', { name: /^day$/i }),
+    ).not.toBeInTheDocument()
+  })
+
   it('returns to weekly when the viewport changes from phone to desktop', async () => {
     const addEventListener = vi.fn()
     vi.mocked(window.matchMedia).mockReturnValue({
@@ -614,7 +638,12 @@ describe('collapsible weekend schedule', () => {
       const grid = container.querySelector(
         '[style*="grid-template-columns"]',
       ) as HTMLElement
-      expect(grid.style.minWidth).toBe('1534px')
+      const expandedDay = 'minmax(0, 1fr)'
+      const collapsedDay = 'clamp(36px, 5%, 56px)'
+      const weekdays = `repeat(5, ${expandedDay})`
+      const collapsedWeek = `72px ${collapsedDay} ${weekdays} ${collapsedDay}`
+      expect(grid.style.minWidth).toBe('')
+      expect(grid.style.gridTemplateColumns).toBe(collapsedWeek)
       expect(
         screen.getByRole('button', { name: 'Open Sunday' }),
       ).toBeInTheDocument()
@@ -629,7 +658,9 @@ describe('collapsible weekend schedule', () => {
       )
 
       fireEvent.click(screen.getByRole('button', { name: 'Open Saturday' }))
-      expect(grid.style.minWidth).toBe('1748px')
+      expect(grid.style.gridTemplateColumns).toBe(
+        `72px ${collapsedDay} ${weekdays} ${expandedDay}`,
+      )
       expect(
         screen.getByRole('button', { name: 'Collapse Saturday' }),
       ).toHaveAttribute('aria-expanded', 'true')
@@ -641,14 +672,18 @@ describe('collapsible weekend schedule', () => {
       ).toBe(Math.max(staffCount, 1))
 
       fireEvent.click(screen.getByRole('button', { name: 'Open Sunday' }))
-      expect(grid.style.minWidth).toBe('1962px')
+      expect(grid.style.gridTemplateColumns).toBe(
+        `72px ${expandedDay} ${weekdays} ${expandedDay}`,
+      )
       fireEvent.click(screen.getByRole('button', { name: 'Collapse Saturday' }))
-      expect(grid.style.minWidth).toBe('1748px')
+      expect(grid.style.gridTemplateColumns).toBe(
+        `72px ${expandedDay} ${weekdays} ${collapsedDay}`,
+      )
       expect(
         screen.getByRole('button', { name: 'Collapse Sunday' }),
       ).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Collapse Sunday' }))
-      expect(grid.style.minWidth).toBe('1534px')
+      expect(grid.style.gridTemplateColumns).toBe(collapsedWeek)
       fireEvent.click(
         screen.getByTitle('1 on Saturday — click to open the day'),
       )

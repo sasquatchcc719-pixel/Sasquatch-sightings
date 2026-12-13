@@ -491,7 +491,7 @@ export function OperationsSchedule({
   )
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)')
+    const mq = window.matchMedia('(max-width: 639px) and (pointer: coarse)')
     setIsMobile(mq.matches)
     const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches)
     mq.addEventListener('change', handler)
@@ -3295,6 +3295,8 @@ export function OperationsSchedule({
                 const dayLanes = visibleStaff
                 const dayColumnMinimum =
                   dayLanes.length <= 1 ? 0 : isMobile ? 220 : 400
+                const collapsedWeekend = 'clamp(36px, 5%, 56px)'
+                const calendarDay = 'minmax(0, 1fr)'
                 return (
                   <div
                     className="grid"
@@ -3302,11 +3304,7 @@ export function OperationsSchedule({
                       gridTemplateColumns:
                         view === 'day'
                           ? `72px repeat(${Math.max(dayLanes.length, 1)}, minmax(${dayColumnMinimum}px, 1fr))`
-                          : `72px ${sundayOpen ? 'minmax(270px, 1fr)' : '56px'} repeat(5, minmax(270px, 1fr)) ${saturdayOpen ? 'minmax(270px, 1fr)' : '56px'}`,
-                      minWidth:
-                        view === 'day'
-                          ? undefined
-                          : `${72 + 5 * 270 + (sundayOpen ? 270 : 56) + (saturdayOpen ? 270 : 56)}px`,
+                          : `72px ${sundayOpen ? calendarDay : collapsedWeekend} repeat(5, ${calendarDay}) ${saturdayOpen ? calendarDay : collapsedWeekend}`,
                     }}
                   >
                     <div
@@ -3482,7 +3480,10 @@ export function OperationsSchedule({
                                     })}
                                   </span>
                                   {dayTotal > 0 && (
-                                    <span className="text-[10px] font-semibold text-green-700">
+                                    <span
+                                      className="max-w-full truncate text-[10px] font-semibold text-green-700"
+                                      title={`$${dayTotal.toFixed(0)}`}
+                                    >
                                       ${dayTotal.toFixed(0)}
                                     </span>
                                   )}
@@ -3494,10 +3495,10 @@ export function OperationsSchedule({
                           return (
                             <div
                               key={dk}
-                              className="border-b border-slate-200 bg-slate-100 p-3"
+                              className="@container flex min-w-0 flex-col overflow-hidden border-b border-slate-200 bg-slate-100 px-1.5 py-2 sm:px-2 xl:p-3"
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium tracking-[0.2em] text-slate-500 uppercase">
+                              <div className="flex flex-wrap items-center justify-between gap-x-1">
+                                <span className="text-[10px] font-medium tracking-wide text-slate-500 uppercase @min-[9rem]:text-xs @min-[9rem]:tracking-[0.2em]">
                                   {WEEKDAY_LABELS[date.getDay()]}
                                 </span>
                                 {view === 'week' &&
@@ -3514,8 +3515,8 @@ export function OperationsSchedule({
                                     </button>
                                   )}
                               </div>
-                              <div className="mt-1 flex items-baseline justify-between gap-2">
-                                <span className="text-lg font-semibold text-slate-700">
+                              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                                <span className="text-sm font-semibold text-slate-700 @min-[9rem]:text-lg">
                                   {date.toLocaleDateString('en-US', {
                                     month: 'short',
                                     day: 'numeric',
@@ -3523,13 +3524,16 @@ export function OperationsSchedule({
                                 </span>
                                 <CalendarWeather date={dk} />
                                 {dayTotal > 0 && (
-                                  <span className="text-sm font-semibold text-green-700">
+                                  <span
+                                    className="max-w-full truncate text-xs font-semibold text-green-700 @min-[9rem]:text-sm"
+                                    title={`$${dayTotal.toFixed(2)}`}
+                                  >
                                     ${dayTotal.toFixed(2)}
                                   </span>
                                 )}
                               </div>
                               {staffList.length > 0 && (
-                                <div className="mt-2 flex gap-1">
+                                <div className="mt-auto flex flex-wrap gap-1 pt-2">
                                   {visibleStaff.map((staff) => {
                                     const open = isStaffOpenForDate(
                                       staff.id,
@@ -3543,7 +3547,7 @@ export function OperationsSchedule({
                                     return (
                                       <div
                                         key={staff.id}
-                                        className="flex min-w-0 flex-1 items-center gap-1"
+                                        className="flex min-w-0 flex-1 basis-24 items-center gap-1 @max-[7rem]:flex-col @max-[7rem]:items-stretch @max-[7rem]:[&>select]:max-w-full"
                                       >
                                         <button
                                           type="button"
@@ -3554,7 +3558,7 @@ export function OperationsSchedule({
                                               dk,
                                             )
                                           }
-                                          className="flex-1 truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm transition hover:opacity-80 active:scale-95"
+                                          className="min-w-0 flex-1 truncate rounded-full px-1 py-0.5 text-[10px] font-semibold text-white shadow-sm transition hover:opacity-80 active:scale-95 @min-[9rem]:px-2"
                                           style={{
                                             backgroundColor: open
                                               ? color

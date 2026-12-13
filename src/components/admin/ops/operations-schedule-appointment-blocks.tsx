@@ -363,7 +363,7 @@ export function AppointmentBlocks({
         data-appointment-block
         data-appointment-id={appointment.id}
         data-warranty-appointment={isWarranty ? 'true' : undefined}
-        className={`absolute flex flex-col overflow-hidden rounded-2xl border text-xs text-slate-900 shadow-sm transition ${blockTone} ${isDragging ? 'opacity-40' : 'hover:shadow-md'} ${isPointerDraggingThis ? 'pointer-events-none' : ''} ${focusedAppointmentId === appointment.id ? 'ring-4 ring-amber-400/60 ring-offset-2' : ''}`}
+        className={`@container absolute flex flex-col overflow-hidden rounded-2xl border text-xs text-slate-900 shadow-sm transition ${blockTone} ${isDragging ? 'opacity-40' : 'hover:shadow-md'} ${isPointerDraggingThis ? 'pointer-events-none' : ''} ${focusedAppointmentId === appointment.id ? 'ring-4 ring-amber-400/60 ring-offset-2' : ''}`}
         style={{
           top: placement.top + 6,
           height: placement.height - 8,
@@ -396,7 +396,7 @@ export function AppointmentBlocks({
           onPointerUp={(event) => void onMovePointerUp(event)}
           onPointerCancel={(event) => void onMovePointerUp(event)}
           style={{ touchAction: 'none' }}
-          className="flex shrink-0 cursor-grab touch-none items-center gap-1.5 border-b border-black/5 bg-black/[0.03] px-2 py-1 active:cursor-grabbing"
+          className="flex shrink-0 cursor-grab touch-none items-center gap-1.5 border-b border-black/5 bg-black/[0.03] px-2 py-1 active:cursor-grabbing @max-[7rem]:gap-0.5 @max-[7rem]:px-1"
           title={`Drag ${customerLabel} to move start time`}
         >
           <GripVertical className="h-4 w-4 shrink-0 text-slate-500 sm:h-3.5 sm:w-3.5" />
@@ -439,7 +439,7 @@ export function AppointmentBlocks({
                 if (staffIndex < 0) return null
                 return (
                   <span
-                    className="ml-auto shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold text-white"
+                    className="ml-auto shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold text-white @max-[7rem]:hidden"
                     style={{
                       backgroundColor:
                         STAFF_LANE_COLORS[
@@ -518,7 +518,7 @@ export function AppointmentBlocks({
           {!isWarranty && !isEstimate ? (
             <>
               <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1.5">
-                <span className="shrink-0 font-semibold text-slate-700 tabular-nums">
+                <span className="max-w-full shrink-0 font-semibold text-slate-700 tabular-nums">
                   {placement.startLabel} - {placement.endLabel}
                 </span>
                 {appointment.is_repeat_customer ? (
