@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Loader2,
+  MessageSquarePlus,
   Pencil,
   Phone,
   Search,
@@ -29,6 +30,7 @@ import { CityQuickPick } from './city-quick-pick'
 import { nextZipForCityPick } from '@/lib/ops/service-cities'
 import { CustomerDeleteControl } from './customer-delete-control'
 import { CustomerBlacklistControl } from './customer-blacklist-control'
+import { CustomerSmsOptIns } from './customer-sms-opt-ins'
 
 type CustomerAddress = {
   id: string
@@ -205,10 +207,13 @@ function formatJobAddress(
 export function CustomersDirectory({
   canDeleteCustomers = false,
   canManageBlacklist = false,
+  canManageSmsOptIns = false,
 }: {
   canDeleteCustomers?: boolean
   canManageBlacklist?: boolean
+  canManageSmsOptIns?: boolean
 }) {
+  const [showSmsOptIns, setShowSmsOptIns] = useState(false)
   const [searching, setSearching] = useState(true)
   const [completedQuery, setCompletedQuery] = useState<string | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
@@ -392,9 +397,26 @@ export function CustomersDirectory({
               service addresses used by New Job.
             </p>
           </div>
-          <Button asChild size="sm">
-            <Link href="/admin/operations/new-job">New Job</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canManageSmsOptIns && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-expanded={showSmsOptIns}
+                aria-controls={
+                  showSmsOptIns ? 'customer-sms-opt-ins' : undefined
+                }
+                onClick={() => setShowSmsOptIns((open) => !open)}
+              >
+                <MessageSquarePlus className="size-4" aria-hidden="true" />
+                Bulk SMS opt-in
+              </Button>
+            )}
+            <Button asChild size="sm">
+              <Link href="/admin/operations/new-job">New Job</Link>
+            </Button>
+          </div>
         </div>
 
         <div className="mt-4">
@@ -419,6 +441,8 @@ export function CustomersDirectory({
           </div>
         </div>
       </Card>
+
+      {canManageSmsOptIns && showSmsOptIns && <CustomerSmsOptIns />}
 
       {error && !searchPending ? (
         <Card className="border-destructive/30 bg-destructive/10 text-destructive p-4 text-sm">

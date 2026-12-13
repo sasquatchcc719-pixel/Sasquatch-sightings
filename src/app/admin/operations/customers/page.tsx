@@ -12,6 +12,9 @@ export default async function CustomersPage() {
     <CustomersDirectory
       canDeleteCustomers={user.role === 'admin' || user.role === 'owner'}
       canManageBlacklist={user.role === 'admin' || user.role === 'owner'}
+      canManageSmsOptIns={
+        user.role === 'owner' && Boolean(user.staff?.is_active)
+      }
     />
   )
 }
