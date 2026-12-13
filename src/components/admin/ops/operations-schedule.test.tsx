@@ -236,6 +236,94 @@ describe('responsive calendar defaults', () => {
   })
 })
 
+it('colors service cards independently by lead source and booking channel', async () => {
+  const service = {
+    ...saturdayJob,
+    kind: 'service',
+    restoration_project_id: null,
+    appointment_date: '2026-09-08',
+    end_time: '12:00:00',
+  }
+  mockSchedule(1, [
+    {
+      ...service,
+      id: 'repeat-web',
+      lead_source_key: 'repeat_customer',
+      booking_channel: 'website',
+      source: 'internal',
+      recurring_template_id: 'recurring-plan',
+      ops_appointment_line_items: [
+        {
+          id: 'repeat-line',
+          name_snapshot: 'Carpet clean',
+          notes: 'Use the loading entrance.',
+        },
+      ],
+      ops_customers: { full_name: 'Repeat Web', business_name: null },
+    },
+    {
+      ...service,
+      id: 'repeat-staff',
+      lead_source: 'Repeat Customer',
+      booking_channel: 'Office Dispatcher',
+      source: 'internal',
+      status: 'completed',
+      ops_customers: { full_name: 'Repeat Staff', business_name: null },
+    },
+    {
+      ...service,
+      id: 'referral-web',
+      lead_source: 'Word of mouth / referral',
+      source: 'website',
+      status: 'cancelled',
+      ops_customers: { full_name: 'Referral Web', business_name: null },
+    },
+  ])
+  render(<OperationsSchedule />)
+
+  const repeatWeb = await screen.findByRole('link', { name: 'Open Repeat Web' })
+  const repeatStaff = screen.getByRole('link', { name: 'Open Repeat Staff' })
+  const referralWeb = screen.getByRole('link', { name: 'Open Referral Web' })
+  const repeatWebFrame = repeatWeb.closest(
+    '[data-appointment-block]',
+  ) as HTMLElement
+  const repeatStaffFrame = repeatStaff.closest(
+    '[data-appointment-block]',
+  ) as HTMLElement
+  const referralWebFrame = referralWeb.closest(
+    '[data-appointment-block]',
+  ) as HTMLElement
+
+  expect(repeatWebFrame.style.borderColor).toBe(
+    repeatStaffFrame.style.borderColor,
+  )
+  expect(repeatWebFrame.style.borderColor).not.toBe(
+    referralWebFrame.style.borderColor,
+  )
+  expect(repeatWebFrame.style.backgroundColor).toBe(
+    referralWebFrame.style.backgroundColor,
+  )
+  expect(repeatWebFrame.style.backgroundColor).not.toBe(
+    repeatStaffFrame.style.backgroundColor,
+  )
+
+  const repeatTop = screen.getByTitle('Drag Repeat Web to move start time')
+  expect(repeatTop).toHaveStyle({ backgroundColor: '#c9ebdf' })
+  expect(screen.getByTitle('Drag Referral Web to move start time')).toHaveStyle(
+    {
+      backgroundColor: '#fce1be',
+    },
+  )
+  expect(within(repeatWeb).getByText('Lead: Repeat customer')).toBeVisible()
+  expect(within(repeatWeb).getByText('Booked: Website')).toBeVisible()
+  expect(within(repeatWeb).getByText('Use the loading entrance.')).toBeVisible()
+  expect(within(repeatStaff).getByText('Completed')).toBeVisible()
+  expect(within(referralWeb).getByText('Cancelled')).toBeVisible()
+  expect(
+    within(referralWebFrame).getByRole('button', { name: 'Restore' }),
+  ).toBeVisible()
+})
+
 describe('schedule slot actions', () => {
   it('keeps the toolbar tiny and places dated vehicle selectors beside technicians', async () => {
     const fetch = mockSchedule(2)

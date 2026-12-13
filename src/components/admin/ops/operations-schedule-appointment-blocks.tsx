@@ -16,6 +16,7 @@ import {
   UserRoundCog,
 } from 'lucide-react'
 import { isWarrantyAppointment } from '@/lib/ops/warranty-appointment'
+import { getScheduleCardColors } from './operations-schedule-card-colors'
 import type {
   Appointment,
   AppointmentResizeSession,
@@ -35,6 +36,7 @@ import {
   getRestorationTone,
   getScheduleCardSources,
   getStatusTone,
+  HOUR_HEIGHT,
   overlapStyle,
   STAFF_LANE_COLORS,
   unwrapRelation,
@@ -50,6 +52,17 @@ const PAYMENT_METHOD_STYLES: Record<
   card: { label: 'Card', className: 'bg-sky-100 text-sky-700' },
   square: { label: 'Square', className: 'bg-violet-100 text-violet-700' },
 }
+
+const cardStatuses = new Map([
+  [
+    'pending_approval',
+    { label: 'Pending approval', tone: 'bg-amber-100 text-amber-900' },
+  ],
+  ['on_my_way', { label: 'On my way', tone: 'bg-lime-100 text-lime-900' }],
+  ['in_progress', { label: 'In progress', tone: 'bg-cyan-100 text-cyan-900' }],
+  ['completed', { label: 'Completed', tone: 'bg-slate-200 text-slate-800' }],
+  ['cancelled', { label: 'Cancelled', tone: 'bg-rose-100 text-rose-900' }],
+])
 
 export function recurringLineItemDescriptionBoxes(
   appointment: Appointment,
@@ -334,18 +347,26 @@ export function AppointmentBlocks({
       totalCols: 1,
     }
     const roomyCard = singleStaffView && overlap.totalCols === 1 && !isWarranty
-    const blockTone = isRestoration
-      ? getRestorationTone(appointment)
-      : isEstimate
-        ? getEstimateTone(appointment)
-        : appointment.status === 'completed' ||
-            appointment.status === 'cancelled'
-          ? getStatusTone(appointment.status)
-          : appointment.recurring_template_id
-            ? (getRecurringTone(
-                recurringFrequencyMap[appointment.recurring_template_id],
-              ) ?? getStatusTone(appointment.status))
-            : getStatusTone(appointment.status)
+    const colors =
+      !isEstimate && !isRestoration && !isWarranty
+        ? getScheduleCardColors(appointment, leadLabel)
+        : null
+    const status = colors ? cardStatuses.get(appointment.status) : undefined
+    const hasRoomForFooter = colors && placement.height >= HOUR_HEIGHT
+    const blockTone = colors
+      ? ''
+      : isRestoration
+        ? getRestorationTone(appointment)
+        : isEstimate
+          ? getEstimateTone(appointment)
+          : appointment.status === 'completed' ||
+              appointment.status === 'cancelled'
+            ? getStatusTone(appointment.status)
+            : appointment.recurring_template_id
+              ? (getRecurringTone(
+                  recurringFrequencyMap[appointment.recurring_template_id],
+                ) ?? getStatusTone(appointment.status))
+              : getStatusTone(appointment.status)
     const isPointerDraggingThis =
       pointerDragging && draggingAppointment?.id === appointment.id
     const effectiveStaffId =
@@ -368,6 +389,8 @@ export function AppointmentBlocks({
           top: placement.top + 6,
           height: placement.height - 8,
           ...overlapStyle(overlap.col, overlap.totalCols),
+          backgroundColor: colors?.body,
+          borderColor: colors?.frame,
         }}
       >
         <div
@@ -395,7 +418,7 @@ export function AppointmentBlocks({
           onPointerMove={onMovePointerMove}
           onPointerUp={(event) => void onMovePointerUp(event)}
           onPointerCancel={(event) => void onMovePointerUp(event)}
-          style={{ touchAction: 'none' }}
+          style={{ touchAction: 'none', backgroundColor: colors?.header }}
           className="flex shrink-0 cursor-grab touch-none items-center gap-1.5 border-b border-black/5 bg-black/[0.03] px-2 py-1 active:cursor-grabbing @max-[7rem]:gap-0.5 @max-[7rem]:px-1"
           title={`Drag ${customerLabel} to move start time`}
         >
@@ -456,7 +479,7 @@ export function AppointmentBlocks({
         <Link
           href={href}
           aria-label={`Open ${customerLabel}${isWarranty ? ' warranty clean' : ''}`}
-          className={`flex min-h-0 flex-1 flex-col overflow-hidden ${isWarranty ? 'justify-center px-2 py-1' : 'p-2 pt-1'}`}
+          className={`flex min-h-0 flex-1 flex-col ${colors ? 'overflow-x-hidden overflow-y-auto [scrollbar-width:thin] [&>*]:shrink-0' : 'overflow-hidden'} ${isWarranty ? 'justify-center px-2 py-1' : 'p-2 pt-1'}`}
           onClick={(event) => {
             if (didDragRef.current) event.preventDefault()
           }}
@@ -546,6 +569,13 @@ export function AppointmentBlocks({
                   ${calendarDisplayAmount(appointment)}
                 </span>
               </div>
+              {status && (
+                <span
+                  className={`mt-0.5 w-fit max-w-full rounded px-1.5 py-0.5 text-[9px] font-semibold ${status.tone}`}
+                >
+                  {status.label}
+                </span>
+              )}
               {tomorrowFillBadge(appointment)}
               <div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                 <span
@@ -564,7 +594,7 @@ export function AppointmentBlocks({
               </div>
               {recurringLineItemDescriptionBoxes(appointment, false)}
               {leadLabel || bookingLabel ? (
-                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] leading-tight text-slate-500">
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] leading-tight text-slate-600">
                   {leadLabel ? <span>Lead: {leadLabel}</span> : null}
                   {leadLabel && bookingLabel ? <span>·</span> : null}
                   {bookingLabel ? <span>Booked: {bookingLabel}</span> : null}
@@ -574,7 +604,9 @@ export function AppointmentBlocks({
           ) : null}
         </Link>
         {!isWarranty && !isEstimate && appointment.status !== 'completed' ? (
-          <div className="pointer-events-none -mt-7 mb-1.5 flex justify-start px-2">
+          <div
+            className={`pointer-events-none mb-1.5 flex shrink-0 justify-start px-2 ${hasRoomForFooter ? '' : '-mt-7'}`}
+          >
             <button
               type="button"
               className={`pointer-events-auto rounded-md border px-2 py-0.5 text-[9px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${

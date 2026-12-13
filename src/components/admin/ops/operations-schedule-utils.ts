@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { getLeadSourceOption, isLeadSourceKey } from '@/lib/lead-sources'
 import { calendarEventWindowForDate } from '@/lib/ops/calendar-event-range'
 import { appointmentDisplayRevenue } from '@/lib/ops/utilization-metrics'
 import type {
@@ -87,7 +88,12 @@ export function getScheduleCardSources(appointment: Appointment): {
   leadLabel: string | null
   bookingLabel: string | null
 } {
-  const leadLabel = humanizeSourceLabel(appointment.lead_source)
+  const leadKey = appointment.lead_source_key
+  const leadLabel =
+    leadKey && leadKey !== 'other' && isLeadSourceKey(leadKey)
+      ? getLeadSourceOption(leadKey).internal_label
+      : (humanizeSourceLabel(appointment.lead_source) ??
+        (leadKey === 'other' ? 'Other' : null))
   const bookingLabel =
     humanizeSourceLabel(appointment.booking_channel) ||
     humanizeSourceLabel(appointment.source)
