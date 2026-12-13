@@ -414,6 +414,15 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     active: 'prefix',
   },
   {
+    id: 'qwen',
+    name: 'Qwen',
+    href: '/admin/ai/qwen',
+    description: 'Chat with the local model and review Sightings code changes',
+    icon: 'message-square',
+    homeSection: 'ai',
+    active: 'prefix',
+  },
+  {
     id: 'scout-logs',
     name: 'Scout Logs',
     href: '/admin/scout/logs',
