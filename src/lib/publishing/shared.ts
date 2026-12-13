@@ -129,7 +129,8 @@ export const destination = z.object({
   mode: z.enum(['manual', 'api', 'mock']),
 })
 export type Destination = z.infer<typeof destination>
-export const finishedVideoMaxBytes = 50_000_000
+export const finishedVideoMaxMb = 150
+export const finishedVideoMaxBytes = finishedVideoMaxMb * 1_000_000
 export const finishedVideoTitleMaxLength = 100
 export const finishedVideoTitle = z
   .string()

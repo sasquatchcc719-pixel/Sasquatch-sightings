@@ -5,6 +5,7 @@ import { listAuthorizedPublishingAccounts } from '@/lib/publishing/providers'
 import { MetaPublishingAccessError } from '@/lib/publishing/authorization'
 import {
   createFinishedVideoUpload,
+  verifyFinishedVideoUpload,
   listFinishedVideos,
   renameFinishedVideo,
 } from '@/lib/publishing/finished-video'
@@ -38,6 +39,7 @@ const roles: Parameters<typeof requireAnyRole>[0] = [
 const headers = { 'Cache-Control': 'private, no-store' }
 const json = (value: object, status = 200) =>
   Response.json(value, { status, headers })
+const videoSha256 = z.string().regex(/^[0-9a-f]{64}$/)
 const commands = z.discriminatedUnion('action', [
   prepareInput.extend({ action: z.literal('prepare') }),
   draftRef.extend({ action: z.literal('approve') }),
@@ -47,6 +49,12 @@ const commands = z.discriminatedUnion('action', [
     action: z.literal('upload-video'),
     title: finishedVideoTitle,
     bytes: z.number().int().positive().max(finishedVideoMaxBytes),
+    sha256: videoSha256.optional(),
+  }),
+  z.object({
+    action: z.literal('verify-video'),
+    key: finishedVideoKey,
+    sha256: videoSha256,
   }),
   z.object({
     action: z.literal('rename-video'),
@@ -150,7 +158,13 @@ export async function POST(request: Request) {
       )
     }
     if (input.action === 'upload-video')
-      return json(await createFinishedVideoUpload(db, input.title))
+      return json(
+        await createFinishedVideoUpload(db, input.title, input.sha256),
+      )
+    if (input.action === 'verify-video')
+      return json({
+        video: await verifyFinishedVideoUpload(db, input.key, input.sha256),
+      })
     if (input.action === 'rename-video') {
       const video = await renameFinishedVideo(db, input.key, input.title)
       return video

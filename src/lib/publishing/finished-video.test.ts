@@ -20,7 +20,13 @@ const readTitles = vi.fn()
 const db = {
   from: () => ({ upsert, select: () => ({ in: readTitles }) }),
   storage: {
-    from: () => ({ upload, info, createSignedUploadUrl, download, list }),
+    from: () => ({
+      upload,
+      info,
+      createSignedUploadUrl,
+      download: () => ({ asStream: download }),
+      list,
+    }),
   },
 } as unknown as Parameters<typeof importChatFinishedVideo>[0]
 const chatFile = 'https://files.oaiusercontent.com/sample'
@@ -66,9 +72,11 @@ it('limits uploads to a fixed, non-overwritable path and verifies the exact byte
     data: { contentType: 'video/mp4', size: bytes.length },
   })
   download.mockResolvedValueOnce({
-    data: new Blob([Buffer.alloc(bytes.length)]),
+    data: new Blob([Buffer.alloc(bytes.length)]).stream(),
   })
-  download.mockResolvedValueOnce({ data: new Blob([bytes]) })
+  download.mockResolvedValueOnce({ data: new Blob([bytes]).stream() })
+  upsert.mockResolvedValue({ error: null })
+  readTitles.mockResolvedValue({ data: [] })
   const target = await createFinishedVideoUpload(db, 'Why Two Heads?', sha)
 
   expect(createSignedUploadUrl).toHaveBeenCalledWith(

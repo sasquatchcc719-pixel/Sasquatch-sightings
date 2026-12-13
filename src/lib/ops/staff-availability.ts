@@ -80,6 +80,7 @@ export async function getAllStaffSlots(params: {
   minStartMinutes?: number
   maxResults?: number
   requestedStartTime?: string
+  readOnlyStrict?: boolean
 }): Promise<StaffSlotResult[]> {
   const {
     supabase,
@@ -97,6 +98,7 @@ export async function getAllStaffSlots(params: {
     const bundle = await loadAvailabilityBundle(supabase, date, {
       staffUserId: staff.id,
       staffAuthUserId: staff.user_id,
+      readOnlyStrict: params.readOnlyStrict,
     })
 
     const slots = getAvailableSlots({

@@ -5,6 +5,7 @@ import { mountainDateKey } from '@/lib/ops/calendar-dates'
 import {
   finishedVideoKey,
   finishedVideoMaxBytes,
+  finishedVideoMaxMb,
   type FinishedVideo,
 } from './shared'
 
@@ -42,7 +43,7 @@ export async function createFinishedVideoUpload(
   if (error) throw error
   // Browser uploads can include punctuation or Unicode that the key omits.
   // A title is only visible after the corresponding MP4 exists in Storage.
-  if (!sha256 && describe(key)?.title !== title)
+  if (describe(key)?.title !== title)
     await saveFinishedVideoTitle(db, key, title)
   return { key, path: data.path, token: data.token, signedUrl: data.signedUrl }
 }
@@ -60,14 +61,33 @@ export async function verifyFinishedVideoUpload(
   const { data, error } = await db.storage
     .from(DAILY_EDIT_BUCKET)
     .download(source.artifact)
-  if (error) throw new Error('Sightings could not verify the saved video.')
-  const bytes = Buffer.from(await data.arrayBuffer())
-  if (
-    createHash('sha256').update(bytes).digest('hex') !== sha256 ||
-    !isMp4(bytes)
-  )
+    .asStream()
+  if (error || !data)
+    throw new Error('Sightings could not verify the saved video.')
+  const hash = createHash('sha256')
+  const header = Buffer.alloc(12)
+  let offset = 0
+  const reader = data.getReader()
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (offset < header.length)
+        header.set(value.subarray(0, header.length - offset), offset)
+      offset += value.byteLength
+      if (offset > finishedVideoMaxBytes) {
+        await reader.cancel()
+        throw new Error('The saved file exceeds the private upload limit.')
+      }
+      hash.update(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (offset < header.length || !isMp4(header) || hash.digest('hex') !== sha256)
     throw new Error('The saved file differs from the intended MP4.')
-  return video
+  const [named] = await withFinishedVideoTitles(db, [video])
+  return named
 }
 
 export async function importChatFinishedVideo(
@@ -139,7 +159,9 @@ async function readChatVideo(address: string) {
 
   if (Number(response.headers.get('content-length')) > finishedVideoMaxBytes) {
     await response.body.cancel()
-    throw new Error('Finished videos must be 50 MB or smaller.')
+    throw new Error(
+      `Finished videos must be ${finishedVideoMaxMb} MB or smaller.`,
+    )
   }
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
@@ -151,7 +173,9 @@ async function readChatVideo(address: string) {
       size += value.byteLength
       if (size > finishedVideoMaxBytes) {
         await reader.cancel()
-        throw new Error('Finished videos must be 50 MB or smaller.')
+        throw new Error(
+          `Finished videos must be ${finishedVideoMaxMb} MB or smaller.`,
+        )
       }
       chunks.push(value)
     }

@@ -40,6 +40,21 @@ import {
 } from '@/lib/ops/estimate-conversion'
 import { normalizeOpsPhone, opsPhoneLookupVariants } from '@/lib/ops/phone'
 import { sendOpsLifecycleCommunications } from '@/lib/ops/communications'
+import {
+  prepareWarrantyReturn,
+  saveWarrantyReturn,
+  type WarrantyReturnInput,
+} from '@/lib/ops/warranty-return'
+import {
+  deliverPaidReceipt,
+  preparePaidReceipt,
+  readPaidReceiptDelivery,
+} from '@/lib/ops/paid-receipt'
+import {
+  prepareAppointmentLeadSource,
+  saveAppointmentLeadSource,
+  type AppointmentLeadSourceInput,
+} from '@/lib/ops/appointment-lead-source'
 import { commitPlannedBooking } from '@/lib/ops/commit-planned-booking'
 import {
   invalidateGeocodeForAddressUpdate,
@@ -778,6 +793,9 @@ type ActionType =
   | 'conversation.send'
   | 'appointment.create'
   | 'appointment.update'
+  | 'appointment.warranty_return'
+  | 'appointment.lead_source'
+  | 'invoice.paid_receipt'
   | 'estimate.save'
   | 'estimate.decision'
   | 'estimate.send'
@@ -1451,6 +1469,131 @@ export async function previewAppointmentCreate(
     },
     supabase,
   })
+}
+
+export async function previewAppointmentLeadSource(
+  input: AppointmentLeadSourceInput & { idempotency_key: string },
+  actor: McpActor,
+  supplied?: Db,
+) {
+  requireScope(actor, 'business:write')
+  const supabase = client(supplied)
+  const { idempotency_key, ...request } = input
+  const { current, before, changes } = await prepareAppointmentLeadSource(
+    supabase,
+    request,
+  )
+  return storePreview({
+    actor,
+    supabase,
+    actionType: 'appointment.lead_source',
+    requiredScope: 'business:write',
+    idempotencyKey: idempotency_key,
+    payload: { request, changes, expected_updated_at: current.updated_at },
+    preview: {
+      appointment_id: current.id,
+      before,
+      after: changes,
+      customer_notification: false,
+    },
+  })
+}
+
+async function executeAppointmentLeadSource(
+  payload: Record<string, any>,
+  db: Db,
+) {
+  const prepared = await prepareAppointmentLeadSource(db, payload.request)
+  if (
+    prepared.current.updated_at !== payload.expected_updated_at ||
+    payloadHash(prepared.changes) !== payloadHash(payload.changes)
+  )
+    throw new Error(
+      'Appointment or lead source options changed after preview; preview again',
+    )
+  const appointment = await saveAppointmentLeadSource(db, prepared)
+  return { appointment, customer_notification_sent: false }
+}
+
+export async function previewPaidReceipt(
+  input: { invoice_id: string; idempotency_key: string },
+  actor: McpActor,
+  supplied?: Db,
+) {
+  requireScope(actor, 'customer:contact')
+  const supabase = client(supplied)
+  const receipt = await preparePaidReceipt(supabase, input.invoice_id)
+  return storePreview({
+    actor,
+    supabase,
+    actionType: 'invoice.paid_receipt',
+    requiredScope: 'customer:contact',
+    idempotencyKey: input.idempotency_key,
+    payload: {
+      invoice_id: input.invoice_id,
+      fingerprint: payloadHash(receipt),
+    },
+    preview: receipt.preview,
+  })
+}
+
+async function executePaidReceipt(
+  payload: Record<string, any>,
+  db: Db,
+  confirmationId: string,
+) {
+  const saved = await readPaidReceiptDelivery(db, confirmationId)
+  if (saved) return saved
+  const prepared = await preparePaidReceipt(db, payload.invoice_id)
+  if (payloadHash(prepared) !== payload.fingerprint)
+    throw new Error(
+      'Paid receipt or recipient changed after preview; preview again',
+    )
+  return deliverPaidReceipt(db, prepared, confirmationId)
+}
+
+export async function previewWarrantyReturn(
+  input: WarrantyReturnInput & { idempotency_key: string },
+  actor: McpActor,
+  supplied?: Db,
+) {
+  requireScope(actor, 'business:write')
+  if (!input.return_appointment_id) requireScope(actor, 'finance:write')
+  const supabase = client(supplied)
+  const { idempotency_key, ...request } = input
+  const { plan, preview } = await prepareWarrantyReturn(supabase, request)
+  return storePreview({
+    actor,
+    supabase,
+    actionType: 'appointment.warranty_return',
+    requiredScope: 'business:write',
+    idempotencyKey: idempotency_key,
+    payload: { request, plan },
+    preview: {
+      ...preview,
+      customer_notification: false,
+      photo_request: false,
+      creates_appointment: !request.return_appointment_id,
+    },
+  })
+}
+
+async function executeWarrantyReturn(
+  payload: Record<string, any>,
+  actor: McpActor,
+  db: Db,
+) {
+  if (!payload.request.return_appointment_id)
+    requireScope(actor, 'finance:write')
+  const { plan: fresh } = await prepareWarrantyReturn(db, payload.request)
+  if (
+    payloadHash({ ...fresh, calendar_version: null }) !==
+    payloadHash({ ...payload.plan, calendar_version: null })
+  )
+    throw new Error(
+      'Warranty appointment or availability changed; preview again',
+    )
+  return saveWarrantyReturn(db, fresh, actor.subject)
 }
 
 export async function previewAppointmentUpdate(
@@ -2552,6 +2695,13 @@ export async function executePreparedAction(
   }
   requireScope(actor, action.required_scope)
   if (action.status === 'executed') return action.result
+  if (
+    action.action_type === 'invoice.paid_receipt' &&
+    ['executing', 'failed'].includes(action.status)
+  ) {
+    const receipt = await readPaidReceiptDelivery(supabase, action.id)
+    if (receipt) return receipt
+  }
   if (action.status !== 'pending') {
     throw new Error(
       `Confirmation is ${action.status}; preview the action again`,
@@ -2592,6 +2742,23 @@ export async function executePreparedAction(
       )
     } else if (action.action_type === 'appointment.create') {
       result = await executeAppointmentCreate(
+        action.action_payload,
+        actor,
+        supabase,
+      )
+    } else if (action.action_type === 'appointment.lead_source') {
+      result = await executeAppointmentLeadSource(
+        action.action_payload,
+        supabase,
+      )
+    } else if (action.action_type === 'invoice.paid_receipt') {
+      result = await executePaidReceipt(
+        action.action_payload,
+        supabase,
+        action.id,
+      )
+    } else if (action.action_type === 'appointment.warranty_return') {
+      result = await executeWarrantyReturn(
         action.action_payload,
         actor,
         supabase,

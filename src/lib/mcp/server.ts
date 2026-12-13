@@ -212,6 +212,9 @@ import {
   listConversations,
   previewAppointmentCreate,
   previewAppointmentUpdate,
+  previewAppointmentLeadSource,
+  previewWarrantyReturn,
+  previewPaidReceipt,
   previewConversationSend,
   previewCustomerUpdate,
   previewEstimateDecision,
@@ -448,6 +451,63 @@ const previewConversationSendInput = z
         Boolean,
       ).length === 1,
     'Choose exactly one conversation_id, customer_id, lead_id, or lead_intake',
+  )
+const previewPaidReceiptInput = z
+  .object({
+    invoice_id: z.string().uuid(),
+    idempotency_key: idempotencyKey,
+  })
+  .strict()
+const previewWarrantyReturnInput = z
+  .object({
+    original_appointment_id: z.string().uuid().optional(),
+    service_concern_id: z.string().uuid().optional(),
+    return_appointment_id: z.string().uuid().optional(),
+    appointment_date: dateSchema.optional(),
+    start_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional(),
+    assigned_staff_user_id: z.string().uuid().optional(),
+    duration_minutes: z
+      .union([
+        z.literal(60),
+        z.literal(90),
+        z.literal(120),
+        z.literal(180),
+        z.literal(240),
+      ])
+      .optional(),
+    notes: z.string().max(2000).optional(),
+    idempotency_key: idempotencyKey,
+  })
+  .strict()
+  .refine(
+    (input) =>
+      Boolean(input.original_appointment_id || input.service_concern_id) &&
+      (input.return_appointment_id
+        ? !input.appointment_date &&
+          !input.start_time &&
+          !input.assigned_staff_user_id &&
+          !input.duration_minutes &&
+          !input.notes
+        : Boolean(input.appointment_date && input.start_time)),
+    'Identify the original job or case and choose either an existing return or a new date and start time',
+  )
+
+const previewAppointmentLeadSourceInput = z
+  .object({
+    appointment_id: z.string().uuid(),
+    lead_source_key: z.string().min(1).max(100).optional(),
+    lead_source_detail: z.string().max(500).nullable().optional(),
+    idempotency_key: idempotencyKey,
+  })
+  .strict()
+  .refine(
+    (input) =>
+      input.lead_source_key !== undefined ||
+      input.lead_source_detail !== undefined,
+    'Provide a lead source key, source detail, or both',
   )
 const previewAppointmentUpdateInput = z
   .object({
@@ -1329,6 +1389,117 @@ const toolDefinitions: ToolDefinition[] = [
           },
         })
       }
+    },
+  },
+  {
+    name: 'preview_paid_receipt',
+    title: 'Preview an existing paid invoice receipt',
+    description:
+      'Show the exact saved recipient, sender, subject, receipt email, paid line items, and PDF attachment name for one paid Sightings invoice. Does not contact the customer.',
+    inputSchema: previewPaidReceiptInput,
+    outputSchema: actionPreviewOutputSchema,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      return toolResult(
+        await previewPaidReceipt(
+          previewPaidReceiptInput.parse(input),
+          actorInfo(extra),
+        ),
+      )
+    },
+  },
+  {
+    name: 'execute_paid_receipt',
+    title: 'Send the confirmed paid invoice receipt',
+    description:
+      'Send one exact receipt previously previewed to its saved recipient. Returns the Resend acceptance ID or the durable unresolved outcome. Retry using the same confirmation ID. Never charges, changes invoice status or contact data, or syncs QuickBooks.',
+    inputSchema: executeConfirmedActionInput,
+    outputSchema: actionExecutionOutputSchema,
+    annotations: { ...stateChangeAnnotations, openWorldHint: true },
+    async handler(input, extra) {
+      return toolResult({
+        result: await executePreparedAction(
+          {
+            ...executeConfirmedActionInput.parse(input),
+            expected_action_type: 'invoice.paid_receipt',
+          },
+          actorInfo(extra),
+        ),
+      })
+    },
+  },
+  {
+    name: 'preview_warranty_return',
+    title: 'Preview a $0 warranty visit or link',
+    description:
+      'Preview a silent $0 warranty return for the original completed service job. Uses its approved case when present and checks availability for the exact duration. Supply a return appointment ID to link an existing $0 warranty visit without creating another.',
+    inputSchema: previewWarrantyReturnInput,
+    outputSchema: actionPreviewOutputSchema,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      return toolResult(
+        await previewWarrantyReturn(
+          previewWarrantyReturnInput.parse(input),
+          actorInfo(extra),
+        ),
+      )
+    },
+  },
+  {
+    name: 'execute_warranty_return',
+    title: 'Save the confirmed warranty return',
+    description:
+      'Execute a matching warranty preview once, recheck the full slot and return the saved appointment and invoice receipt. Sends no messages or photo requests and does not change the original job or invoice.',
+    inputSchema: executeConfirmedActionInput,
+    outputSchema: actionExecutionOutputSchema,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      return toolResult({
+        result: await executePreparedAction(
+          {
+            ...executeConfirmedActionInput.parse(input),
+            expected_action_type: 'appointment.warranty_return',
+          },
+          actorInfo(extra),
+        ),
+      })
+    },
+  },
+  {
+    name: 'preview_appointment_lead_source',
+    title: 'Preview a lead source correction',
+    description:
+      'Preview a change to the lead source and source detail of one service appointment. Reuses the configured lead sources and keeps the original attribution, schedule, services, price and customer notifications intact.',
+    inputSchema: previewAppointmentLeadSourceInput,
+    outputSchema: actionPreviewOutputSchema,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      return toolResult(
+        await previewAppointmentLeadSource(
+          previewAppointmentLeadSourceInput.parse(input),
+          actorInfo(extra),
+        ),
+      )
+    },
+  },
+  {
+    name: 'execute_appointment_lead_source',
+    title: 'Save the confirmed lead source correction',
+    description:
+      'Save only the lead source and source detail from an exact, unexpired preview. Returns the saved appointment and sends no messages.',
+    inputSchema: executeConfirmedActionInput,
+    outputSchema: actionExecutionOutputSchema,
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      return toolResult({
+        result: await executePreparedAction(
+          {
+            ...executeConfirmedActionInput.parse(input),
+            expected_action_type: 'appointment.lead_source',
+          },
+          actorInfo(extra),
+        ),
+      })
     },
   },
   {
@@ -2330,7 +2501,7 @@ const toolDefinitions: ToolDefinition[] = [
     title:
       'Get a private upload URL for a finished MP4 in your cloud workspace',
     description:
-      'Use the SHA-256 of a finished MP4 already in your cloud workspace. For new company videos, keep the editable Content Studio project and source files first. Uploads are listed as finished exports in Content Studio. PUT the exact file bytes to the temporary URL using Content-Type video/mp4 and no credentials. Call verify_private_finished_video_upload before using the returned key to prepare drafts. Keep the URL and token out of messages. This cannot approve, schedule, publish, or send anything to Meta. Requires content:publish.',
+      'Use the SHA-256 of a finished MP4 up to 150 MB already in your cloud workspace. For new company videos, keep the editable Content Studio project and source files first. Uploads are listed as finished exports in Content Studio. PUT the exact file bytes to the temporary URL using Content-Type video/mp4 and no credentials. Call verify_private_finished_video_upload before using the returned key to prepare drafts. Keep the URL and token out of messages. This cannot approve, schedule, publish, or send anything to Meta. Requires content:publish.',
     inputSchema: finishedVideoUploadTool,
     outputSchema: z.object({ key: finishedVideoKey, uploadUrl: z.url() }),
     annotations: stateChangeAnnotations,

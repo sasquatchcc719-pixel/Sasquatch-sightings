@@ -29,6 +29,7 @@ import {
   type Channel,
   type DraftView,
   finishedVideoMaxBytes,
+  finishedVideoMaxMb,
   finishedVideoTitleMaxLength,
   type FinishedVideo,
 } from '@/lib/publishing/shared'
@@ -594,11 +595,19 @@ function FinishedVideoUpload() {
         !file.size ||
         file.size > finishedVideoMaxBytes
       )
-        throw new Error('Choose an MP4 up to 50 MB.')
-      const slot = await api<{ path: string; token: string }>('', {
+        throw new Error(`Choose an MP4 up to ${finishedVideoMaxMb} MB.`)
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        await file.arrayBuffer(),
+      )
+      const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('')
+      const slot = await api<{ key: string; path: string; token: string }>('', {
         action: 'upload-video',
         title,
         bytes: file.size,
+        sha256,
       })
       const { error } = await createClient()
         .storage.from(DAILY_EDIT_BUCKET)
@@ -610,8 +619,20 @@ function FinishedVideoUpload() {
             cacheControl: '0',
           },
         )
-      if (error) throw new Error('Upload failed. Select the MP4 and try again.')
-      return title
+      try {
+        const { video } = await api<{ video: FinishedVideo }>('', {
+          action: 'verify-video',
+          key: slot.key,
+          sha256,
+        })
+        return video.title
+      } catch {
+        if (error)
+          throw new Error('Upload failed. Select the MP4 and try again.')
+        throw new Error(
+          'The saved MP4 could not be verified. Try the same file again.',
+        )
+      }
     },
     onSuccess: () =>
       cache.invalidateQueries({ queryKey: ['publishing', false] }),
@@ -631,7 +652,7 @@ function FinishedVideoUpload() {
         }}
       >
         <label className="block space-y-1 text-sm">
-          <span>Finished MP4, up to 50 MB</span>
+          <span>Finished MP4, up to {finishedVideoMaxMb} MB</span>
           <input
             name="video"
             type="file"

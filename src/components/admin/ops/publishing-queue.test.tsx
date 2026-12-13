@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from 'node:crypto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   fireEvent,
@@ -52,12 +53,19 @@ it('shows a named private upload below the form and lets the owner rename an exi
       })
     const body = JSON.parse(String(options.body))
     if (body.action === 'upload-video')
-      return Response.json({ path: uploaded.key, token: 'test-token' })
+      return Response.json({
+        key: uploaded.key,
+        path: uploaded.key,
+        token: 'test-token',
+      })
+    if (body.action === 'verify-video')
+      return Response.json({ video: uploaded })
     const renamed = { ...legacy, title: body.title }
     videos[1] = renamed
     return Response.json({ video: renamed })
   })
   vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('crypto', webcrypto)
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -73,11 +81,15 @@ it('shows a named private upload below the form and lets the owner rename an exi
   const uploadForm = screen
     .getByText('Upload finished video')
     .closest('details')!
+  const bytes = new TextEncoder().encode('test video')
   const file = new File(['test video'], 'hf generated filename.mp4', {
     type: 'video/mp4',
   })
+  Object.defineProperty(file, 'arrayBuffer', {
+    value: async () => bytes.buffer,
+  })
   await user.upload(
-    within(uploadForm).getByLabelText('Finished MP4, up to 50 MB'),
+    within(uploadForm).getByLabelText('Finished MP4, up to 150 MB'),
     file,
   )
   const name = within(uploadForm).getByRole('textbox', { name: 'Video name' })
@@ -98,6 +110,7 @@ it('shows a named private upload below the form and lets the owner rename an exi
           action: 'upload-video',
           title: uploaded.title,
           bytes: file.size,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
         }),
       }),
     ),

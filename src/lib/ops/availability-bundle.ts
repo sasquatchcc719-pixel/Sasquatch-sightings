@@ -66,6 +66,7 @@ export async function loadAvailabilityBundle(
     excludeAppointmentId?: string
     staffUserId?: string
     staffAuthUserId?: string | null
+    readOnlyStrict?: boolean
   },
 ): Promise<AvailabilityBundle> {
   const { excludeAppointmentId, staffUserId } = options || {}
@@ -139,6 +140,15 @@ export async function loadAvailabilityBundle(
       eventsQuery,
     ])
 
+  if (options?.readOnlyStrict) {
+    const failure = [
+      templatesResult,
+      overridesResult,
+      appointmentsResult,
+      eventsResult,
+    ].find((result) => result.error)?.error
+    if (failure) throw failure
+  }
   let templates = (templatesResult.data || []) as AvailabilityTemplate[]
 
   if (staffUserId && templates.length > 0) {
@@ -151,7 +161,9 @@ export async function loadAvailabilityBundle(
     }
   }
 
-  if (templates.length === 0) {
+  if (templates.length === 0 && options?.readOnlyStrict) {
+    templates = DEFAULT_FALLBACK_AVAILABILITY_TEMPLATES
+  } else if (templates.length === 0) {
     console.warn(
       '⚠️  No active availability_templates found — auto-seeding defaults',
     )

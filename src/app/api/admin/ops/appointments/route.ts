@@ -17,6 +17,10 @@ import {
 } from '@/lib/ops/availability'
 import { findAppointmentConflict } from '@/lib/ops/availability-bundle'
 import { sendOpsLifecycleCommunications } from '@/lib/ops/communications'
+import {
+  prepareWarrantyReturn,
+  saveWarrantyReturn,
+} from '@/lib/ops/warranty-return'
 import { recordBookingCouponTextChoice } from '@/lib/ops/record-booking-coupon-text-choice'
 import { enrollCustomerInDrip } from '@/lib/ops/drip-campaign'
 import { cancelReactivationForCustomer } from '@/lib/ops/reactivation-campaign'
@@ -61,105 +65,44 @@ type NormalizedLineItem = {
   notes: string | null
 }
 
-const WARRANTY_RETURN_DURATIONS = new Set([60, 90, 120, 180, 240])
-
-const WARRANTY_CATEGORY_LABELS: Record<string, string> = {
-  unclassified: 'Service Concern',
-  visible_spot: 'Spot / Stain',
-  odor: 'Odor',
-  excess_moisture: 'Excess Moisture',
-  texture: 'Texture / Stiffness',
-  pricing: 'Pricing Concern',
-  technician: 'Technician Concern',
-  damage: 'Possible Damage',
-  other: 'Other Concern',
-}
-
 export async function POST(request: NextRequest) {
   try {
     const access = await requireAnyRole(['admin', 'owner', 'dispatcher'])
     const supabase = createAdminClient()
     const body = await request.json()
-    const serviceConcernId = body.service_concern_id
-      ? String(body.service_concern_id).trim()
-      : null
-    const isWarrantyReturn = Boolean(serviceConcernId)
-    let serviceConcern: {
-      id: string
-      customer_id: string
-      appointment_id: string | null
-      category: string
-    } | null = null
-    let originalWarrantyJob: {
-      id: string
-      service_address_id: string | null
-      lead_source: string | null
-      lead_source_key: string | null
-      lead_source_detail: string | null
-      original_lead_source: string | null
-      partner_id: string | null
-    } | null = null
-    let warrantyDurationMinutes = 0
-
-    if (serviceConcernId) {
-      warrantyDurationMinutes = Number(body.warranty_duration_minutes)
-      if (!WARRANTY_RETURN_DURATIONS.has(warrantyDurationMinutes)) {
-        return NextResponse.json(
-          { error: 'Choose a valid warranty work duration' },
-          { status: 400 },
-        )
-      }
-      const { data: concern, error: concernError } = await supabase
-        .from('ops_service_concerns')
-        .select('id, customer_id, appointment_id, category, status')
-        .eq('id', serviceConcernId)
-        .maybeSingle()
-      if (concernError) throw concernError
-      if (!concern || concern.status !== 'approved_return') {
-        return NextResponse.json(
-          { error: 'This service concern is not approved for a return' },
-          { status: 409 },
-        )
-      }
-      const { data: existingReturn, error: existingReturnError } =
-        await supabase
-          .from('ops_appointments')
-          .select('id')
-          .eq('service_concern_id', serviceConcernId)
-          .maybeSingle()
-      if (existingReturnError) throw existingReturnError
-      if (existingReturn) {
-        return NextResponse.json(
+    if (body.service_concern_id) {
+      try {
+        const { plan } = await prepareWarrantyReturn(supabase, {
+          service_concern_id: String(body.service_concern_id).trim(),
+          appointment_date: String(
+            body.appointment?.appointment_date || '',
+          ).trim(),
+          start_time: String(body.appointment?.start_time || '').trim(),
+          assigned_staff_user_id:
+            body.appointment?.assigned_staff_user_id || undefined,
+          duration_minutes: Number(body.warranty_duration_minutes),
+          notes: body.appointment?.internal_notes || null,
+        })
+        const result = await saveWarrantyReturn(
+          supabase,
           {
-            error: 'A return appointment is already linked to this concern',
-            appointment_id: existingReturn.id,
+            ...plan,
+            booking_channel:
+              access.staff?.display_name || access.email || access.role,
           },
-          { status: 409 },
+          access.id,
         )
+        return NextResponse.json(result, { status: 201 })
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : String(
+                (error as { message?: string })?.message ||
+                  'Warranty return could not be saved',
+              )
+        return NextResponse.json({ error: message }, { status: 409 })
       }
-      if (!concern.appointment_id) {
-        return NextResponse.json(
-          { error: 'This concern has no original job to return to' },
-          { status: 409 },
-        )
-      }
-      const { data: originalJob, error: originalJobError } = await supabase
-        .from('ops_appointments')
-        .select(
-          'id, service_address_id, lead_source, lead_source_key, lead_source_detail, original_lead_source, partner_id',
-        )
-        .eq('id', concern.appointment_id)
-        .eq('customer_id', concern.customer_id)
-        .maybeSingle()
-      if (originalJobError) throw originalJobError
-      if (!originalJob?.service_address_id) {
-        return NextResponse.json(
-          { error: 'The original job has no service address' },
-          { status: 409 },
-        )
-      }
-      serviceConcern = concern
-      originalWarrantyJob = originalJob
     }
 
     const firstName = String(body.customer?.first_name || '').trim()
@@ -214,9 +157,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const addressId =
-      originalWarrantyJob?.service_address_id ||
-      (body.address?.id ? String(body.address.id).trim() : null)
+    const addressId = body.address?.id ? String(body.address.id).trim() : null
     const street1 = String(body.address?.street_1 || '').trim()
     const city = String(body.address?.city || '').trim()
     const state = String(body.address?.state || 'CO').trim()
@@ -228,19 +169,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const lineItems: IncomingLineItem[] = isWarrantyReturn
-      ? [
-          {
-            name_snapshot: `Warranty Return — ${WARRANTY_CATEGORY_LABELS[serviceConcern?.category || ''] || 'Service Concern'}`,
-            quantity: 1,
-            unit_price: 0,
-            duration_minutes: warrantyDurationMinutes,
-            buffer_minutes: DEFAULT_APPOINTMENT_BUFFER_MINUTES,
-          },
-        ]
-      : Array.isArray(body.line_items)
-        ? body.line_items
-        : []
+    const lineItems: IncomingLineItem[] = Array.isArray(body.line_items)
+      ? body.line_items
+      : []
     if (lineItems.length === 0) {
       return NextResponse.json(
         { error: 'At least one service line item is required' },
@@ -313,11 +244,10 @@ export async function POST(request: NextRequest) {
       (sum: number, item: NormalizedLineItem) => sum + item.line_total,
       0,
     )
-    const promoCode = isWarrantyReturn
-      ? null
-      : String(body.promo_code || '')
-          .toUpperCase()
-          .trim() || null
+    const promoCode =
+      String(body.promo_code || '')
+        .toUpperCase()
+        .trim() || null
     if (promoCode === 'TF35')
       return NextResponse.json(
         {
@@ -329,9 +259,7 @@ export async function POST(request: NextRequest) {
     let promoCodeId: string | null = null
     let appliedPromoCode: string | null = null
     let appliedPromoType: string | null = null
-    let discountAmount = isWarrantyReturn
-      ? 0
-      : Math.max(0, Number(body.discount_amount || 0))
+    let discountAmount = Math.max(0, Number(body.discount_amount || 0))
 
     if (promoCode) {
       const { data: promo, error: promoError } = await supabase
@@ -401,11 +329,9 @@ export async function POST(request: NextRequest) {
     discountAmount = Math.min(quotedSubtotal, discountAmount)
     const quotedTotal = Math.max(0, quotedSubtotal - discountAmount)
     const isWarrantyWork = isWarrantyAppointment({
-      service_concern_id: serviceConcernId,
       ops_appointment_line_items: normalizedLineItems,
     })
-    const isNoChargeWarranty =
-      isWarrantyReturn || (isWarrantyWork && quotedTotal <= 0)
+    const isNoChargeWarranty = isWarrantyWork && quotedTotal <= 0
 
     // Calculate duration based on dollar amount (simple tier system)
     // $0-300 = 2hr, $301-600 = 3hr, $601+ = 4hr
@@ -413,11 +339,9 @@ export async function POST(request: NextRequest) {
       getWarrantyWorkDurationMinutes({
         ops_appointment_line_items: normalizedLineItems,
       }) ?? 60
-    const appointmentDuration = isWarrantyReturn
-      ? warrantyDurationMinutes
-      : isWarrantyWork
-        ? manualWarrantyDuration
-        : calculateAppointmentDurationFromTotal(quotedSubtotal)
+    const appointmentDuration = isWarrantyWork
+      ? manualWarrantyDuration
+      : calculateAppointmentDurationFromTotal(quotedSubtotal)
     const totalMinutesWithBuffer = applyAppointmentBuffer(appointmentDuration)
 
     const appointmentDate = String(
@@ -555,13 +479,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (serviceConcern && customerId !== serviceConcern.customer_id) {
-      return NextResponse.json(
-        { error: 'The selected customer does not match the service concern' },
-        { status: 400 },
-      )
-    }
-
     let address: {
       id: string
       street_1: string
@@ -611,49 +528,40 @@ export async function POST(request: NextRequest) {
       throw new Error('Failed to resolve service address')
     }
 
-    let leadSourcePayload: Record<string, string | null>
     let attributedPartnerId: string | null = null
-    if (originalWarrantyJob) {
-      leadSourcePayload = {
-        lead_source: originalWarrantyJob.lead_source,
-        lead_source_key: originalWarrantyJob.lead_source_key,
-        lead_source_detail: originalWarrantyJob.lead_source_detail,
-        original_lead_source: originalWarrantyJob.original_lead_source,
-      }
-      attributedPartnerId = originalWarrantyJob.partner_id
-    } else {
-      const normalizedLeadSource = await normalizeLeadSourceForWrite({
+    const normalizedLeadSource = await normalizeLeadSourceForWrite({
+      supabase,
+      sourceKey: body.lead_source_key,
+      legacyValue: body.lead_source,
+      detail: body.lead_source_detail,
+      requireActive: true,
+      requirePublic: false,
+      allowMissingDetail: true,
+    })
+    if (!normalizedLeadSource.ok) {
+      return NextResponse.json(
+        { error: normalizedLeadSource.error },
+        { status: 400 },
+      )
+    }
+    const leadSourcePayload = leadSourceUpdatePayload(
+      normalizedLeadSource.source,
+    )
+    if (normalizedLeadSource.source.source_key === 'nfc_partner') {
+      const matchedPartner = await resolveLocationPartner(
         supabase,
-        sourceKey: body.lead_source_key,
-        legacyValue: body.lead_source,
-        detail: body.lead_source_detail,
-        requireActive: true,
-        requirePublic: false,
-        allowMissingDetail: true,
-      })
-      if (!normalizedLeadSource.ok) {
+        normalizedLeadSource.source.lead_source_detail,
+      )
+      if (!matchedPartner) {
         return NextResponse.json(
-          { error: normalizedLeadSource.error },
+          {
+            error:
+              'Choose an exact plaque location name or coupon code for this NFC lead.',
+          },
           { status: 400 },
         )
       }
-      leadSourcePayload = leadSourceUpdatePayload(normalizedLeadSource.source)
-      if (normalizedLeadSource.source.source_key === 'nfc_partner') {
-        const matchedPartner = await resolveLocationPartner(
-          supabase,
-          normalizedLeadSource.source.lead_source_detail,
-        )
-        if (!matchedPartner) {
-          return NextResponse.json(
-            {
-              error:
-                'Choose an exact plaque location name or coupon code for this NFC lead.',
-            },
-            { status: 400 },
-          )
-        }
-        attributedPartnerId = matchedPartner.id
-      }
+      attributedPartnerId = matchedPartner.id
     }
 
     const syncStatus = getQuickBooksSyncStatus()
@@ -688,24 +596,13 @@ export async function POST(request: NextRequest) {
         // "do not sync" value on the ops_appointments CHECK constraint.
         quickbooks_sync_status:
           isEstimate || isNoChargeWarranty ? 'held' : syncStatus,
-        service_concern_id: serviceConcernId,
         appointment_date: appointmentDate,
         start_time: `${startTime}:00`.slice(0, 8),
         end_time: addMinutesToTimeWithinDay(startTime, totalMinutesWithBuffer),
         quoted_total: Number(quotedTotal.toFixed(2)),
-        internal_notes: isWarrantyReturn
-          ? [
-              `Approved warranty return for service concern ${serviceConcernId}.`,
-              `Original job: ${originalWarrantyJob?.id}.`,
-              body.appointment?.internal_notes
-                ? String(body.appointment.internal_notes)
-                : null,
-            ]
-              .filter(Boolean)
-              .join('\n')
-          : body.appointment?.internal_notes
-            ? String(body.appointment.internal_notes)
-            : null,
+        internal_notes: body.appointment?.internal_notes
+          ? String(body.appointment.internal_notes)
+          : null,
       })
       .select()
       .single()

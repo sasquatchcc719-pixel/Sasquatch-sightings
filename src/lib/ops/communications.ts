@@ -127,6 +127,7 @@ type AppointmentWithRelations = {
   parked_at: string | null
   internal_notes: string | null
   service_concern_id?: string | null
+  silent_warranty_return?: boolean
   ops_customers: AppointmentCustomer | AppointmentCustomer[] | null
   ops_service_addresses:
     | {
@@ -210,6 +211,7 @@ const APPOINTMENT_SELECT = `
   end_time,
   internal_notes,
   service_concern_id,
+  silent_warranty_return,
   status,
   quoted_total,
   assigned_staff_user_id,
@@ -1006,6 +1008,7 @@ export async function preparePhoneBookingEmail(
     customer?.email?.trim().toLowerCase() !== intent.to ||
     !isDeliverableCustomerEmail(intent.to) ||
     customer.email_opt_out ||
+    appointment.silent_warranty_return ||
     appointment.internal_notes?.includes(TEMP_SUPPRESS_CUSTOMER_COMMS_MARKER) ||
     (customer.phone &&
       (await isBlacklisted(customer.phone, { throwOnError: true })))
@@ -1048,6 +1051,7 @@ export async function sendOpsLifecycleCommunications(params: {
   )
   if (!appointment || !context) return { sent: [] }
   if (
+    appointment.silent_warranty_return ||
     appointment.internal_notes?.includes(TEMP_SUPPRESS_CUSTOMER_COMMS_MARKER)
   ) {
     return { sent: [] }
@@ -1552,6 +1556,7 @@ export async function sendDayBeforeReminderSms(params?: {
 
   for (const appointment of appointments) {
     if (
+      appointment.silent_warranty_return ||
       appointment.internal_notes?.includes(TEMP_SUPPRESS_CUSTOMER_COMMS_MARKER)
     ) {
       continue

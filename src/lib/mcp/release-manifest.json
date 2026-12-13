@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.40.0",
+  "version": "1.41.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -29,6 +29,12 @@
     "execute_customer_message",
     "preview_appointment_create",
     "execute_appointment_create",
+    "preview_paid_receipt",
+    "execute_paid_receipt",
+    "preview_warranty_return",
+    "execute_warranty_return",
+    "preview_appointment_lead_source",
+    "execute_appointment_lead_source",
     "preview_appointment_update",
     "execute_appointment_update",
     "preview_estimate_save",
