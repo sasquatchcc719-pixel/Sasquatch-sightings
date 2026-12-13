@@ -1,13 +1,99 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import { normalizePhone } from '@/lib/blacklist'
+import {
+  filterDirectoryCustomers,
+  loadCustomerLastService,
+  readCustomerDirectoryPages,
+} from '@/lib/ops/customer-directory-history'
+import type { CustomerSmsStatus } from '@/lib/ops/customer-sms-status'
+import { loadCustomerSmsStatuses } from '@/lib/ops/customer-sms-opt-ins'
 import { createAdminClient } from '@/supabase/server'
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAnyRole(['admin', 'owner', 'dispatcher', 'marketing'])
+    const access = await requireAnyRole([
+      'admin',
+      'owner',
+      'dispatcher',
+      'marketing',
+    ])
     const supabase = createAdminClient()
-    const query = String(request.nextUrl.searchParams.get('q') || '').trim()
+    const params = request.nextUrl.searchParams
+    const query = (params.get('q') ?? '').trim()
+    const owner = access.role === 'owner' && access.staff?.is_active
+    const options = z
+      .object({
+        smsStatus: z.enum(['unknown', 'opted_in', 'opted_out']).nullable(),
+        through: z.iso.date().nullable(),
+        sort: z.enum(['recently_updated', 'oldest_service']).nullable(),
+        page: z.coerce.number().int().min(1).max(10_000),
+      })
+      .safeParse({
+        smsStatus: params.get('smsStatus'),
+        through: params.get('through'),
+        sort: params.get('sort'),
+        page: params.get('page') ?? 1,
+      })
+    if (!options.success)
+      return NextResponse.json(
+        { error: 'Check the customer filters.' },
+        { status: 400 },
+      )
+    const { smsStatus, through, sort, page } = options.data
+    if (smsStatus && !owner)
+      return NextResponse.json(
+        { error: 'Owner access is required for the SMS filter.' },
+        { status: 403 },
+      )
+
+    const oldestFirst = sort === 'oldest_service'
+    const filterByDate = Boolean(through || oldestFirst)
+    const from = (page - 1) * 10
+    let hasMore = false
+    let statuses: Map<string, CustomerSmsStatus> | null = null
+    let lastService: Awaited<
+      ReturnType<typeof loadCustomerLastService>
+    > | null = null
+    let pageIds: string[] | null = null
+
+    // Filter the matching catalog before fetching full cards for this page.
+    const search = query
+      ? ['full_name', 'business_name', 'phone', 'email']
+          .map((field) => `${field}.ilike.${JSON.stringify(`%${query}%`)}`)
+          .join(',')
+      : null
+    if (smsStatus || filterByDate) {
+      const candidates = await readCustomerDirectoryPages((start, end) => {
+        let request = supabase
+          .from('ops_customers')
+          .select('id, phone, is_internal, quickbooks_customer_id')
+          .order('updated_at', { ascending: false })
+          .order('id')
+        if (search) request = request.or(search)
+        return request.range(start, end)
+      })
+      const [candidateStatuses, candidateLastService] = await Promise.all([
+        smsStatus ? loadCustomerSmsStatuses(supabase, candidates) : null,
+        filterByDate
+          ? loadCustomerLastService(supabase, candidates, false)
+          : null,
+      ])
+      statuses = candidateStatuses
+      lastService = candidateLastService
+      const matches = filterDirectoryCustomers(candidates, {
+        smsStatus,
+        statuses,
+        through: through ?? '',
+        oldestFirst,
+        lastService: lastService ?? new Map(),
+      })
+      hasMore = matches.length > from + 10
+      pageIds = matches.slice(from, from + 10).map((customer) => customer.id)
+      if (pageIds.length === 0)
+        return NextResponse.json({ customers: [], hasMore })
+    }
 
     let customerQuery = supabase
       .from('ops_customers')
@@ -28,24 +114,24 @@ export async function GET(request: NextRequest) {
         `,
       )
       .order('updated_at', { ascending: false })
-      .limit(10)
-
-    if (query) {
-      customerQuery = customerQuery.or(
-        [
-          `full_name.ilike.%${query}%`,
-          `business_name.ilike.%${query}%`,
-          `phone.ilike.%${query}%`,
-          `email.ilike.%${query}%`,
-        ].join(','),
-      )
+      .order('id')
+    if (pageIds) customerQuery = customerQuery.in('id', pageIds)
+    else {
+      if (search) customerQuery = customerQuery.or(search)
+      customerQuery = customerQuery.range(from, from + 10)
     }
 
     const { data, error } = await customerQuery
-
     if (error) throw error
 
     const customers = data || []
+    if (pageIds) {
+      const positions = new Map(pageIds.map((id, index) => [id, index]))
+      customers.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!)
+    } else {
+      hasMore = customers.length > 10
+      customers.splice(10)
+    }
 
     if (customers.length > 0) {
       const customerIds = customers.map((c: { id: string }) => c.id)
@@ -86,6 +172,20 @@ export async function GET(request: NextRequest) {
           customer.blacklist_reason = entry?.reason ?? null
           customer.blacklisted_at = entry?.created_at ?? null
         }
+      }
+
+      const [smsStatuses, lastServiceDates] = await Promise.all([
+        statuses ??
+          (owner
+            ? loadCustomerSmsStatuses(supabase, customers).catch(() => null)
+            : null),
+        lastService ??
+          loadCustomerLastService(supabase, customers, true).catch(() => null),
+      ])
+      for (const customer of customers as Record<string, unknown>[]) {
+        customer.sms_marketing_status = smsStatuses?.get(customer.id as string)
+        customer.last_service =
+          lastServiceDates?.get(customer.id as string) ?? null
       }
 
       const { data: statsRows } = await supabase.rpc(
@@ -179,7 +279,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ customers })
+    return NextResponse.json({ customers, hasMore })
   } catch (error) {
     console.error('[ops/customers][GET] Error:', error)
     return NextResponse.json(

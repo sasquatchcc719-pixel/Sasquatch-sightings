@@ -31,6 +31,12 @@ import { nextZipForCityPick } from '@/lib/ops/service-cities'
 import { CustomerDeleteControl } from './customer-delete-control'
 import { CustomerBlacklistControl } from './customer-blacklist-control'
 import { CustomerSmsOptIns } from './customer-sms-opt-ins'
+import { CustomerSmsStatusControl } from './customer-sms-status-control'
+import {
+  customerSmsStatusLabels,
+  type CustomerSmsStatus,
+} from '@/lib/ops/customer-sms-status'
+import type { CustomerLastService } from '@/lib/ops/customer-directory-history'
 
 type CustomerAddress = {
   id: string
@@ -95,7 +101,8 @@ type CustomerRow = {
   quickbooks_customer_id: string | null
   created_at: string
   job_count?: number
-  last_job_date?: string | null
+  last_service?: CustomerLastService | null
+  sms_marketing_status?: CustomerSmsStatus
   total_revenue?: number
   lead_source?: string | null
   jobs?: CustomerJob[]
@@ -220,6 +227,17 @@ export function CustomersDirectory({
   const [error, setError] = useState<string | null>(null)
   const [searchFailed, setSearchFailed] = useState(false)
   const [query, setQuery] = useState('')
+  const [smsStatus, setSmsStatus] = useState<CustomerSmsStatus | ''>('')
+  const [through, setThrough] = useState('')
+  const [sort, setSort] = useState('recently_updated')
+  const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
+  const params = new URLSearchParams({ q: query.trim() })
+  if (smsStatus && canManageSmsOptIns) params.set('smsStatus', smsStatus)
+  if (through) params.set('through', through)
+  if (sort !== 'recently_updated') params.set('sort', sort)
+  if (page > 1) params.set('page', String(page))
+  const directoryQuery = params.toString()
   const [customers, setCustomers] = useState<CustomerRow[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<CustomerEditState | null>(null)
@@ -241,7 +259,7 @@ export function CustomersDirectory({
       setSearchFailed(false)
       try {
         const response = await fetch(
-          `/api/admin/ops/customers?q=${encodeURIComponent(query.trim())}`,
+          `/api/admin/ops/customers?${directoryQuery}`,
           { cache: 'no-store', signal: controller.signal },
         )
         const result = await response.json()
@@ -250,6 +268,7 @@ export function CustomersDirectory({
           throw new Error(result.error || 'Failed to load customers')
         }
         setCustomers(result.customers || [])
+        setHasMore(Boolean(result.hasMore))
       } catch (searchError) {
         if (!active) return
         setCustomers([])
@@ -261,7 +280,7 @@ export function CustomersDirectory({
         )
       } finally {
         if (active) {
-          setCompletedQuery(query.trim())
+          setCompletedQuery(directoryQuery)
           setSearching(false)
         }
       }
@@ -275,9 +294,9 @@ export function CustomersDirectory({
       window.clearTimeout(timeoutId)
       controller.abort()
     }
-  }, [query, refreshVersion])
+  }, [directoryQuery, refreshVersion])
 
-  const searchPending = searching || completedQuery !== query.trim()
+  const searchPending = searching || completedQuery !== directoryQuery
 
   const startEdit = (customer: CustomerRow) => {
     setEditForm({
@@ -432,13 +451,79 @@ export function CustomersDirectory({
               id="customers-search"
               className="pl-9"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setPage(1)
+              }}
               placeholder="Name, business, phone, or email"
             />
           </div>
-          <div className="text-muted-foreground mt-2 text-xs">
-            Showing up to the latest 10 matches.
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {canManageSmsOptIns && (
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="customers-sms-status">
+                  SMS marketing status
+                </Label>
+                <select
+                  id="customers-sms-status"
+                  className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
+                  value={smsStatus}
+                  onChange={(event) => {
+                    setSmsStatus(event.target.value as CustomerSmsStatus | '')
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  {Object.entries(customerSmsStatusLabels).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+            )}
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="customers-through">
+                Last service on or before
+              </Label>
+              <Input
+                id="customers-through"
+                type="date"
+                value={through}
+                aria-describedby="customers-history-help"
+                onChange={(event) => {
+                  setThrough(event.target.value)
+                  setPage(1)
+                }}
+              />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="customers-sort">Sort customers</Label>
+              <select
+                id="customers-sort"
+                className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
+                value={sort}
+                onChange={(event) => {
+                  setSort(event.target.value)
+                  setPage(1)
+                }}
+              >
+                <option value="recently_updated">Recently updated</option>
+                <option value="oldest_service">
+                  Oldest last service first
+                </option>
+              </select>
+            </div>
           </div>
+          <p
+            id="customers-history-help"
+            className="text-muted-foreground mt-2 text-xs"
+          >
+            Uses saved Sightings and Housecall Pro service dates, with linked
+            QuickBooks invoice dates when service history is missing.
+          </p>
         </div>
       </Card>
 
@@ -463,8 +548,7 @@ export function CustomersDirectory({
       ) : searchFailed ? null : customers.length === 0 ? (
         <Card className="border-border/60 bg-card/80 p-6 shadow-sm backdrop-blur">
           <div className="text-muted-foreground text-sm">
-            No customers found yet. If you already imported customers, try a
-            broader search or clear the search box.
+            No customers match this search and filters.
           </div>
         </Card>
       ) : (
@@ -912,6 +996,26 @@ export function CustomersDirectory({
                       </div>
                     </div>
 
+                    {canManageSmsOptIns && (
+                      <CustomerSmsStatusControl
+                        customerId={customer.id}
+                        label={customer.business_name || customer.full_name}
+                        phone={customer.phone}
+                        status={customer.sms_marketing_status}
+                        onSaved={(status) => {
+                          setCustomers((current) =>
+                            current.map((row) =>
+                              row.id === customer.id
+                                ? { ...row, sms_marketing_status: status }
+                                : row,
+                            ),
+                          )
+                          if (smsStatus && status !== smsStatus)
+                            setRefreshVersion((version) => version + 1)
+                        }}
+                      />
+                    )}
+
                     {/* ── Stats row ────────────────────────────── */}
                     {(() => {
                       const allJobs = customer.jobs ?? []
@@ -1007,13 +1111,20 @@ export function CustomersDirectory({
                                 )}
                               </button>
                             ) : null}
-                            {customer.last_job_date ? (
+                            {customer.last_service ? (
                               <Badge
                                 variant="secondary"
                                 className="gap-1 text-xs font-normal"
                               >
                                 <CalendarDays className="h-3 w-3" />
-                                Last: {customer.last_job_date}
+                                {customer.last_service.source === 'quickbooks'
+                                  ? 'QuickBooks invoice'
+                                  : customer.last_service.source ===
+                                      'housecall_pro'
+                                    ? 'Last Housecall Pro service'
+                                    : 'Last completed job'}
+                                {' · '}
+                                {formatJobDate(customer.last_service.date)}
                               </Badge>
                             ) : null}
                             {(customer.total_revenue ?? 0) > 0 ? (
@@ -1322,6 +1433,32 @@ export function CustomersDirectory({
             )
           })}
         </div>
+      )}
+      {!searchPending && !searchFailed && (page > 1 || hasMore) && (
+        <nav
+          aria-label="Customer results pages"
+          className="flex flex-wrap items-center justify-center gap-3"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={page === 1}
+            onClick={() => setPage((current) => current - 1)}
+          >
+            Previous
+          </Button>
+          <span className="text-muted-foreground text-sm">Page {page}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!hasMore}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Next
+          </Button>
+        </nav>
       )}
     </div>
   )

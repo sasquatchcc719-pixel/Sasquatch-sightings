@@ -299,3 +299,45 @@ describe('CustomersDirectory phone actions', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+it('sends combined SMS and service filters to the catalog and keeps them on the next page', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      customers: [
+        {
+          ...customer('Historical Customer'),
+          sms_marketing_status: 'opted_in',
+          last_service: { date: '2021-10-04', source: 'housecall_pro' },
+        },
+      ],
+      hasMore: true,
+    }),
+  )
+  render(<CustomersDirectory canManageSmsOptIns />)
+  await debounce()
+  fireEvent.change(screen.getByLabelText('SMS marketing status'), {
+    target: { value: 'opted_in' },
+  })
+  fireEvent.change(screen.getByLabelText('Last service on or before'), {
+    target: { value: '2022-12-31' },
+  })
+  fireEvent.change(screen.getByLabelText('Sort customers'), {
+    target: { value: 'oldest_service' },
+  })
+  await debounce()
+  expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
+    '/api/admin/ops/customers?q=&smsStatus=opted_in&through=2022-12-31&sort=oldest_service',
+  )
+  expect(
+    screen.getByText('Last Housecall Pro service · Oct 4, 2021'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Opted in' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  await debounce()
+  expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
+    '/api/admin/ops/customers?q=&smsStatus=opted_in&through=2022-12-31&sort=oldest_service&page=2',
+  )
+})

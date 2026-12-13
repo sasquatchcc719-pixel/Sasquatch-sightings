@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { findCustomerSmsOptIns, SMS_OPT_IN_REPLY } from './customer-sms-opt-ins'
+import {
+  findCustomerSmsOptIns,
+  getCustomerSmsStatuses,
+  SMS_OPT_IN_REPLY,
+} from './customer-sms-opt-ins'
 
 const sid = `SM${'a'.repeat(32)}`
 const businessPhone = '+17195550100'
@@ -124,5 +128,54 @@ describe('Verified bulk customer SMS opt-ins', () => {
         ],
       }),
     ).toEqual([])
+  })
+})
+
+describe('Per-customer SMS marketing status', () => {
+  it('requires evidence for the current phone and prioritizes STOP', () => {
+    const history = input()
+    const owner = [{ user_id: 'owner-1', role: 'owner', is_active: true }]
+    const customer = history.customers[0]
+    const state = (data = history, staff = owner) =>
+      getCustomerSmsStatuses(data.customers, data, staff).get(customer.id)
+
+    const consent = {
+      customer_id: customer.id,
+      phone_normalized: customerPhone,
+      status: 'opted_in',
+      disclosure: SMS_OPT_IN_REPLY,
+    }
+    expect(state({ ...history, consentStates: [consent] })).toBe('unknown')
+    expect(
+      state({
+        ...history,
+        consentStates: [{ ...consent, consented_at: receivedAt }],
+      }),
+    ).toBe('opted_in')
+    const event = {
+      action: 'owner_attested_existing_permission',
+      source: 'owner_attestation',
+      customer_id: customer.id,
+      phone: customerPhone,
+      user_id: 'owner-1',
+      consent_text: SMS_OPT_IN_REPLY,
+      owner_attested_at: receivedAt,
+      evidence_ref: 'text-message-123#customer=customer-1',
+    }
+    const attested = { ...history, consentEvents: [event] }
+    expect(state(attested)).toBe('opted_in')
+    expect(state(attested, [])).toBe('unknown')
+    expect(
+      state({
+        ...attested,
+        customers: [{ ...customer, phone: '+17195550199' }],
+      }),
+    ).toBe('unknown')
+    expect(
+      state({
+        ...attested,
+        consentEvents: [event, { action: 'opted_out', phone: customerPhone }],
+      }),
+    ).toBe('opted_out')
   })
 })
