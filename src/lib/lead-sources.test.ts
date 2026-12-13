@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   getPublicLeadSourceOptions,
+  getLeadSourceOption,
   isSelfAttribution,
   normalizeLeadSource,
   validateLeadSourceDetail,
@@ -55,7 +56,12 @@ describe('lead source normalization', () => {
     const options = getPublicLeadSourceOptions()
 
     expect(options[0].key).toBe('google_search')
-    expect(options.map((option) => option.key)).toContain('google_lsa')
+    expect(options.map((option) => option.key)).not.toContain('google_lsa')
+    expect(getLeadSourceOption('google_lsa')).toMatchObject({
+      is_active: true,
+      is_public: false,
+      internal_label: 'Google Local Services',
+    })
     expect(options.map((option) => option.key)).toContain('door_hanger')
     expect(
       options.find((option) => option.key === 'business_card'),

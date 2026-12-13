@@ -77,7 +77,7 @@ export const CANONICAL_LEAD_SOURCE_OPTIONS: LeadSourceOption[] = [
     reporting_category: 'google_lsa',
     display_order: 20,
     is_active: true,
-    is_public: true,
+    is_public: false,
     requires_detail: false,
     detail_label: null,
   },
