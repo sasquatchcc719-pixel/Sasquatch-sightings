@@ -3,10 +3,27 @@
 import { setupSyntheticGapDatabase } from './gap-outreach-db-fixture.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { PGlite } from '../../gap-test-runtime/node_modules/@electric-sql/pglite/dist/index.js'
 const db = new PGlite()
 const { owner, staff, customer, address, catalog, date } =
   await setupSyntheticGapDatabase(db)
+await db.exec(`
+  alter table ops_customers add column if not exists is_internal boolean not null default false;
+  alter table sms_marketing_consents add column if not exists opted_out_at timestamptz;
+  create table hcp_customer_history(ops_customer_id uuid, phone text, do_not_contact boolean);
+`)
+for (const migration of [
+  '20261213055511_preserve_housecall_sms_opt_ins.sql',
+  '20261213060459_honor_housecall_sms_opt_ins.sql',
+]) {
+  await db.exec(
+    await readFile(
+      new URL(`../supabase/migrations/${migration}`, import.meta.url),
+      'utf8',
+    ),
+  )
+}
 async function preview(options = {}) {
   const recipient = options.recipient || randomUUID()
   const payload = {
@@ -99,6 +116,36 @@ await test('opt-out after approval suppresses the claim', async () => {
   await db.exec("update sms_marketing_consents set status='opted_out'")
   assert.equal(await claim(b), false)
   assert.equal(await status(b), 'suppressed')
+})
+await test('Housecall Pro opt-ins pass preflight until the phone changes or consent is revoked', async () => {
+  await db.exec('update sms_marketing_consents set consented_at=null')
+  const batch = await preview()
+  assert.equal(await approve(batch), true)
+  const preflight = async () =>
+    (
+      await db.query('select check_gap_outreach_send($1,$2) x', [
+        batch.recipient,
+        owner,
+      ])
+    ).rows[0].x
+  await db.query(
+    `insert into ops_housecall_sms_opt_ins (
+      customer_id, phone, export_observed_at, housecall_customer_id, archive_message_id, archive_sha256, match_method
+    ) values ($1,'+17195550100',now()-interval '2 months','hcp-test','fixture-message',repeat('a',64),'hcp_id_and_mobile')`,
+    [customer],
+  )
+  assert.equal(await preflight(), true)
+  await db.exec('savepoint original_phone')
+  await db.query("update ops_customers set phone='+17195550199' where id=$1", [
+    customer,
+  ])
+  assert.equal(await preflight(), false)
+  await db.exec('rollback to original_phone')
+  await db.query(
+    "update sms_marketing_consents set status='opted_out', opted_out_at=now() where customer_id=$1",
+    [customer],
+  )
+  assert.equal(await preflight(), false)
 })
 await test('revoked contact grant stops claims mid-wave', async () => {
   const b = await preview()

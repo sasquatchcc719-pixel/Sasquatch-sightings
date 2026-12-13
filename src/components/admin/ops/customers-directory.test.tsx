@@ -341,33 +341,3 @@ it('sends combined SMS and service filters to the catalog and keeps them on the 
     '/api/admin/ops/customers?q=&smsStatus=opted_in&through=2022-12-31&sort=oldest_service&page=2',
   )
 })
-
-it('shows recovered Housecall Pro opt-ins alongside the current SMS status', async () => {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-    Response.json({
-      customers: [
-        {
-          ...customer('Recovered Customer'),
-          sms_marketing_status: 'unknown',
-          housecall_sms_opt_in_observed_at: '2026-04-03T02:59:18Z',
-        },
-      ],
-    }),
-  )
-  render(<CustomersDirectory canManageSmsOptIns />)
-  await debounce()
-  fireEvent.change(screen.getByLabelText('SMS marketing status'), {
-    target: { value: 'housecall_pro_history' },
-  })
-  await debounce()
-  expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
-    '/api/admin/ops/customers?q=&smsStatus=housecall_pro_history',
-  )
-  expect(
-    screen.getByText('Housecall Pro SMS opt-in on file · Apr 2, 2026'),
-  ).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'No status' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-})

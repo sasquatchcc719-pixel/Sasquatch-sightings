@@ -35,7 +35,6 @@ import { CustomerSmsStatusControl } from './customer-sms-status-control'
 import {
   customerSmsStatusLabels,
   type CustomerSmsStatus,
-  type CustomerSmsFilter,
 } from '@/lib/ops/customer-sms-status'
 import type { CustomerLastService } from '@/lib/ops/customer-directory-history'
 
@@ -104,7 +103,6 @@ type CustomerRow = {
   job_count?: number
   last_service?: CustomerLastService | null
   sms_marketing_status?: CustomerSmsStatus
-  housecall_sms_opt_in_observed_at?: string
   total_revenue?: number
   lead_source?: string | null
   jobs?: CustomerJob[]
@@ -229,7 +227,7 @@ export function CustomersDirectory({
   const [error, setError] = useState<string | null>(null)
   const [searchFailed, setSearchFailed] = useState(false)
   const [query, setQuery] = useState('')
-  const [smsStatus, setSmsStatus] = useState<CustomerSmsFilter | ''>('')
+  const [smsStatus, setSmsStatus] = useState<CustomerSmsStatus | ''>('')
   const [through, setThrough] = useState('')
   const [sort, setSort] = useState('recently_updated')
   const [page, setPage] = useState(1)
@@ -471,7 +469,7 @@ export function CustomersDirectory({
                   className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
                   value={smsStatus}
                   onChange={(event) => {
-                    setSmsStatus(event.target.value as CustomerSmsFilter | '')
+                    setSmsStatus(event.target.value as CustomerSmsStatus | '')
                     setPage(1)
                   }}
                 >
@@ -483,9 +481,6 @@ export function CustomersDirectory({
                       </option>
                     ),
                   )}
-                  <option value="housecall_pro_history">
-                    Recovered Housecall Pro opt-ins
-                  </option>
                 </select>
               </div>
             )}
@@ -1015,33 +1010,11 @@ export function CustomersDirectory({
                                 : row,
                             ),
                           )
-                          if (
-                            smsStatus &&
-                            smsStatus !== 'housecall_pro_history' &&
-                            status !== smsStatus
-                          )
+                          if (smsStatus && status !== smsStatus)
                             setRefreshVersion((version) => version + 1)
                         }}
                       />
                     )}
-
-                    {canManageSmsOptIns &&
-                      customer.housecall_sms_opt_in_observed_at && (
-                        <Badge
-                          variant="outline"
-                          className="mt-2 w-fit gap-1.5 text-xs font-normal"
-                        >
-                          Housecall Pro SMS opt-in on file ·{' '}
-                          {new Intl.DateTimeFormat('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                            timeZone: 'America/Denver',
-                          }).format(
-                            new Date(customer.housecall_sms_opt_in_observed_at),
-                          )}
-                        </Badge>
-                      )}
 
                     {/* ── Stats row ────────────────────────────── */}
                     {(() => {

@@ -179,3 +179,34 @@ describe('Per-customer SMS marketing status', () => {
     ).toBe('opted_out')
   })
 })
+
+it('uses the same Opted in state for Housecall Pro records tied to the current phone', () => {
+  const history = input()
+  const imported = {
+    customer_id: history.customers[0].id,
+    phone: customerPhone,
+    export_observed_at: '2026-04-03T02:59:18Z',
+  }
+  const state = (
+    archive: Record<string, unknown>[],
+    consentEvents = history.consentEvents,
+  ) =>
+    getCustomerSmsStatuses(
+      history.customers,
+      {
+        ...history,
+        consentEvents,
+        housecallOptIns: archive,
+      },
+      [],
+      new Date('2026-12-12T19:00:00Z'),
+    ).get(imported.customer_id)
+  expect(state([imported])).toBe('opted_in')
+  expect(state([{ ...imported, phone: '+17195550199' }])).toBe('unknown')
+  expect(
+    state([{ ...imported, export_observed_at: '2027-01-01T00:00:00Z' }]),
+  ).toBe('unknown')
+  expect(
+    state([imported], [{ action: 'opted_out', phone: customerPhone }]),
+  ).toBe('opted_out')
+})

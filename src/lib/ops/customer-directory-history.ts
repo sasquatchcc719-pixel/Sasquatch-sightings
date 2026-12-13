@@ -1,6 +1,5 @@
 import type { createAdminClient } from '@/supabase/server'
 import { mountainDateKey } from './calendar-dates'
-import { normalizeFillPhone } from './tomorrow-fill-rules'
 import type { CustomerSmsStatus } from './customer-sms-status'
 
 type Db = ReturnType<typeof createAdminClient>
@@ -155,41 +154,4 @@ export async function loadCustomerLastService(
     ),
     today,
   )
-}
-
-type SmsHistoryCustomer = {
-  id: string
-  phone: string | null
-  is_internal?: boolean
-}
-
-export async function loadHousecallSmsOptInHistory(
-  db: Db,
-  customers: SmsHistoryCustomer[],
-  scoped: boolean,
-) {
-  const observed = new Map<string, string>()
-  if (!customers.length) return observed
-  const phones = new Map(
-    customers
-      .filter((customer) => !customer.is_internal)
-      .map((customer) => [customer.id, normalizeFillPhone(customer.phone)]),
-  )
-  if (!phones.size) return observed
-  const rows = await readCustomerDirectoryPages((from, to) => {
-    let query = db
-      .from('ops_housecall_sms_opt_ins')
-      .select('customer_id, phone, export_observed_at')
-      .order('customer_id')
-      .order('archive_sha256')
-    if (scoped) query = query.in('customer_id', [...phones.keys()])
-    return query.range(from, to)
-  })
-  for (const row of rows) {
-    if (phones.get(row.customer_id) !== row.phone) continue
-    const previous = observed.get(row.customer_id)
-    if (!previous || row.export_observed_at > previous)
-      observed.set(row.customer_id, row.export_observed_at)
-  }
-  return observed
 }

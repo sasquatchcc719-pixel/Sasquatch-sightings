@@ -281,6 +281,7 @@ export type GapCustomer = {
     phone?: string
     owner_user_id?: string
     owner_attested_at?: string
+    export_observed_at?: string
     evidence_ref?: string
   } | null
 }
@@ -341,9 +342,16 @@ export function rankGapCandidates(
         consent.evidence_ref?.endsWith(`#customer=${customer.id}`) &&
         consent.disclosure &&
         Date.parse(consent.owner_attested_at) <= now.getTime()
+      const housecallOptIn =
+        consent?.status === 'opted_in' &&
+        consent.source === 'housecall_pro_export' &&
+        consent.customer_id === customer.id &&
+        normalizeFillPhone(consent.phone || '') === phone &&
+        Boolean(consent.export_observed_at) &&
+        Date.parse(consent.export_observed_at ?? '') <= now.getTime()
       if (
         consent?.status === 'opted_out' ||
-        (!customerOptIn && !ownerAttestation)
+        (!customerOptIn && !ownerAttestation && !housecallOptIn)
       )
         reasons.push(
           customer.consent?.status === 'opted_out'

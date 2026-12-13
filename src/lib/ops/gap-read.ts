@@ -13,6 +13,7 @@ import {
   type HistoryEvidence,
 } from './gap-planning'
 import { normalizeFillPhone } from './tomorrow-fill-rules'
+import { indexHousecallSmsOptIns } from './customer-sms-status'
 
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -32,6 +33,7 @@ export async function readGapRows(
       hcp_customer_history: ['hcp_id'],
       qb_historical_transactions: ['txn_type', 'qb_txn_id'],
       sms_marketing_consents: ['customer_id'],
+      ops_housecall_sms_opt_ins: ['customer_id', 'archive_sha256'],
       gap_outreach_contacts: ['source', 'source_id', 'phone'],
     }
     let query = db.from(table).select('*')
@@ -212,6 +214,7 @@ export async function readGapCandidates(
     'qb_historical_transactions',
     'sms_marketing_consents',
     'ops_sms_consent_events',
+    'ops_housecall_sms_opt_ins',
     'staff_users',
     'blacklist',
     'sms_logs',
@@ -233,6 +236,7 @@ export async function readGapCandidates(
     qb,
     consents,
     consentEvents,
+    housecallOptIns,
     permissionOwners,
     blacklist,
     sms,
@@ -246,6 +250,7 @@ export async function readGapCandidates(
     gapContacts,
     gapRecipients,
   ] = await Promise.all(tables.map((t) => readGapRows(db, t)))
+  const housecallPermissionDates = indexHousecallSmsOptIns(housecallOptIns, now)
   const firstOps =
     appointments
       .filter((a) => a.status === 'completed')
@@ -427,7 +432,9 @@ export async function readGapCandidates(
       addresses.find((a) => a.id === service[0]?.service_address_id) ||
       addresses.find((a) => ids.has(a.customer_id))
     const myConsents = consents.filter(
-      (s) => ids.has(s.customer_id) || phones.has(str(s.phone_normalized)),
+      (s) =>
+        ids.has(s.customer_id) ||
+        phones.has(normalizeFillPhone(str(s.phone_normalized))),
     )
     const optOutEvent = consentEvents.some(
       (e) =>
@@ -457,10 +464,68 @@ export async function readGapCandidates(
       .sort((a, b) =>
         str(b.owner_attested_at).localeCompare(str(a.owner_attested_at)),
       )[0]
-    const consent =
-      myConsents.find((s) => s.status === 'opted_out') ||
-      myConsents.find((s) => s.status === 'opted_in' && s.consented_at) ||
-      myConsents[0]
+    const legacyConsent = myConsents[0]
+    const savedOptOut = myConsents.find(
+      (row) => row.status === 'opted_out' || row.opted_out_at,
+    )
+    const directConsent = myConsents.find(
+      (row) =>
+        row.status === 'opted_in' &&
+        row.customer_id === c.id &&
+        normalizeFillPhone(str(row.phone_normalized)) ===
+          normalizeFillPhone(str(c.phone)) &&
+        str(row.disclosure).trim() &&
+        Date.parse(str(row.consented_at)) <= now.getTime(),
+    )
+    const housecallObservedAt = housecallPermissionDates.get(
+      `${str(c.id)}:${normalizeFillPhone(str(c.phone))}`,
+    )
+    const consent: GapCustomer['consent'] =
+      optOutEvent || savedOptOut
+        ? {
+            status: 'opted_out',
+            source: optOutEvent ? 'consent_event' : str(savedOptOut?.source),
+            consented_at: null,
+            disclosure: null,
+          }
+        : directConsent
+          ? {
+              status: 'opted_in',
+              source: str(directConsent.source),
+              consented_at: str(directConsent.consented_at),
+              disclosure: str(directConsent.disclosure),
+            }
+          : ownerEvent
+            ? {
+                status: 'owner_attested',
+                source: 'owner_attestation',
+                consented_at: null,
+                disclosure: str(ownerEvent.consent_text),
+                customer_id: str(c.id),
+                phone: str(ownerEvent.phone),
+                owner_user_id: str(ownerEvent.user_id),
+                owner_attested_at: str(ownerEvent.owner_attested_at),
+                evidence_ref: str(ownerEvent.evidence_ref),
+              }
+            : housecallObservedAt
+              ? {
+                  status: 'opted_in',
+                  source: 'housecall_pro_export',
+                  consented_at: null,
+                  disclosure:
+                    'Housecall Pro SMS marketing consent recorded as Opted-in.',
+                  customer_id: str(c.id),
+                  phone: normalizeFillPhone(str(c.phone)) ?? undefined,
+                  export_observed_at: housecallObservedAt,
+                }
+              : legacyConsent
+                ? {
+                    status: str(legacyConsent.status),
+                    source: str(legacyConsent.source),
+                    consented_at: null,
+                    disclosure: str(legacyConsent.disclosure) || null,
+                  }
+                : null
     return {
       id: str(c.id),
       name: str(c.full_name),
@@ -521,39 +586,7 @@ export async function readGapCandidates(
           !a.converted_appointment_id &&
           !['declined', 'converted'].includes(str(a.estimate_status)),
       ),
-      consent: optOutEvent
-        ? {
-            status: 'opted_out',
-            source: 'consent_event',
-            consented_at: null,
-            disclosure: null,
-          }
-        : consent?.status !== 'opted_out' &&
-            !(
-              consent?.status === 'opted_in' &&
-              consent.consented_at &&
-              consent.disclosure
-            ) &&
-            ownerEvent
-          ? {
-              status: 'owner_attested',
-              source: 'owner_attestation',
-              consented_at: null,
-              disclosure: str(ownerEvent.consent_text),
-              customer_id: str(c.id),
-              phone: str(ownerEvent.phone),
-              owner_user_id: str(ownerEvent.user_id),
-              owner_attested_at: str(ownerEvent.owner_attested_at),
-              evidence_ref: str(ownerEvent.evidence_ref),
-            }
-          : consent
-            ? {
-                status: str(consent.status),
-                source: str(consent.source),
-                consented_at: str(consent.consented_at) || null,
-                disclosure: str(consent.disclosure) || null,
-              }
-            : null,
+      consent,
     }
   })
   const s = settings[0]

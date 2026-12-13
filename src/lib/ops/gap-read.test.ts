@@ -65,6 +65,7 @@ describe('genuinely read-only schedule interface', () => {
       hcp_customer_history: ['hcp_id'],
       qb_historical_transactions: ['txn_type', 'qb_txn_id'],
       sms_marketing_consents: ['customer_id'],
+      ops_housecall_sms_opt_ins: ['customer_id', 'archive_sha256'],
       gap_outreach_contacts: ['source', 'source_id', 'phone'],
     }
     for (const [table, keys] of Object.entries(expected)) {
@@ -287,8 +288,21 @@ describe('drip email and history coverage', () => {
       expect(
         (await readGapCandidates(f.client, gap, 10, now)).data,
       ).toHaveLength(0)
+      f.tables.ops_housecall_sms_opt_ins = [
+        {
+          customer_id: id,
+          phone: '+17195550100',
+          export_observed_at: '2026-04-03T02:59:18Z',
+        },
+      ]
+      const imported = await readGapCandidates(f.client, gap, 10, now)
+      expect(imported.data[0].consent).toMatchObject({
+        status: 'opted_in',
+        source: 'housecall_pro_export',
+        consented_at: null,
+        export_observed_at: '2026-04-03T02:59:18Z',
+      })
       f.tables.ops_sms_consent_events = [
-        audit,
         {
           id: 'later-stop',
           customer_id: id,

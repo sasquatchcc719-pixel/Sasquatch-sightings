@@ -5,7 +5,6 @@ import { normalizePhone } from '@/lib/blacklist'
 import {
   filterDirectoryCustomers,
   loadCustomerLastService,
-  loadHousecallSmsOptInHistory,
   readCustomerDirectoryPages,
 } from '@/lib/ops/customer-directory-history'
 import type { CustomerSmsStatus } from '@/lib/ops/customer-sms-status'
@@ -26,9 +25,7 @@ export async function GET(request: NextRequest) {
     const owner = access.role === 'owner' && access.staff?.is_active
     const options = z
       .object({
-        smsStatus: z
-          .enum(['unknown', 'opted_in', 'opted_out', 'housecall_pro_history'])
-          .nullable(),
+        smsStatus: z.enum(['unknown', 'opted_in', 'opted_out']).nullable(),
         through: z.iso.date().nullable(),
         sort: z.enum(['recently_updated', 'oldest_service']).nullable(),
         page: z.coerce.number().int().min(1).max(10_000),
@@ -51,14 +48,11 @@ export async function GET(request: NextRequest) {
         { status: 403 },
       )
 
-    const historicSmsFilter = smsStatus === 'housecall_pro_history'
-    const currentSmsFilter = historicSmsFilter ? null : smsStatus
     const oldestFirst = sort === 'oldest_service'
     const filterByDate = Boolean(through || oldestFirst)
     const from = (page - 1) * 10
     let hasMore = false
     let statuses: Map<string, CustomerSmsStatus> | null = null
-    let housecallSmsOptIns: Map<string, string> | null = null
     let lastService: Awaited<
       ReturnType<typeof loadCustomerLastService>
     > | null = null
@@ -80,29 +74,16 @@ export async function GET(request: NextRequest) {
         if (search) request = request.or(search)
         return request.range(start, end)
       })
-      const [
-        candidateStatuses,
-        candidateLastService,
-        candidateHousecallOptIns,
-      ] = await Promise.all([
-        currentSmsFilter ? loadCustomerSmsStatuses(supabase, candidates) : null,
+      const [candidateStatuses, candidateLastService] = await Promise.all([
+        smsStatus ? loadCustomerSmsStatuses(supabase, candidates) : null,
         filterByDate
           ? loadCustomerLastService(supabase, candidates, false)
-          : null,
-        historicSmsFilter
-          ? loadHousecallSmsOptInHistory(supabase, candidates, false)
           : null,
       ])
       statuses = candidateStatuses
       lastService = candidateLastService
-      housecallSmsOptIns = candidateHousecallOptIns
-      const candidateMatches = housecallSmsOptIns
-        ? candidates.filter((candidate) =>
-            housecallSmsOptIns?.has(candidate.id),
-          )
-        : candidates
-      const matches = filterDirectoryCustomers(candidateMatches, {
-        smsStatus: currentSmsFilter,
+      const matches = filterDirectoryCustomers(candidates, {
+        smsStatus,
         statuses,
         through: through ?? '',
         oldestFirst,
@@ -193,28 +174,16 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      const [smsStatuses, lastServiceDates, housecallOptInDates] =
-        await Promise.all([
-          statuses ??
-            (owner
-              ? loadCustomerSmsStatuses(supabase, customers).catch(() => null)
-              : null),
-          lastService ??
-            loadCustomerLastService(supabase, customers, true).catch(
-              () => null,
-            ),
-          housecallSmsOptIns ??
-            (owner
-              ? loadHousecallSmsOptInHistory(supabase, customers, true).catch(
-                  () => null,
-                )
-              : null),
-        ])
+      const [smsStatuses, lastServiceDates] = await Promise.all([
+        statuses ??
+          (owner
+            ? loadCustomerSmsStatuses(supabase, customers).catch(() => null)
+            : null),
+        lastService ??
+          loadCustomerLastService(supabase, customers, true).catch(() => null),
+      ])
       for (const customer of customers as Record<string, unknown>[]) {
         customer.sms_marketing_status = smsStatuses?.get(customer.id as string)
-        customer.housecall_sms_opt_in_observed_at = housecallOptInDates?.get(
-          customer.id as string,
-        )
         customer.last_service =
           lastServiceDates?.get(customer.id as string) ?? null
       }

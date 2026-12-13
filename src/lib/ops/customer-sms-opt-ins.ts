@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { createAdminClient } from '@/supabase/server'
 import { mountainDateKey } from './calendar-dates'
 import {
+  indexHousecallSmsOptIns,
   smsOptInMethods,
   type CustomerSmsStatus,
   type ManualSmsStatusChange,
@@ -44,6 +45,7 @@ type SmsConsentHistory = {
   consentEvents: Row[]
   blacklist: Row[]
   contactHistory: Row[]
+  housecallOptIns?: Row[]
 }
 
 function smsConsentProtection({
@@ -296,7 +298,9 @@ export function getCustomerSmsStatuses(
       .filter((row) => row.role === 'owner' && row.is_active)
       .map((row) => row.user_id),
   )
-  const permissions = new Set<string>()
+  const permissions = new Set(
+    indexHousecallSmsOptIns(history.housecallOptIns ?? [], now).keys(),
+  )
   for (const row of history.consentStates) {
     const phone = normalizeFillPhone(string(row.phone_normalized))
     if (
@@ -335,11 +339,16 @@ export function getCustomerSmsStatuses(
 }
 
 export async function loadCustomerSmsStatuses(db: Db, customers: Row[]) {
-  const [history, staff] = await Promise.all([
+  const [history, staff, housecallOptIns] = await Promise.all([
     readSmsConsentHistory(db),
     readGapRows(db, 'staff_users'),
+    readGapRows(db, 'ops_housecall_sms_opt_ins'),
   ])
-  return getCustomerSmsStatuses(customers, history, staff)
+  return getCustomerSmsStatuses(
+    customers,
+    { ...history, housecallOptIns },
+    staff,
+  )
 }
 
 type ManualSmsResult =
