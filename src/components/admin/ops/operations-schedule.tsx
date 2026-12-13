@@ -2188,6 +2188,8 @@ export function OperationsSchedule({
       reassigningAppointmentId={reassigningAppointmentId}
       statusActionAppointmentId={statusActionAppointmentId}
       focusedAppointmentId={focusedAppointmentId}
+      todayKey={todayKey}
+      nowMinutes={nowMinutes}
       gridStartHour={gridStartHour}
       draggingYOffsetRef={draggingYOffsetRef}
       didDragRef={didDragRef}

@@ -75,7 +75,9 @@ function mockSchedule(
           }
         : url.startsWith('/api/admin/fleet/drivers?')
           ? { vehicles: [], staff: [], defaults: [], plans: [] }
-          : { trackers: [] },
+          : url === '/api/admin/ops/calendar-weather'
+            ? { days: [] }
+            : { trackers: [] },
   }))
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -108,6 +110,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -236,7 +239,9 @@ describe('responsive calendar defaults', () => {
   })
 })
 
-it('colors service cards independently by lead source and booking channel', async () => {
+it('colors upcoming service cards independently by lead source and booking channel', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-09-08T09:30:00'))
   const service = {
     ...saturdayJob,
     kind: 'service',
@@ -267,7 +272,6 @@ it('colors service cards independently by lead source and booking channel', asyn
       lead_source: 'Repeat Customer',
       booking_channel: 'Office Dispatcher',
       source: 'internal',
-      status: 'completed',
       ops_customers: { full_name: 'Repeat Staff', business_name: null },
     },
     {
@@ -275,7 +279,6 @@ it('colors service cards independently by lead source and booking channel', asyn
       id: 'referral-web',
       lead_source: 'Word of mouth / referral',
       source: 'website',
-      status: 'cancelled',
       ops_customers: { full_name: 'Referral Web', business_name: null },
     },
   ])
@@ -317,10 +320,43 @@ it('colors service cards independently by lead source and booking channel', asyn
   expect(within(repeatWeb).getByText('Lead: Repeat customer')).toBeVisible()
   expect(within(repeatWeb).getByText('Booked: Website')).toBeVisible()
   expect(within(repeatWeb).getByText('Use the loading entrance.')).toBeVisible()
-  expect(within(repeatStaff).getByText('Completed')).toBeVisible()
-  expect(within(referralWeb).getByText('Cancelled')).toBeVisible()
+})
+
+it('uses the status colors for completed, cancelled, and earlier jobs', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-09-08T11:00:00'))
+  const service = {
+    ...saturdayJob,
+    kind: 'service',
+    restoration_project_id: null,
+    appointment_date: '2026-09-09',
+    lead_source_key: 'google_search',
+    booking_channel: 'website',
+  }
+  mockSchedule(1, [
+    { ...service, id: 'completed', status: 'completed' },
+    { ...service, id: 'cancelled', status: 'cancelled' },
+    { ...service, id: 'past-open', appointment_date: '2026-09-07' },
+    { ...service, id: 'earlier-today', appointment_date: '2026-09-08' },
+    { ...service, id: 'future-open' },
+  ])
+  const { container } = render(<OperationsSchedule />)
+
+  await screen.findByText('Completed')
+  const card = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-appointment-id="${id}"]`)!
+  expect(card('completed')).toHaveClass('bg-slate-200/95', 'border-slate-400')
+  expect(card('cancelled')).toHaveClass('bg-slate-100', 'border-slate-300')
+  for (const id of ['completed', 'cancelled', 'past-open', 'earlier-today']) {
+    expect(card(id).style.backgroundColor).toBe('')
+    expect(
+      card(id).querySelector<HTMLElement>('[draggable="true"]')?.style
+        .backgroundColor,
+    ).toBe('')
+  }
+  expect(card('future-open')).toHaveStyle({ backgroundColor: '#e8f2ff' })
   expect(
-    within(referralWebFrame).getByRole('button', { name: 'Restore' }),
+    within(card('cancelled')).getByRole('button', { name: 'Restore' }),
   ).toBeVisible()
 })
 

@@ -38,6 +38,7 @@ import {
   getStatusTone,
   HOUR_HEIGHT,
   overlapStyle,
+  parseMinutes,
   STAFF_LANE_COLORS,
   unwrapRelation,
 } from './operations-schedule-utils'
@@ -260,6 +261,8 @@ type AppointmentBlocksProps = {
   reassigningAppointmentId: string | null
   statusActionAppointmentId: string | null
   focusedAppointmentId: string | null
+  todayKey: string
+  nowMinutes: number | null
   gridStartHour: number
   draggingYOffsetRef: MutableRefObject<number>
   didDragRef: MutableRefObject<boolean>
@@ -299,6 +302,8 @@ export function AppointmentBlocks({
   reassigningAppointmentId,
   statusActionAppointmentId,
   focusedAppointmentId,
+  todayKey,
+  nowMinutes,
   gridStartHour,
   draggingYOffsetRef,
   didDragRef,
@@ -347,20 +352,30 @@ export function AppointmentBlocks({
       totalCols: 1,
     }
     const roomyCard = singleStaffView && overlap.totalCols === 1 && !isWarranty
+    const isServiceCard = !isEstimate && !isRestoration && !isWarranty
+    const isClosed =
+      appointment.status === 'completed' || appointment.status === 'cancelled'
+    const isUpcoming =
+      todayKey !== '' &&
+      (appointment.appointment_date > todayKey ||
+        (appointment.appointment_date === todayKey &&
+          nowMinutes !== null &&
+          parseMinutes(appointment.start_time) >= nowMinutes))
     const colors =
-      !isEstimate && !isRestoration && !isWarranty
+      isServiceCard && isUpcoming && !isClosed
         ? getScheduleCardColors(appointment, leadLabel)
         : null
-    const status = colors ? cardStatuses.get(appointment.status) : undefined
-    const hasRoomForFooter = colors && placement.height >= HOUR_HEIGHT
+    const status = isServiceCard
+      ? cardStatuses.get(appointment.status)
+      : undefined
+    const hasRoomForFooter = isServiceCard && placement.height >= HOUR_HEIGHT
     const blockTone = colors
       ? ''
       : isRestoration
         ? getRestorationTone(appointment)
         : isEstimate
           ? getEstimateTone(appointment)
-          : appointment.status === 'completed' ||
-              appointment.status === 'cancelled'
+          : isClosed
             ? getStatusTone(appointment.status)
             : appointment.recurring_template_id
               ? (getRecurringTone(
@@ -479,7 +494,7 @@ export function AppointmentBlocks({
         <Link
           href={href}
           aria-label={`Open ${customerLabel}${isWarranty ? ' warranty clean' : ''}`}
-          className={`flex min-h-0 flex-1 flex-col ${colors ? 'overflow-x-hidden overflow-y-auto [scrollbar-width:thin] [&>*]:shrink-0' : 'overflow-hidden'} ${isWarranty ? 'justify-center px-2 py-1' : 'p-2 pt-1'}`}
+          className={`flex min-h-0 flex-1 flex-col ${isServiceCard ? 'overflow-x-hidden overflow-y-auto [scrollbar-width:thin] [&>*]:shrink-0' : 'overflow-hidden'} ${isWarranty ? 'justify-center px-2 py-1' : 'p-2 pt-1'}`}
           onClick={(event) => {
             if (didDragRef.current) event.preventDefault()
           }}
