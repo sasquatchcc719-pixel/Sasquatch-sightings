@@ -43,6 +43,7 @@ import { createCustomerPhotoUploadToken } from '@/lib/ops/customer-photo-upload-
 import { isExcludedFromBooking } from '@/lib/ops/bookable-catalog'
 import { MINIMUM_JOB_TOTAL } from '@/lib/ops/booking-pricing'
 import { isBlacklisted } from '@/lib/blacklist'
+import { recordBookingCouponTextChoice } from '@/lib/ops/record-booking-coupon-text-choice'
 import {
   finalizeTomorrowFillBooking,
   releaseTomorrowFillOffer,
@@ -894,6 +895,19 @@ export async function POST(request: NextRequest) {
         }),
       ),
     ])
+
+    const couponTextChoice = body.customer?.coupon_text_choice
+    if (couponTextChoice === 'yes' || couponTextChoice === 'no') {
+      await recordBookingCouponTextChoice(
+        supabase,
+        customerId,
+        phone,
+        couponTextChoice,
+        'website',
+      ).catch((error) =>
+        console.error('[public/appointments] Coupon text preference:', error),
+      )
+    }
 
     // Return the booking receipt before waiting on messaging and accounting services.
     after(async () => {

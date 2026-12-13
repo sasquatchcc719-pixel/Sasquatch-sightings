@@ -89,7 +89,7 @@ async function reachDetails(props: Partial<NfcBookingWidgetProps> = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Continue →' }))
 }
 
-function fillDetails() {
+function fillDetails(couponChoice: 'yes' | 'no' | null = 'no') {
   for (const [label, value] of [
     ['First Name *', 'Preview'],
     ['Last Name *', 'Only'],
@@ -102,12 +102,21 @@ function fillDetails() {
     fireEvent.change(screen.getByRole('textbox', { name: label }), {
       target: { value },
     })
+  if (couponChoice)
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: couponChoice === 'yes' ? /yes, text me coupons/i : /no, i/i,
+      }),
+    )
 }
 
 describe('forest estimator', () => {
   it('preserves the minimum, all steps, coupon, attribution, payload, and confirmation', async () => {
     await reachDetails()
-    fillDetails()
+    fillDetails(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Review →' }))
+    expect(screen.getByText('Please choose Yes or No for coupon texts.')).toBeVisible()
+    fireEvent.click(screen.getByRole('radio', { name: /yes, text me coupons/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Review →' }))
     expect(await screen.findByText('−$20.00')).toBeInTheDocument()
     expect(screen.getByText('$160.00')).toBeInTheDocument()
@@ -120,7 +129,7 @@ describe('forest estimator', () => {
       .mocked(fetch)
       .mock.calls.find(([url]) => url === '/api/book')!
     expect(JSON.parse(String(booking[1]?.body))).toMatchObject({
-      customer: { first_name: 'Preview', phone: '7195550123' },
+      customer: { first_name: 'Preview', phone: '7195550123', coupon_text_choice: 'yes' },
       appointment: {
         appointment_date: '2026-09-08',
         start_time: '10:00',

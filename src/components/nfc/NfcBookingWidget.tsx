@@ -9,6 +9,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './booking-forest.module.css'
 import { MINIMUM_JOB_TOTAL } from '@/lib/ops/booking-pricing'
+import { BookingCouponTextPreference } from '@/components/ops/booking-coupon-text-choice'
+import {
+  bookingTextNotice,
+  type BookingCouponTextChoice,
+} from '@/lib/ops/booking-coupon-texts'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -797,6 +802,9 @@ export function NfcBookingWidget({
     notes: initialCustomer?.notes || '',
   })
 
+  const [couponTextChoice, setCouponTextChoice] =
+    useState<BookingCouponTextChoice | null>(null)
+
   // Submit
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
@@ -1015,6 +1023,8 @@ export function NfcBookingWidget({
       return 'Please enter a valid email address.'
     if (!form.phone.trim() || form.phone.replace(/\D/g, '').length < 10)
       return 'Please enter a valid 10-digit phone number.'
+    if (!couponTextChoice)
+      return 'Please choose Yes or No for coupon texts.'
     if (!form.street_1.trim()) return 'Please enter your service address.'
     if (!form.city.trim()) return 'Please enter your city.'
     if (!form.zip_code.trim() || !/^\d{5}/.test(form.zip_code))
@@ -1049,6 +1059,7 @@ export function NfcBookingWidget({
         last_name: form.last_name.trim(),
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
+        coupon_text_choice: couponTextChoice ?? undefined,
         notes: form.notes.trim() || null,
       },
       address: {
@@ -1397,7 +1408,7 @@ export function NfcBookingWidget({
               Your Information
             </h3>
             <p className="mb-4 text-xs text-white/50">
-              We&apos;ll text reminders to your phone.
+              {bookingTextNotice}
             </p>
 
             <div className="space-y-3">
@@ -1456,11 +1467,20 @@ export function NfcBookingWidget({
                   type="tel"
                   autoComplete="tel"
                   value={form.phone}
-                  onChange={(e) => setField('phone', e.target.value)}
+                  onChange={(e) => {
+                    setField('phone', e.target.value)
+                    setCouponTextChoice(null)
+                  }}
                   className={inputCls}
                   placeholder="(719) 555-0123"
                 />
               </div>
+
+              <BookingCouponTextPreference
+                value={couponTextChoice}
+                onChange={setCouponTextChoice}
+                dark
+              />
 
               <div className="border-t border-white/10 pt-3">
                 <p className="mb-2 text-xs font-semibold text-white/50">

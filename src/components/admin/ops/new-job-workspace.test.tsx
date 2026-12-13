@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NewJobWorkspace } from './new-job-workspace'
@@ -620,9 +621,16 @@ describe('Book Job automatic minimum', () => {
     fireEvent.change(screen.getByLabelText('Lead Source *'), {
       target: { value: 'repeat_customer' },
     })
+    const couponChoice = screen.getByRole('group', { name: 'Coupon texts' })
+    const yes = within(couponChoice).getByRole('radio', { name: 'Yes' })
+    const no = within(couponChoice).getByRole('radio', { name: 'No' })
+    expect(yes).not.toBeChecked()
+    expect(no).not.toBeChecked()
+    expect(yes).not.toBeRequired()
     // Submit directly: this test covers the payload boundary without browser-required fields.
     fireEvent.submit(container.querySelector('form')!)
     await waitFor(() => expect(postRequests()).toHaveLength(1))
+    expect(postRequests()[0].body?.customer).not.toHaveProperty('coupon_text_choice')
     expect(postRequests()[0].body?.line_items).toEqual([
       expect.objectContaining({
         service_catalog_item_id: 'carpet-room',
@@ -648,8 +656,12 @@ describe('Book Job automatic minimum', () => {
       screen.getByLabelText('Minimum Dispatch Adjustment ($)'),
     ).toHaveValue(0)
     expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    fireEvent.click(yes)
+    fireEvent.click(no)
+    expect(yes).not.toBeChecked()
     fireEvent.submit(container.querySelector('form')!)
     await waitFor(() => expect(postRequests()).toHaveLength(2))
+    expect(postRequests()[1].body?.customer).toHaveProperty('coupon_text_choice', 'no')
     expect(postRequests()[1].body?.line_items).toEqual([
       expect.objectContaining({ quantity: 2, unit_price: 50 }),
     ])

@@ -38,6 +38,7 @@ import { DayTimePicker } from './day-time-picker'
 import { CityQuickPick } from './city-quick-pick'
 import { nextZipForCityPick } from '@/lib/ops/service-cities'
 import { MINIMUM_JOB_TOTAL } from '@/lib/ops/booking-pricing'
+import type { BookingCouponTextChoice } from '@/lib/ops/booking-coupon-texts'
 import { getWarrantyWorkDurationMinutes } from '@/lib/ops/warranty-appointment'
 import { isAreaUnit } from '@/lib/ops/estimates'
 import { ResidentialEstimatePanel } from './residential-estimate-panel'
@@ -365,6 +366,8 @@ export function NewJobWorkspace() {
   // null follows the service subtotal; a typed amount is an intentional override.
   const [minimumOverride, setMinimumOverride] = useState<string | null>(null)
 
+  const [couponTextChoice, setCouponTextChoice] =
+    useState<BookingCouponTextChoice | null>(null)
   const [customerForm, setCustomerForm] = useState({
     first_name: '',
     last_name: '',
@@ -962,6 +965,7 @@ export function NewJobWorkspace() {
   }, [selectedPromoCode, subtotalQuote])
 
   const handleSelectCustomer = (customer: CustomerSearchResult) => {
+    setCouponTextChoice(null)
     setAddrSearchQuery('')
     setAddrSuggestions([])
     const derivedName = splitFullName(customer.full_name)
@@ -1273,7 +1277,10 @@ export function NewJobWorkspace() {
           ? warrantyDurationMinutes
           : null,
         customer_id: bookingCustomerId,
-        customer: customerForm,
+        customer: {
+          ...customerForm,
+          coupon_text_choice: couponTextChoice ?? undefined,
+        },
         address:
           addressSelection !== 'new'
             ? { id: addressSelection }
@@ -2366,12 +2373,13 @@ export function NewJobWorkspace() {
                   <Input
                     id="customer-phone"
                     value={customerForm.phone}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setCustomerForm((current) => ({
                         ...current,
                         phone: event.target.value,
                       }))
-                    }
+                      setCouponTextChoice(null)
+                    }}
                   />
                 </div>
                 <div>
@@ -2388,6 +2396,27 @@ export function NewJobWorkspace() {
                     }
                   />
                 </div>
+                {!estimateMode && (
+                  <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 md:col-span-2">
+                    <legend className="sr-only">Coupon texts</legend>
+                    <span className="text-sm font-medium">
+                      Coupon texts <span className="text-muted-foreground">(optional)</span>
+                    </span>
+                    {(['yes', 'no'] as const).map((choice) => (
+                      <label key={choice} className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name="phone-booking-coupon-texts"
+                          value={choice}
+                          checked={couponTextChoice === choice}
+                          onChange={() => setCouponTextChoice(choice)}
+                          className="h-4 w-4 accent-green-600"
+                        />
+                        {choice === 'yes' ? 'Yes' : 'No'}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 <div className="md:col-span-2">
                   <Label htmlFor="customer-notes">Customer Notes</Label>
                   <Textarea

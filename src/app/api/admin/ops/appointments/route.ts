@@ -17,6 +17,7 @@ import {
 } from '@/lib/ops/availability'
 import { findAppointmentConflict } from '@/lib/ops/availability-bundle'
 import { sendOpsLifecycleCommunications } from '@/lib/ops/communications'
+import { recordBookingCouponTextChoice } from '@/lib/ops/record-booking-coupon-text-choice'
 import { enrollCustomerInDrip } from '@/lib/ops/drip-campaign'
 import { cancelReactivationForCustomer } from '@/lib/ops/reactivation-campaign'
 import { suppressPostJobReviewRequest } from '@/lib/ops/review-requests'
@@ -842,15 +843,32 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const [commsResult, qbResult] = await Promise.allSettled([
-        sendOpsLifecycleCommunications({
-          event: 'job_scheduled',
-          appointmentId: appointment.id,
-        }),
-        isNoChargeWarranty
-          ? Promise.resolve(null)
-          : syncAppointmentToQuickBooks(appointment.id),
-      ])
+      const couponTextChoice = body.customer?.coupon_text_choice
+      const [commsResult, qbResult, couponTextChoiceResult] =
+        await Promise.allSettled([
+          sendOpsLifecycleCommunications({
+            event: 'job_scheduled',
+            appointmentId: appointment.id,
+          }),
+          isNoChargeWarranty
+            ? Promise.resolve(null)
+            : syncAppointmentToQuickBooks(appointment.id),
+          couponTextChoice === 'yes' || couponTextChoice === 'no'
+            ? recordBookingCouponTextChoice(
+                supabase,
+                customerId,
+                phone,
+                couponTextChoice,
+                'phone',
+              )
+            : Promise.resolve(),
+        ])
+      if (couponTextChoiceResult.status === 'rejected') {
+        console.error(
+          '[ops/appointments][POST] Coupon text preference:',
+          couponTextChoiceResult.reason,
+        )
+      }
       if (commsResult.status === 'rejected') {
         console.error(
           '[ops/appointments][POST] Comms error:',

@@ -11,6 +11,11 @@ import {
 } from '@/lib/lead-sources'
 import { calculateAppointmentDurationFromTotal } from '@/lib/ops/availability'
 import { ServicePhoto } from '@/components/ops/service-photo'
+import { BookingCouponTextPreference } from '@/components/ops/booking-coupon-text-choice'
+import {
+  bookingTextNotice,
+  type BookingCouponTextChoice,
+} from '@/lib/ops/booking-coupon-texts'
 import { MINIMUM_JOB_TOTAL } from '@/lib/ops/booking-pricing'
 import { getServiceCategoryPhoto } from '@/lib/ops/service-photos'
 
@@ -626,6 +631,9 @@ export default function BookPage() {
     notes: '',
   })
 
+  const [couponTextChoice, setCouponTextChoice] =
+    useState<BookingCouponTextChoice | null>(null)
+
   // Review / submit
   const [promoCode, setPromoCode] = useState('')
   const [nextdoorPreview, setNextdoorPreview] = useState<{
@@ -779,6 +787,8 @@ export default function BookPage() {
       return 'Please enter a valid email address.'
     if (!form.phone.trim() || form.phone.replace(/\D/g, '').length < 10)
       return 'Please enter a valid 10-digit phone number.'
+    if (!couponTextChoice)
+      return 'Please choose Yes or No for coupon texts.'
     if (!form.lead_source.trim())
       return 'Please let us know how you heard about us.'
     if (
@@ -815,6 +825,7 @@ export default function BookPage() {
         last_name: form.last_name.trim(),
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
+        coupon_text_choice: couponTextChoice ?? undefined,
         notes: form.notes.trim() || null,
       },
       address: {
@@ -1125,8 +1136,7 @@ export default function BookPage() {
                   Your Information
                 </h1>
                 <p className="mb-6 text-sm text-gray-500">
-                  We&apos;ll send a confirmation to your email and text
-                  reminders to your phone.
+                  We&apos;ll email your confirmation. {bookingTextNotice}
                 </p>
 
                 <div className="space-y-4">
@@ -1181,11 +1191,19 @@ export default function BookPage() {
                       type="tel"
                       autoComplete="tel"
                       value={form.phone}
-                      onChange={(e) => setField('phone', e.target.value)}
+                      onChange={(e) => {
+                        setField('phone', e.target.value)
+                        setCouponTextChoice(null)
+                      }}
                       className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-green-500 focus:ring-1 focus:ring-green-200 focus:outline-none"
                       placeholder="(719) 555-0123"
                     />
                   </div>
+
+                  <BookingCouponTextPreference
+                    value={couponTextChoice}
+                    onChange={setCouponTextChoice}
+                  />
 
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-gray-600">

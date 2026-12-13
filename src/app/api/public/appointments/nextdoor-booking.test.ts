@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import { writeFileSync } from 'node:fs'
 const state = vi.hoisted(() => ({
   invoices: [] as any[],
+  couponChoices: [] as unknown[],
   appointments: [] as any[],
   customerWrites: 0,
   travel: 0,
@@ -88,6 +89,7 @@ vi.mock('@/lib/ops/tomorrow-fill', () => ({
   finalizeTomorrowFillBooking: vi.fn(),
 }))
 import { POST } from './route'
+import { sendOpsLifecycleCommunications } from '@/lib/ops/communications'
 import { normalizeLeadSourceForWrite } from '@/lib/server/lead-sources'
 function db() {
   return {
@@ -109,6 +111,10 @@ function db() {
         },
         update(value: any) {
           if (table === 'nfc_card_taps') state.tapUpdates.push(value)
+          return q
+        },
+        upsert(value: unknown) {
+          if (table === 'sms_marketing_consents') state.couponChoices.push(value)
           return q
         },
         insert(v: any) {
@@ -165,7 +171,9 @@ function db() {
         then(resolve: any) {
           resolve({
             data:
-              table === 'service_catalog_items'
+              table === 'sms_marketing_consents'
+                ? [{ customer_id: 'customer' }]
+                : table === 'service_catalog_items'
                 ? [
                     {
                       id: 'service',
@@ -219,6 +227,8 @@ function req(service = 300, extra: Record<string, any> = {}) {
 }
 beforeEach(() => {
   state.invoices = []
+  state.couponChoices = []
+  vi.mocked(sendOpsLifecycleCommunications).mockClear()
   state.appointments = []
   state.customerWrites = 0
   state.travel = 0
@@ -238,6 +248,41 @@ beforeEach(() => {
   vi.stubEnv('RESEND_API_KEY', '')
 })
 afterEach(() => vi.unstubAllEnvs())
+describe('public booking coupon text preferences', () => {
+  it.each([
+    ['yes', 'opted_in'],
+    ['no', 'opted_out'],
+    [undefined, undefined],
+  ])('records %s independently of the booking confirmation', async (choice, status) => {
+    const result = await POST(req(300, {
+      customer: {
+        first_name: 'Synthetic',
+        last_name: 'Only',
+        email: 'fixture@example.test',
+        phone: '(719) 555-0100',
+        coupon_text_choice: choice,
+      },
+    }))
+    expect(result.status).toBe(200)
+    if (status) {
+      expect(state.couponChoices).toEqual([
+        expect.objectContaining({
+          customer_id: 'customer',
+          phone_normalized: '+17195550100',
+          status,
+        }),
+      ])
+    } else {
+      expect(state.couponChoices).toEqual([])
+    }
+    await state.after.mock.calls[0][0]()
+    expect(sendOpsLifecycleCommunications).toHaveBeenCalledWith({
+      event: 'job_scheduled',
+      appointmentId: '90000000-0000-4000-8000-000000000001',
+    })
+  })
+})
+
 describe('public NEXTDOOR35 booking and stored invoice fixture', () => {
   it('rejects $299.99 service plus $25 travel before customer/invoice writes', async () => {
     state.travel = 25
