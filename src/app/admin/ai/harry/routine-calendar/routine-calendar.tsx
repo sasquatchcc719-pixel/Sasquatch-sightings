@@ -63,7 +63,7 @@ const lastRunStatus = {
   unknown: 'Status unknown',
 } as const
 const syncInstruction =
-  'Sync your complete saved Dot routine list to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include all pages and paused routines. Use the actual collection time, stable IDs, confirmed run times, and verified run status. Write a short, factual summary of what each task does using its saved instructions. Omit the full prompt and run contents. If the full inventory or the Sightings tool is unavailable, report what is missing without syncing a partial list. Show me the sync receipt.'
+  'Sync your saved Dot routines to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include every available page, active and paused. Send the actual collection time, stable IDs, confirmed run times, recorded statuses and short factual descriptions. If records are missing, send the verified routines with complete=false and a coverageNote. Omit full prompts and run contents. Show me the receipt.'
 const calendarDate = (day: string) => new Date(`${day}T12:00:00Z`)
 
 function scheduledTime(at: number, routine: HarryRoutine) {
@@ -169,6 +169,11 @@ export function RoutineCalendar({
         </div>
       </div>
 
+      {snapshot?.coverageNote && (
+        <p className={styles.coverage}>
+          <strong>Partial sync.</strong> {snapshot.coverageNote}
+        </p>
+      )}
       <div className={styles.weekboard}>
         <div className={styles.weekbar}>
           <h2 aria-live="polite">

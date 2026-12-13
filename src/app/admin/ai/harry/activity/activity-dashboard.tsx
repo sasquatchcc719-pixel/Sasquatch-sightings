@@ -34,7 +34,7 @@ const time = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Denver',
 })
 const syncRequest =
-  'Sync my private Harry dashboard in Sightings. Use your own authoritative Activity and Scheduled views. Send outstanding approvals or questions, ongoing work, and visible runs from the last seven days using save_harry_activity_snapshot. Also send your full routine list with short factual task descriptions using save_harry_routine_snapshot. If you can see my complete saved Custom rules in Settings, sync their exact text using save_harry_rules_snapshot. Keep each snapshot complete and use the actual collection time. If a source is unavailable, skip that snapshot and tell me which one. Include only the relevant metadata and private ChatGPT links; omit raw prompts, run outputs, credentials, and hidden rules. Show me the receipts.'
+  'Sync my private Harry dashboard in Sightings. Use your own Activity and Scheduled views. Send verified approvals, work, and recent runs using save_harry_activity_snapshot, and saved routines with factual task descriptions using save_harry_routine_snapshot. When either source is incomplete, send verified data with complete=false and a coverageNote. For partial Activity, omit attention or work if its individual list is incomplete. Send saved Custom rules with save_harry_rules_snapshot only if you can see their complete list. Use the actual collection time. Omit raw prompts, run outputs, credentials, and hidden rules. Show me the receipts.'
 
 type Row = {
   id: string
@@ -101,6 +101,7 @@ export function ActivityDashboard({
   const waiting = loadFailed
     ? 'Refresh to try again.'
     : 'Awaiting Harry’s first activity sync.'
+  const partial = Boolean(snapshot?.data.coverageNote)
 
   return (
     <section className={shared.calendar} aria-labelledby="harry-activity-title">
@@ -155,6 +156,11 @@ export function ActivityDashboard({
           </div>
         </div>
       </div>
+      {snapshot?.data.coverageNote && (
+        <p className={shared.coverage}>
+          <strong>Partial sync.</strong> {snapshot.data.coverageNote}
+        </p>
+      )}
       <div className={styles.columns}>
         <section className={shared.panel} aria-labelledby="harry-attention">
           <div className={shared.panelHeading}>
@@ -169,7 +175,11 @@ export function ActivityDashboard({
           <ActivityRows
             rows={snapshot?.data.attention ?? []}
             empty={
-              snapshot ? 'No decisions or approvals are waiting.' : waiting
+              snapshot
+                ? partial
+                  ? 'No decisions or approvals shown in this sync.'
+                  : 'No decisions or approvals are waiting.'
+                : waiting
             }
           />
         </section>
@@ -183,7 +193,7 @@ export function ActivityDashboard({
           </div>
           <ActivityRows
             rows={snapshot?.data.work ?? []}
-            empty={snapshot ? 'No ongoing work in the latest sync.' : waiting}
+            empty={snapshot ? 'No ongoing work shown in this sync.' : waiting}
           />
         </section>
       </div>
@@ -207,8 +217,8 @@ export function ActivityDashboard({
           empty={
             snapshot
               ? failuresOnly
-                ? 'No failed runs in the latest sync.'
-                : 'No recent runs in the latest sync.'
+                ? 'No verified failed runs in this sync.'
+                : 'No verified recent runs in this sync.'
               : waiting
           }
         />

@@ -71,6 +71,13 @@
   gap: 18px;
   padding-block: 24px 8px;
 }
+.coverage {
+  padding: 9px 12px;
+  border-left: 2px solid #dbb96d;
+  background: #292923;
+  color: #eedeb5;
+  font-size: 13px;
+}
 .heading,
 .weekbar,
 .panelHeading {

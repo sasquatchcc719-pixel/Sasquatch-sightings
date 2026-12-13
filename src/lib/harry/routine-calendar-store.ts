@@ -14,7 +14,7 @@ export async function getHarryRoutineCalendar(
 ): Promise<HarryRoutineSnapshot | null> {
   const { data, error } = await db
     .from('harry_routine_calendars')
-    .select('synced_at, routines')
+    .select('synced_at, routines, coverage_note')
     .eq('owner_user_id', owner)
     .maybeSingle()
   if (error) throw error
@@ -22,6 +22,7 @@ export async function getHarryRoutineCalendar(
     ? {
         syncedAt: data.synced_at,
         routines: harryRoutineRows.parse(data.routines),
+        coverageNote: data.coverage_note,
       }
     : null
 }
@@ -42,6 +43,7 @@ export async function saveHarryRoutineCalendar(
     p_owner: owner,
     p_observed_at: input.observedAt,
     p_routines: input.routines,
+    p_coverage_note: input.complete ? null : input.coverageNote,
   })
   if (error) throw error
   return typeof data === 'string' ? data : null

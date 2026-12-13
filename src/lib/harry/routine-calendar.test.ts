@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { harryActivityInput } from './activity'
 import {
   calendarWeek,
   groupRoutineRuns,
@@ -28,7 +29,7 @@ it('groups actual run times by Mountain date and keeps paused and event routines
   expect(withoutTime).toEqual([paused, event])
 })
 
-it('accepts only complete snapshots with limited metadata and private ChatGPT links', () => {
+it('requires a coverage note when verified routines are incomplete', () => {
   const payload = {
     observedAt: '2026-12-12T22:00:00Z',
     complete: true,
@@ -50,6 +51,13 @@ it('accepts only complete snapshots with limited metadata and private ChatGPT li
   expect(
     harryRoutineSnapshotInput.safeParse({
       ...payload,
+      complete: false,
+      coverageNote: 'Two paused routines were unavailable.',
+    }).success,
+  ).toBe(true)
+  expect(
+    harryRoutineSnapshotInput.safeParse({
+      ...payload,
       routines: [{ ...payload.routines[0], prompt: 'Private instructions' }],
     }).success,
   ).toBe(false)
@@ -60,5 +68,21 @@ it('accepts only complete snapshots with limited metadata and private ChatGPT li
         { ...payload.routines[0], url: 'https://other.example/tasks' },
       ],
     }).success,
+  ).toBe(false)
+})
+
+it('accepts verified activity lists without requiring inaccessible run history', () => {
+  const partial = {
+    observedAt: '2026-12-12T22:00:00Z',
+    complete: false,
+    coverageNote: 'Successful runs are missing from the source.',
+    activity: { attention: [], work: [] },
+  }
+  expect(harryActivityInput.safeParse(partial).success).toBe(true)
+  expect(
+    harryActivityInput.safeParse({ ...partial, complete: true }).success,
+  ).toBe(false)
+  expect(
+    harryActivityInput.safeParse({ ...partial, activity: {} }).success,
   ).toBe(false)
 })

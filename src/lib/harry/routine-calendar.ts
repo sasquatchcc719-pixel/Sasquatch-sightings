@@ -39,16 +39,27 @@ const routine = z.strictObject({
 
 export const harryRoutineRows = z.array(routine).max(100)
 
-export const harryRoutineSnapshotInput = z.strictObject({
-  observedAt: instant,
-  complete: z.literal(true),
-  routines: harryRoutineRows,
-})
+export const harryRoutineSnapshotInput = z
+  .strictObject({
+    observedAt: instant,
+    complete: z.boolean(),
+    routines: harryRoutineRows,
+    coverageNote: z.string().trim().min(1).max(400).optional(),
+  })
+  .refine(
+    ({ complete, coverageNote, routines }) =>
+      complete || Boolean(coverageNote && routines.length),
+    {
+      message:
+        'A partial calendar needs verified routines and a source-coverage note.',
+    },
+  )
 
 export type HarryRoutine = z.infer<typeof routine>
 export type HarryRoutineSnapshot = {
   syncedAt: string
   routines: HarryRoutine[]
+  coverageNote?: string | null
 }
 
 export function shiftCalendarDay(day: string, amount: number) {

@@ -41,11 +41,24 @@ export const harryActivity = z.strictObject({
       }),
     )
     .max(200),
+  coverageNote: z.string().trim().min(1).max(400).nullable().optional(),
 })
-export const harryActivityInput = z.strictObject({
-  observedAt: timestamp,
-  complete: z.literal(true),
-  activity: harryActivity,
-})
+export const harryActivityInput = z
+  .strictObject({
+    observedAt: timestamp,
+    complete: z.boolean(),
+    activity: harryActivity.omit({ coverageNote: true }).partial(),
+    coverageNote: z.string().trim().min(1).max(400).optional(),
+  })
+  .refine(
+    ({ complete, activity, coverageNote }) => {
+      const supplied = Object.keys(activity).length
+      return complete ? supplied === 3 : Boolean(coverageNote && supplied)
+    },
+    {
+      message:
+        'Provide all three activity lists when complete, or verified lists and a source-coverage note.',
+    },
+  )
 
 export type HarryActivity = z.infer<typeof harryActivity>
