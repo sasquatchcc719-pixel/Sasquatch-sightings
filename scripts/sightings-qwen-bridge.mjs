@@ -21,6 +21,14 @@ import { fileURLToPath } from 'node:url'
 const origin = 'https://sightings.sasquatchcarpet.com'
 const host = '127.0.0.1'
 const port = 11435
+const localOrigin = 'http://' + host + ':' + port
+const routes = new Map([
+  ['/status', 'GET'],
+  ['/files', 'GET'],
+  ['/chat', 'POST'],
+  ['/propose', 'POST'],
+  ['/apply', 'POST'],
+])
 const ollama = 'http://127.0.0.1:11434'
 const model = 'qwen3:4b'
 const label = 'com.sasquatchcarpet.sightings-qwen'
@@ -281,6 +289,110 @@ function install(input) {
   )
 }
 
+function connectionWindow(res, key) {
+  const nonce = randomBytes(18).toString('base64')
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'`,
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+  })
+  res.end(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sightings Qwen connection</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #eaf5ff; background: #101d2b; margin: 0; padding: 32px; }
+  h1 { font-size: 1.35rem; margin: 0 0 .5rem; }
+  p { color: #bac9d4; margin: 0 0 1.15rem; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: .55rem; padding: .6rem .85rem; background: #6de4c7; color: #10251f; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+</style>
+<main>
+  <h1>Connect Sightings to Qwen</h1>
+  <p id="status" role="status">Waiting for Sightings to open the connection.</p>
+  <button type="button" id="approve" disabled>Allow this connection</button>
+</main>
+<script nonce="${nonce}">
+  const parentSite = ${JSON.stringify(origin)};
+  const key = ${JSON.stringify(key)};
+  const routes = new Map(${JSON.stringify([...routes])});
+  const parentWindow = window.opener;
+  const approve = document.getElementById('approve');
+  const status = document.getElementById('status');
+  const requests = new Map();
+  let port;
+  let approved = false;
+
+  async function api(route, body, signal) {
+    const method = routes.get(route);
+    const result = await fetch(route, {
+      method, mode: 'same-origin', credentials: 'omit', redirect: 'error',
+      headers: method === 'POST'
+        ? { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }
+        : { Authorization: 'Bearer ' + key },
+      body: method === 'POST' ? JSON.stringify(body) : undefined,
+      signal,
+    });
+    const data = await result.json();
+    if (!result.ok) throw new Error(data.error || 'The local request failed.');
+    return data;
+  }
+
+  window.addEventListener('message', (event) => {
+    if (port || event.origin !== parentSite || event.source !== parentWindow ||
+        event.data?.type !== 'sightings-qwen-connect' || !event.ports[0]) return;
+    port = event.ports[0];
+    approve.disabled = false;
+    status.textContent = 'Allow Sightings to chat with Qwen and apply reviewed edits to its local checkout.';
+    port.onmessage = async ({ data }) => {
+      if (!approved || !Number.isSafeInteger(data?.id)) return;
+      if (data.type === 'cancel') {
+        requests.get(data.id)?.abort();
+        return;
+      }
+      if (data.type !== 'request' || !routes.has(data.route) ||
+          data.route === '/status' || requests.has(data.id)) return;
+      const controller = new AbortController();
+      requests.set(data.id, controller);
+      try {
+        const result = await api(data.route, data.body, controller.signal);
+        port.postMessage({ type: 'result', id: data.id, result });
+      } catch (error) {
+        if (!controller.signal.aborted)
+          port.postMessage({ type: 'result', id: data.id, error: error.message });
+      } finally {
+        requests.delete(data.id);
+      }
+    };
+  });
+  approve.addEventListener('click', async () => {
+    if (!port || approved || approve.disabled) return;
+    approve.disabled = true;
+    status.textContent = 'Checking Qwen on this Mac…';
+    try {
+      await api('/status', undefined, AbortSignal.timeout(5000));
+      approved = true;
+      port.postMessage({ type: 'connected' });
+      approve.hidden = true;
+      status.textContent = 'Connected. Return to Sightings and leave this window open while you use Qwen.';
+      parentWindow.focus();
+    } catch (error) {
+      status.textContent = error.message;
+      approve.disabled = false;
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    port?.postMessage({ type: 'closed' });
+    for (const controller of requests.values()) controller.abort();
+  });
+  if (parentWindow) parentWindow.postMessage({ type: 'sightings-qwen-ready' }, parentSite);
+  else status.textContent = 'Open this window from the Qwen page in Sightings.';
+</script>
+</html>`)
+}
+
 function serve(input) {
   const root = realpathSync(input)
   const key = readFileSync(keyFile, 'utf8').trim()
@@ -326,44 +438,18 @@ function serve(input) {
       return response(res, 403, { error: 'Invalid bridge host.' })
     if (
       req.method === 'GET' &&
-      req.url === '/pair' &&
+      req.url === '/connect' &&
       req.headers['sec-fetch-dest'] === 'document'
-    ) {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy':
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'",
-        'X-Frame-Options': 'DENY',
-        'Referrer-Policy': 'no-referrer',
+    )
+      return connectionWindow(res, key)
+    if (
+      req.headers['sec-fetch-site'] !== 'same-origin' ||
+      (req.headers.origin && req.headers.origin !== localOrigin)
+    )
+      return response(res, 403, {
+        error: 'Use the local Qwen connection window.',
       })
-      res.end(
-        '<!doctype html><html lang="en"><meta charset="utf-8"><title>Pair Sightings Qwen</title><body style="font:16px system-ui;margin:8vh auto;max-width:42rem;padding:1rem"><h1>Pair Sightings with Qwen</h1><p>Copy this code into the Qwen page in Sightings.</p><input readonly aria-label="Pairing code" style="width:100%;font:16px monospace;padding:.75rem" value="' +
-          key +
-          '"></body></html>',
-      )
-      return
-    }
-    if (req.headers.origin !== origin)
-      return response(res, 403, { error: 'Open Qwen in Sightings.' })
-    res.setHeader('Access-Control-Allow-Origin', origin)
-    res.setHeader('Vary', 'Origin')
-    const routes = new Map([
-      ['/status', 'GET'],
-      ['/files', 'GET'],
-      ['/chat', 'POST'],
-      ['/propose', 'POST'],
-      ['/apply', 'POST'],
-    ])
     const method = routes.get(req.url)
-    if (method && req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Methods': method,
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-        'Access-Control-Allow-Private-Network': 'true',
-      })
-      res.end()
-      return
-    }
     if (!method || req.method !== method)
       return response(res, 404, { error: 'Unknown local route.' })
     const presented = req.headers.authorization?.slice('Bearer '.length) ?? ''
@@ -373,7 +459,7 @@ function serve(input) {
       !timingSafeEqual(Buffer.from(presented, 'hex'), Buffer.from(key, 'hex'))
     )
       return response(res, 401, {
-        error: 'Enter the pairing code shown on this Mac.',
+        error: 'The local Qwen connection could not be authenticated.',
       })
 
     const controller = new AbortController()

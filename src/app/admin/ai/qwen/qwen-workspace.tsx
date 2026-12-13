@@ -13,52 +13,21 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { connectLocalCompanion, type LocalCompanion } from './local-companion'
 
-const bridge = 'http://127.0.0.1:11435'
 const model = 'qwen3:4b'
 
 type Message = { role: 'user' | 'assistant'; content: string }
 type Proposal = { id?: string; summary: string; patch?: string }
 type Mode = 'chat' | 'code'
 
-async function localRequest<T>(
-  key: string,
-  route: string,
-  body?: object,
-  signal?: AbortSignal,
-): Promise<T> {
-  const options: RequestInit & { targetAddressSpace: 'loopback' } = {
-    targetAddressSpace: 'loopback',
-    method: body ? 'POST' : 'GET',
-    headers: body
-      ? { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
-      : { Authorization: `Bearer ${key}` },
-    body: body ? JSON.stringify(body) : undefined,
-    signal,
-    credentials: 'omit',
-    cache: 'no-store',
-    redirect: 'error',
-  }
-  let response: Response
-  try {
-    response = await fetch(bridge + route, options)
-  } catch (cause) {
-    if (signal?.aborted) throw cause
-    throw new Error(
-      'Could not connect to this Mac. Allow local network access in Chrome and check that the Sightings companion is running.',
-    )
-  }
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'The local request failed.')
-  return result as T
-}
-
-export function QwenWorkspace({ ownerId }: { ownerId: string }) {
-  const storageKey = `sightings:qwen-pairing:${ownerId}`
+export function QwenWorkspace() {
   const [mode, setMode] = useState<Mode>('chat')
-  const [pairingCode, setPairingCode] = useState('')
-  const [key, setKey] = useState('')
+  const [connected, setConnected] = useState(false)
   const [connecting, setConnecting] = useState(false)
+  const [waitingForApproval, setWaitingForApproval] = useState(false)
+  const companion = useRef<LocalCompanion | null>(null)
+  const connectionAttempt = useRef<AbortController | null>(null)
   const [transcript, setTranscript] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [editRequest, setEditRequest] = useState('')
@@ -74,49 +43,61 @@ export function QwenWorkspace({ ownerId }: { ownerId: string }) {
   const activeRequest = useRef<AbortController | null>(null)
   const newest = useRef<HTMLDivElement>(null)
 
-  useEffect(() => () => activeRequest.current?.abort(), [])
+  useEffect(
+    () => () => {
+      activeRequest.current?.abort()
+      connectionAttempt.current?.abort()
+      companion.current?.close()
+    },
+    [],
+  )
   useEffect(() => {
     if (transcript.length) newest.current?.scrollIntoView({ block: 'nearest' })
   }, [transcript.length])
 
-  async function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    let saved = ''
-    try {
-      saved = window.sessionStorage.getItem(storageKey) ?? ''
-    } catch {}
-    const candidate = (pairingCode || saved).trim()
-    if (!/^[0-9a-f]{64}$/.test(candidate)) {
-      setError('Open the pairing page on this Mac and copy its code.')
-      return
-    }
+  async function connect() {
+    if (connectionAttempt.current || companion.current) return
+    const controller = new AbortController()
+    connectionAttempt.current = controller
     setConnecting(true)
+    setWaitingForApproval(false)
     setError('')
     try {
-      await localRequest<{ model: string }>(candidate, '/status')
-      const available = await localRequest<{ files: string[] }>(
-        candidate,
-        '/files',
-      )
+      const client = await connectLocalCompanion({
+        signal: controller.signal,
+        onWaiting: () => setWaitingForApproval(true),
+        onDisconnected: () => {
+          companion.current = null
+          setConnected(false)
+          setProposal(null)
+        },
+      })
+      companion.current = client
+      const available = await client.request<{ files: string[] }>('/files')
       setFiles(available.files)
-      setKey(candidate)
-      setPairingCode('')
-      try {
-        window.sessionStorage.setItem(storageKey, candidate)
-      } catch {}
+      setConnected(true)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Connection failed.')
+      companion.current?.close()
+      if (!controller.signal.aborted)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not open the local Qwen connection.',
+        )
     } finally {
+      connectionAttempt.current = null
       setConnecting(false)
+      setWaitingForApproval(false)
     }
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const content = (mode === 'chat' ? draft : editRequest).trim()
+    const client = companion.current
     if (
       !content ||
-      !key ||
+      !client ||
       activeRequest.current ||
       applying ||
       (mode === 'code' && !selected.length)
@@ -132,8 +113,7 @@ export function QwenWorkspace({ ownerId }: { ownerId: string }) {
     try {
       if (mode === 'code') {
         setProposal(null)
-        const result = await localRequest<Proposal>(
-          key,
+        const result = await client.request<Proposal>(
           '/propose',
           { request: content, files: selected, focus },
           controller.signal,
@@ -142,8 +122,7 @@ export function QwenWorkspace({ ownerId }: { ownerId: string }) {
       } else {
         setTranscript(history)
         setDraft('')
-        const result = await localRequest<{ reply: string }>(
-          key,
+        const result = await client.request<{ reply: string }>(
           '/chat',
           { messages: history.slice(-19) },
           controller.signal,
@@ -169,11 +148,12 @@ export function QwenWorkspace({ ownerId }: { ownerId: string }) {
   }
 
   async function apply() {
-    if (!proposal?.id || applying || !key) return
+    const client = companion.current
+    if (!proposal?.id || applying || !client) return
     setApplying(true)
     setError('')
     try {
-      const result = await localRequest<{ applied: number }>(key, '/apply', {
+      const result = await client.request<{ applied: number }>('/apply', {
         id: proposal.id,
       })
       setNotice(
@@ -217,41 +197,33 @@ export function QwenWorkspace({ ownerId }: { ownerId: string }) {
         <span className="text-muted-foreground border-border/70 flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs">
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${key ? 'bg-emerald-500' : 'bg-slate-400'}`}
+            className={`size-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-slate-400'}`}
           />
-          {key ? 'Connected to this Mac' : 'Mac connection required'}
+          {connected ? 'Connected to this Mac' : 'Mac connection required'}
         </span>
       </header>
 
-      {!key ? (
-        <form
-          onSubmit={connect}
-          className="bg-card space-y-4 rounded-xl border p-5"
-        >
-          <div className="space-y-1.5">
-            <Label htmlFor="qwen-pairing-code">Pairing code</Label>
-            <Input
-              id="qwen-pairing-code"
-              value={pairingCode}
-              onChange={(event) => setPairingCode(event.target.value)}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={64}
-              className="max-w-md font-mono"
-            />
-          </div>
+      {!connected ? (
+        <div className="bg-card space-y-3 rounded-xl border p-5">
+          <p className="text-muted-foreground text-sm">
+            {waitingForApproval
+              ? 'Approve the connection in the window on this Mac.'
+              : 'Open a local window to connect Sightings to Qwen.'}
+          </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={connecting}>
+            <Button onClick={() => void connect()} disabled={connecting}>
               {connecting ? 'Connecting…' : 'Connect on this Mac'}
             </Button>
-            <Button asChild variant="outline">
-              <a href={bridge + '/pair'} target="_blank" rel="noreferrer">
-                Get pairing code
-              </a>
-            </Button>
+            {connecting && (
+              <Button
+                variant="outline"
+                onClick={() => connectionAttempt.current?.abort()}
+              >
+                Cancel
+              </Button>
+            )}
           </div>
-        </form>
+        </div>
       ) : (
         <div className="bg-card overflow-hidden rounded-xl border">
           <nav
