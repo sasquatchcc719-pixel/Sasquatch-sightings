@@ -7,6 +7,7 @@ export const smsOptInMethods = {
 
 export type SmsOptInMethod = keyof typeof smsOptInMethods
 export type CustomerSmsStatus = 'unknown' | 'opted_in' | 'opted_out'
+export type CustomerSmsFilter = CustomerSmsStatus | 'housecall_pro_history'
 
 export type ManualSmsStatusChange =
   | { status: 'opted_out'; phone: string }
