@@ -16,6 +16,7 @@ import type {
   CalendarHourWeather,
 } from '@/lib/ops/calendar-weather'
 import { weatherDate } from '@/lib/ops/calendar-weather'
+import styles from './calendar-weather.module.css'
 
 type Daily = { location: string; updatedAt: string; days: CalendarDayWeather[] }
 type Hourly = {
@@ -90,10 +91,17 @@ export default function CalendarWeather({
         {compact ? '—' : date < today ? '—' : 'Forecast later'}
       </span>
     )
+  const rain = /rain|shower|thunder/i.test(forecast?.summary ?? '')
+  const precipitation = forecast?.snow
+    ? 'snow'
+    : rain && !forecast?.ice
+      ? 'rain'
+      : undefined
+  const Particle = precipitation === 'snow' ? Snowflake : 'span'
   const Icon =
     forecast?.snow || forecast?.ice
       ? Snowflake
-      : /rain|shower|thunder/i.test(forecast?.summary ?? '')
+      : rain
         ? CloudRain
         : /mostly sunny|partly/i.test(forecast?.summary ?? '')
           ? CloudSun
@@ -117,7 +125,23 @@ export default function CalendarWeather({
         }}
         className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium ${forecast?.snow || forecast?.ice ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-white/80'}`}
       >
-        <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+        <span
+          aria-hidden="true"
+          className={styles.icon}
+          data-precipitation={precipitation}
+        >
+          <Icon className="size-4" />
+          {precipitation && (
+            <span className={styles.motion}>
+              <Cloud className={styles.cloud} />
+              <Particle className={styles.particle} />
+              <Particle className={styles.particle} />
+              {precipitation === 'rain' && (
+                <Particle className={styles.particle} />
+              )}
+            </span>
+          )}
+        </span>
         {!compact && (
           <span className="max-w-24 truncate">
             {daily.isPending

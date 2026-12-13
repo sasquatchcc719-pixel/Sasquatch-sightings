@@ -71,6 +71,11 @@ it('opens the selected day’s hourly snow, temperatures, precip chance and wind
   vi.stubGlobal('fetch', fetch)
   show()
   expect(await screen.findByText('Snow')).toBeVisible()
+  expect(
+    screen
+      .getByRole('button', { name: /Weather for Saturday, Dec 5/ })
+      .querySelector('[data-precipitation="snow"]'),
+  ).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledTimes(1)
   fireEvent.click(
     screen.getByRole('button', { name: /Weather for Saturday, Dec 5/ }),
@@ -89,6 +94,47 @@ it('opens the selected day’s hourly snow, temperatures, precip chance and wind
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
   )
 })
+it.each([
+  { summary: 'Rain Showers', ice: false, motion: 'rain' },
+  { summary: 'Mostly Sunny', ice: false, motion: null },
+  { summary: 'Freezing Rain', ice: true, motion: null },
+])(
+  'uses the appropriate motion for $summary',
+  async ({ summary, ice, motion }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          location: 'Palmer Lake',
+          updatedAt: '2026-12-04T18:00Z',
+          days: [
+            {
+              date: '2026-12-05',
+              summary,
+              snow: false,
+              ice,
+              highF: 30,
+              lowF: 18,
+              precipPercent: 60,
+            },
+          ],
+        }),
+      ),
+    )
+    show()
+
+    await screen.findByText('30°')
+    const weather = screen.getByRole('button', {
+      name: /Weather for Saturday, Dec 5/,
+    })
+    expect(
+      weather
+        .querySelector('[data-precipitation]')
+        ?.getAttribute('data-precipitation') ?? null,
+    ).toBe(motion)
+  },
+)
+
 it('does not invent a forecast for dates outside the forecast range', () => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)

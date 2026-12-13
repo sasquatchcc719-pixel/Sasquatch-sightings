@@ -1,0 +1,100 @@
+.icon {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  overflow: hidden;
+}
+
+.motion {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon[data-precipitation] > svg {
+    display: none;
+  }
+
+  .motion {
+    display: block;
+  }
+
+  .cloud {
+    position: absolute;
+    top: -0.25rem;
+    left: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .particle {
+    position: absolute;
+    top: 0.57rem;
+    left: 0.13rem;
+  }
+
+  .particle:nth-child(3) {
+    left: 0.53rem;
+    --particle-delay: -0.7s;
+  }
+
+  .particle:nth-child(4) {
+    left: 0.74rem;
+    --particle-delay: -0.3s;
+  }
+
+  .icon[data-precipitation='snow'] .particle {
+    width: 0.43rem;
+    height: 0.43rem;
+    stroke-width: 2.5;
+    animation: drift 2s ease-in-out var(--particle-delay, 0s) 2;
+  }
+
+  .icon[data-precipitation='rain'] .particle {
+    width: 0.1rem;
+    height: 0.25rem;
+    border-radius: 1rem;
+    background-color: #0369a1;
+    transform: rotate(18deg);
+    animation: fall 0.95s linear var(--particle-delay, 0s) 4;
+  }
+
+  button:is(:hover, :focus-visible) .icon .particle {
+    animation-iteration-count: infinite;
+  }
+
+  @keyframes drift {
+    from {
+      opacity: 0;
+      transform: translate(-1px, -4px) rotate(-25deg);
+    }
+
+    25%,
+    68% {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+      transform: translate(1px, 4px) rotate(35deg);
+    }
+  }
+
+  @keyframes fall {
+    from {
+      opacity: 0;
+      transform: translate(1.8px, -4px) rotate(18deg);
+    }
+
+    30%,
+    78% {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+      transform: translate(-1.5px, 5px) rotate(18deg);
+    }
+  }
+}
