@@ -15,6 +15,7 @@ const thumbnailMocks = vi.hoisted(() => ({
 const saveHarryRoutineCalendar = vi.hoisted(() => vi.fn())
 const saveHarryRuleLibrary = vi.hoisted(() => vi.fn())
 const saveHarryDashboardSnapshot = vi.hoisted(() => vi.fn())
+const saveHarryVideoIdeaReport = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/harry/routine-calendar-store', () => ({
   saveHarryRoutineCalendar,
@@ -24,6 +25,9 @@ vi.mock('@/lib/harry/rules-store', () => ({
 }))
 vi.mock('@/lib/harry/dashboard-store', () => ({
   saveHarryDashboardSnapshot,
+}))
+vi.mock('@/lib/harry/video-idea-report-store', () => ({
+  saveHarryVideoIdeaReport,
 }))
 
 vi.mock('@/lib/daily-edit/store', async (original) => ({
@@ -220,6 +224,63 @@ describe('Sasquatch read-only MCP server', () => {
       'activity',
       snapshot.observedAt,
       snapshot.activity,
+    )
+  })
+
+  it('saves an owner-authorized daily idea report with public source links', async () => {
+    const denied = await connectedClient(['business:read'])
+    const allowed = await connectedClient(['business:read', 'business:write'])
+    const report = {
+      routineId: 'idea-routine',
+      scheduledFor: '2026-12-13T08:30:00-07:00',
+      observedAt: '2026-12-13T08:40:00-07:00',
+      ideas: [
+        {
+          hook: 'How much dirt does your entry mat catch?',
+          visual: 'Show a close-up of what comes out of the mat.',
+          why: 'A practical winter cleaning question.',
+          sources: [
+            { title: 'Entry mat care', url: 'https://example.com/mat-care' },
+          ],
+        },
+      ],
+    }
+    const name = 'save_harry_video_idea_report'
+    expect((await denied.callTool({ name, arguments: report })).isError).toBe(
+      true,
+    )
+    expect(
+      (
+        await allowed.callTool({
+          name,
+          arguments: {
+            ...report,
+            ideas: [
+              {
+                ...report.ideas[0],
+                sources: [{ title: 'Unsafe', url: 'javascript:alert(1)' }],
+              },
+            ],
+          },
+        })
+      ).isError,
+    ).toBe(true)
+    expect(saveHarryVideoIdeaReport).not.toHaveBeenCalled()
+
+    saveHarryVideoIdeaReport.mockResolvedValueOnce({
+      saved: true,
+      day: '2026-12-13',
+    })
+    const result = await allowed.callTool({ name, arguments: report })
+    expect(result.structuredContent).toMatchObject({
+      status: 'saved',
+      day: '2026-12-13',
+      calendarUrl: expect.stringContaining('?day=2026-12-13'),
+    })
+    expect(saveHarryVideoIdeaReport).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-owner',
+      report,
     )
   })
 

@@ -1,6 +1,6 @@
 {
   "name": "sasquatch-sightings-read",
-  "version": "1.39.0",
+  "version": "1.40.0",
   "tools": [
     "list_appointments",
     "get_appointment",
@@ -94,6 +94,7 @@
     "check_publishing_receipt",
     "save_harry_routine_snapshot",
     "save_harry_rules_snapshot",
-    "save_harry_activity_snapshot"
+    "save_harry_activity_snapshot",
+    "save_harry_video_idea_report"
   ]
 }

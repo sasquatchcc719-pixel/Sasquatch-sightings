@@ -7,6 +7,8 @@ import { harryRulesPath, harryRulesSnapshotInput } from '@/lib/harry/rules'
 import { saveHarryRuleLibrary } from '@/lib/harry/rules-store'
 import { harryActivityInput, harryActivityPath } from '@/lib/harry/activity'
 import { saveHarryDashboardSnapshot } from '@/lib/harry/dashboard-store'
+import { harryVideoIdeaReportInput } from '@/lib/harry/video-idea-report'
+import { saveHarryVideoIdeaReport } from '@/lib/harry/video-idea-report-store'
 import {
   approvePublishingDraftFromChat,
   channelsForPublishing,
@@ -2699,6 +2701,37 @@ const toolDefinitions: ToolDefinition[] = [
         status: syncedAt ? 'synced' : 'already_current',
         syncedAt,
         activityUrl: new URL(harryActivityPath, MCP_RESOURCE).href,
+      })
+    },
+  },
+  {
+    name: 'save_harry_video_idea_report',
+    title: 'Save Harry’s dated video ideas to Sightings',
+    description:
+      'Use at the owner’s direction after the Find new Sasquatch video ideas run saves its private handoff. Mirror the actual shortlist and direct public sources checked into that day’s owner-only Routine Calendar card. Send the exact routineId, scheduledFor timestamp for the occurrence, actual observedAt, up to three ranked ideas, and material search gaps in coverageNote. An empty ideas list is allowed for a real run with no shortlist. Never invent ideas, sources, or run dates. Identical or older reports for the same Mountain date do not replace newer research. Requires business:write.',
+    inputSchema: harryVideoIdeaReportInput,
+    outputSchema: z.object({
+      status: z.enum(['saved', 'already_current']),
+      day: z.iso.date(),
+      calendarUrl: z.url(),
+    }),
+    annotations: stateChangeAnnotations,
+    async handler(input, extra) {
+      const actor = actorInfo(extra)
+      if (!actor.scopes.includes('business:write'))
+        throw new Error('The owner business write grant is required.')
+
+      const { saved, day } = await saveHarryVideoIdeaReport(
+        createAdminClient(),
+        actor.subject,
+        harryVideoIdeaReportInput.parse(input),
+      )
+      const calendarUrl = new URL(harryCalendarPath, MCP_RESOURCE)
+      calendarUrl.searchParams.set('day', day)
+      return toolResult({
+        status: saved ? 'saved' : 'already_current',
+        day,
+        calendarUrl: calendarUrl.href,
       })
     },
   },

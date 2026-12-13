@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
 import type { HarryActivity } from './activity'
+import type { HarryVideoIdeaReport } from './video-idea-report'
 
 export const harryCalendarPath = '/admin/ai/harry/routine-calendar'
 
@@ -262,11 +263,17 @@ function getProjectedRuns(
   })
 }
 
-type CalendarRun = { at: number; routine: HarryRoutine; projected?: true }
+type CalendarRun = {
+  at: number
+  routine: HarryRoutine
+  projected?: true
+  reported?: true
+}
 
 export function groupRoutineRuns(
   routines: HarryRoutine[],
   projectionDays: readonly string[] = [],
+  ideaReports: readonly HarryVideoIdeaReport[] = [],
 ) {
   const byDay = new Map<string, CalendarRun[]>()
   const withoutTime: HarryRoutine[] = []
@@ -300,6 +307,22 @@ export function groupRoutineRuns(
     )) {
       addRun(day, { at, routine, projected: true })
     }
+  }
+  for (const report of ideaReports) {
+    const routine = routines.find(({ id }) => id === report.routineId)
+    if (!routine) continue
+
+    byDay.set(
+      report.day,
+      (byDay.get(report.day) ?? []).filter(
+        ({ routine }) => routine.id !== report.routineId,
+      ),
+    )
+    addRun(report.day, {
+      at: Date.parse(report.scheduledFor),
+      routine,
+      reported: true,
+    })
   }
   for (const runs of byDay.values()) runs.sort((a, b) => a.at - b.at)
   return { byDay, withoutTime }

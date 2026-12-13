@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ComponentProps } from 'react'
 import { ArrowUpRight, CalendarDays, X } from 'lucide-react'
 import {
   describeHarryCadence,
@@ -9,6 +9,7 @@ import {
   type HarryRoutine,
 } from '@/lib/harry/routine-calendar'
 import styles from './calendar.module.css'
+import { VideoIdeaResults } from './video-idea-results'
 
 const statusLabels = {
   active: 'Active',
@@ -43,12 +44,14 @@ export function RoutineDetail({
   latestRun,
   at,
   projected,
+  ideaResults,
   onClose,
 }: {
   routine: HarryRoutine
   latestRun: ReturnType<typeof getLatestHarryRun>
   at?: number
   projected?: true
+  ideaResults?: ComponentProps<typeof VideoIdeaResults>
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -118,6 +121,7 @@ export function RoutineDetail({
             )}
         </dl>
         <div className={styles.routineSections}>
+          {ideaResults && <VideoIdeaResults {...ideaResults} />}
           <section>
             <h3>What Harry checks</h3>
             {details ? (
@@ -142,27 +146,29 @@ export function RoutineDetail({
               <p>{details.limits}</p>
             </section>
           )}
-          <section>
-            <h3>Latest activity</h3>
-            {latestRun ? (
-              <>
-                <p>
-                  <strong>{outcomeLabels[latestRun.status]}</strong>
-                  {' · '}
-                  <time dateTime={latestRun.at}>
-                    {dateTime.format(new Date(latestRun.at))}
-                  </time>
-                </p>
-                {latestRun.status === 'unknown' ? (
-                  <p>No verified outcome is available for this check.</p>
-                ) : (
-                  latestRun.summary && <p>{latestRun.summary}</p>
-                )}
-              </>
-            ) : (
-              <p>No run details have synced to Sightings yet.</p>
-            )}
-          </section>
+          {!ideaResults && (
+            <section>
+              <h3>Latest activity</h3>
+              {latestRun ? (
+                <>
+                  <p>
+                    <strong>{outcomeLabels[latestRun.status]}</strong>
+                    {' · '}
+                    <time dateTime={latestRun.at}>
+                      {dateTime.format(new Date(latestRun.at))}
+                    </time>
+                  </p>
+                  {latestRun.status === 'unknown' ? (
+                    <p>No verified outcome is available for this check.</p>
+                  ) : (
+                    latestRun.summary && <p>{latestRun.summary}</p>
+                  )}
+                </>
+              ) : (
+                <p>No run details have synced to Sightings yet.</p>
+              )}
+            </section>
+          )}
         </div>
         <div className={styles.dialogLinks}>
           {links.instructions && (

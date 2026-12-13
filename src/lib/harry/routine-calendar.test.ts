@@ -97,6 +97,31 @@ it('keeps the recurring Mountain wall-clock time across daylight saving changes'
   ])
 })
 
+it('retains a dated report card after the routine sync advances to the next run', () => {
+  const routine: HarryRoutine = {
+    id: 'ideas',
+    title: 'Find new Sasquatch video ideas',
+    status: 'active',
+    timing: 'fixed',
+    cadence: 'FREQ=DAILY (America/Denver)',
+    nextRunAt: '2026-12-14T08:30:00-07:00',
+  }
+  const report = {
+    routineId: routine.id,
+    scheduledFor: '2026-12-13T08:30:00-07:00',
+    day: '2026-12-13',
+    ideas: [],
+  }
+  const { byDay } = groupRoutineRuns([routine], calendarWeek('2026-12-13'), [
+    report,
+  ])
+  expect(byDay.get(report.day)).toEqual([
+    { at: Date.parse(report.scheduledFor), routine, reported: true },
+  ])
+  expect(byDay.get('2026-12-12')).toBeUndefined()
+  expect(byDay.get('2026-12-14')).toHaveLength(1)
+})
+
 it('requires a coverage note when verified routines are incomplete', () => {
   const payload = {
     observedAt: '2026-12-12T22:00:00Z',
