@@ -1,10 +1,9 @@
-const companionOrigin = 'http://127.0.0.1:11435'
-const readyMessage = 'sightings-qwen-ready'
+export const qwenPairingPage = 'http://127.0.0.1:11435/pair'
+const endpoint = '/api/admin/ai/qwen'
+const encoder = new TextEncoder()
 
-type LocalRoute = '/files' | '/chat' | '/propose' | '/apply'
-
+type LocalRoute = '/status' | '/files' | '/chat' | '/propose' | '/apply'
 export type LocalCompanion = {
-  close: () => void
   request: <T>(
     route: LocalRoute,
     body?: object,
@@ -12,140 +11,122 @@ export type LocalCompanion = {
   ) => Promise<T>
 }
 
-type Pending = {
-  resolve: (data: unknown) => void
-  reject: (error: Error) => void
+function toBase64(bytes: Uint8Array) {
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 8192)
+    text += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(text)
 }
 
-export function connectLocalCompanion({
-  onWaiting,
-  onDisconnected,
-  signal,
-}: {
-  onWaiting: () => void
-  onDisconnected: () => void
-  signal: AbortSignal
-}): Promise<LocalCompanion> {
-  // Open synchronously in the click handler so the browser treats this as
-  // a user-initiated window. Keep the opener for the origin-checked channel.
-  const popup = window.open(
-    companionOrigin + '/connect',
-    '_blank',
-    'popup,width=480,height=360',
-  )
-  if (!popup)
-    return Promise.reject(
-      new Error(
-        'The connection window was blocked. Allow the Sightings pop-up and try again.',
-      ),
-    )
-
-  const channel = new MessageChannel()
-  const port = channel.port1
-  const pending = new Map<number, Pending>()
-  let established = false
-  let transferred = false
-  let closed = false
-  let nextId = 0
-
-  return new Promise((resolve, reject) => {
-    const close = () => {
-      if (closed) return
-      closed = true
-      window.removeEventListener('message', onReady)
-      signal.removeEventListener('abort', close)
-      window.clearInterval(monitor)
-      window.clearTimeout(timeout)
-      port.close()
-      if (!transferred) channel.port2.close()
-      popup.close()
-      const error = new Error('The local Qwen connection window closed.')
-      for (const request of pending.values()) request.reject(error)
-      pending.clear()
-      if (established) onDisconnected()
-      else reject(error)
-    }
-
-    const onReady = (event: MessageEvent) => {
-      if (
-        transferred ||
-        event.origin !== companionOrigin ||
-        event.source !== popup ||
-        event.data?.type !== readyMessage
-      )
-        return
-      transferred = true
-      window.removeEventListener('message', onReady)
-      window.clearTimeout(timeout)
-      popup.postMessage({ type: 'sightings-qwen-connect' }, companionOrigin, [
-        channel.port2,
-      ])
-      onWaiting()
-    }
-
-    function request<T>(
-      route: LocalRoute,
-      body?: object,
-      abortSignal?: AbortSignal,
-    ) {
-      if (closed)
-        return Promise.reject(new Error('Reconnect to Qwen on this Mac.'))
-      if (abortSignal?.aborted) return Promise.reject(abortSignal.reason)
-      const id = ++nextId
-      return new Promise<T>((done, fail) => {
-        const cleanup = () => abortSignal?.removeEventListener('abort', abort)
-        const abort = () => {
-          pending.delete(id)
-          port.postMessage({ type: 'cancel', id })
-          cleanup()
-          fail(abortSignal?.reason)
-        }
-        pending.set(id, {
-          resolve: (data) => {
-            cleanup()
-            done(data as T)
-          },
-          reject: (error) => {
-            cleanup()
-            fail(error)
-          },
-        })
-        abortSignal?.addEventListener('abort', abort, { once: true })
-        port.postMessage({ type: 'request', id, route, body })
-      })
-    }
-
-    port.onmessage = ({ data }) => {
-      if (closed) return
-      if (data?.type === 'closed') {
-        close()
-        return
-      }
-      if (data?.type === 'connected' && !established) {
-        established = true
-        resolve({ request, close })
-        return
-      }
-      if (!established || data?.type !== 'result') return
-      const pendingRequest = pending.get(data.id)
-      if (!pendingRequest) return
-      pending.delete(data.id)
-      if (typeof data.error === 'string')
-        pendingRequest.reject(new Error(data.error))
-      else pendingRequest.resolve(data.result)
-    }
-    window.addEventListener('message', onReady)
-    signal.addEventListener('abort', close, { once: true })
-    const monitor = window.setInterval(() => {
-      if (popup.closed) close()
-    }, 400)
-    const timeout = window.setTimeout(() => {
-      reject(
-        new Error(
-          'The local companion did not open on this Mac. Check that it is running, then try again.',
-        ),
-      )
-      close()
-    }, 8000)
+async function requestRelay<T>(body: object, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    signal,
   })
+  const result = await response.json()
+  if (!response.ok)
+    throw new Error(result.error || 'The Qwen connection failed.')
+  return result as T
+}
+
+function wait(signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, 1200)
+    function abort() {
+      window.clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+  })
+}
+
+export async function connectLocalCompanion(
+  code: string,
+): Promise<LocalCompanion> {
+  if (!/^[0-9a-f]{64}$/.test(code))
+    throw new Error(
+      'Copy the pairing code from Ollama’s local Sightings companion.',
+    )
+  const derived = await crypto.subtle.digest(
+    'SHA-256',
+    encoder.encode('sightings-qwen-relay-v1:' + code),
+  )
+  const key = await crypto.subtle.importKey('raw', derived, 'AES-GCM', false, [
+    'encrypt',
+    'decrypt',
+  ])
+
+  return {
+    async request<T>(route: LocalRoute, body?: object, signal?: AbortSignal) {
+      const id = crypto.randomUUID()
+      const iv = crypto.getRandomValues(new Uint8Array(12))
+      const payload = await crypto.subtle.encrypt(
+        {
+          name: 'AES-GCM',
+          iv,
+          additionalData: encoder.encode('request:' + id),
+        },
+        key,
+        encoder.encode(JSON.stringify({ route, body })),
+      )
+      const combined = new Uint8Array(12 + payload.byteLength)
+      combined.set(iv)
+      combined.set(new Uint8Array(payload), 12)
+      let queued = false
+      try {
+        await requestRelay(
+          { action: 'queue', id, ciphertext: toBase64(combined) },
+          signal,
+        )
+        queued = true
+        for (let attempts = 0; attempts < 185; attempts++) {
+          await wait(signal)
+          const result = await requestRelay<{
+            state: string
+            ciphertext?: string
+          }>({ action: 'read', id }, signal)
+          if (result.state === 'cancelled')
+            throw new Error('The Qwen request was cancelled.')
+          if (result.state !== 'done' || !result.ciphertext) continue
+          const response = Uint8Array.from(atob(result.ciphertext), (char) =>
+            char.charCodeAt(0),
+          )
+          let message: { error?: string; data?: T }
+          try {
+            const decoded = await crypto.subtle.decrypt(
+              {
+                name: 'AES-GCM',
+                iv: response.subarray(0, 12),
+                additionalData: encoder.encode('response:' + id),
+              },
+              key,
+              response.subarray(12),
+            )
+            message = JSON.parse(new TextDecoder().decode(decoded))
+          } catch {
+            throw new Error(
+              'That pairing code does not match the code on this Mac.',
+            )
+          }
+          if (message.error) throw new Error(message.error)
+          return message.data as T
+        }
+        throw new Error('Qwen took too long to reply.')
+      } finally {
+        if (queued && signal?.aborted) {
+          void requestRelay({ action: 'cancel', id }).catch(() => {})
+        }
+      }
+    },
+  }
 }

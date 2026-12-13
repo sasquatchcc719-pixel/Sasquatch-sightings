@@ -13,7 +13,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { connectLocalCompanion, type LocalCompanion } from './local-companion'
+import {
+  connectLocalCompanion,
+  qwenPairingPage,
+  type LocalCompanion,
+} from './local-companion'
 
 const model = 'qwen3:4b'
 
@@ -21,11 +25,12 @@ type Message = { role: 'user' | 'assistant'; content: string }
 type Proposal = { id?: string; summary: string; patch?: string }
 type Mode = 'chat' | 'code'
 
-export function QwenWorkspace() {
+export function QwenWorkspace({ ownerId }: { ownerId: string }) {
+  const storageKey = `sightings:qwen-pairing:${ownerId}`
+  const [code, setCode] = useState('')
   const [mode, setMode] = useState<Mode>('chat')
   const [connected, setConnected] = useState(false)
   const [connecting, setConnecting] = useState(false)
-  const [waitingForApproval, setWaitingForApproval] = useState(false)
   const companion = useRef<LocalCompanion | null>(null)
   const connectionAttempt = useRef<AbortController | null>(null)
   const [transcript, setTranscript] = useState<Message[]>([])
@@ -47,7 +52,6 @@ export function QwenWorkspace() {
     () => () => {
       activeRequest.current?.abort()
       connectionAttempt.current?.abort()
-      companion.current?.close()
     },
     [],
   )
@@ -55,39 +59,41 @@ export function QwenWorkspace() {
     if (transcript.length) newest.current?.scrollIntoView({ block: 'nearest' })
   }, [transcript.length])
 
-  async function connect() {
+  async function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     if (connectionAttempt.current || companion.current) return
     const controller = new AbortController()
     connectionAttempt.current = controller
     setConnecting(true)
-    setWaitingForApproval(false)
     setError('')
     try {
-      const client = await connectLocalCompanion({
-        signal: controller.signal,
-        onWaiting: () => setWaitingForApproval(true),
-        onDisconnected: () => {
-          companion.current = null
-          setConnected(false)
-          setProposal(null)
-        },
-      })
+      let saved = ''
+      try {
+        saved = window.sessionStorage.getItem(storageKey) ?? ''
+      } catch {}
+      const candidate = (code || saved).trim()
+      const client = await connectLocalCompanion(candidate)
+      await client.request('/status', undefined, controller.signal)
+      const available = await client.request<{ files: string[] }>(
+        '/files',
+        undefined,
+        controller.signal,
+      )
       companion.current = client
-      const available = await client.request<{ files: string[] }>('/files')
       setFiles(available.files)
       setConnected(true)
+      setCode('')
+      try {
+        window.sessionStorage.setItem(storageKey, candidate)
+      } catch {}
     } catch (cause) {
-      companion.current?.close()
       if (!controller.signal.aborted)
         setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Could not open the local Qwen connection.',
+          cause instanceof Error ? cause.message : 'Could not connect to Qwen.',
         )
     } finally {
       connectionAttempt.current = null
       setConnecting(false)
-      setWaitingForApproval(false)
     }
   }
 
@@ -204,18 +210,35 @@ export function QwenWorkspace() {
       </header>
 
       {!connected ? (
-        <div className="bg-card space-y-3 rounded-xl border p-5">
-          <p className="text-muted-foreground text-sm">
-            {waitingForApproval
-              ? 'Approve the connection in the window on this Mac.'
-              : 'Open a local window to connect Sightings to Qwen.'}
-          </p>
+        <form
+          onSubmit={connect}
+          className="bg-card space-y-3 rounded-xl border p-5"
+        >
+          <div className="max-w-lg space-y-2">
+            <Label htmlFor="qwen-pairing">Mac pairing code</Label>
+            <Input
+              id="qwen-pairing"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              disabled={connecting}
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void connect()} disabled={connecting}>
-              {connecting ? 'Connecting…' : 'Connect on this Mac'}
+            <Button type="submit" disabled={connecting}>
+              {connecting ? 'Connecting to your Mac…' : 'Connect to Qwen'}
+            </Button>
+            <Button asChild variant="outline">
+              <a href={qwenPairingPage} target="_blank" rel="noreferrer">
+                Get the code on this Mac
+              </a>
             </Button>
             {connecting && (
               <Button
+                type="button"
                 variant="outline"
                 onClick={() => connectionAttempt.current?.abort()}
               >
@@ -223,7 +246,7 @@ export function QwenWorkspace() {
               </Button>
             )}
           </div>
-        </div>
+        </form>
       ) : (
         <div className="bg-card overflow-hidden rounded-xl border">
           <nav

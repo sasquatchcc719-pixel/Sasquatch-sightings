@@ -289,108 +289,155 @@ function install(input) {
   )
 }
 
-function connectionWindow(res, key) {
-  const nonce = randomBytes(18).toString('base64')
+function pairingPage(res, key) {
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'`,
+    'Content-Security-Policy':
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'",
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
   })
   res.end(`<!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sightings Qwen connection</title>
-<style>
-  body { font: 16px/1.5 system-ui, sans-serif; color: #eaf5ff; background: #101d2b; margin: 0; padding: 32px; }
-  h1 { font-size: 1.35rem; margin: 0 0 .5rem; }
-  p { color: #bac9d4; margin: 0 0 1.15rem; }
-  button { font: inherit; font-weight: 600; border: 0; border-radius: .55rem; padding: .6rem .85rem; background: #6de4c7; color: #10251f; cursor: pointer; }
-  button:disabled { opacity: .55; cursor: default; }
-</style>
-<main>
-  <h1>Connect Sightings to Qwen</h1>
-  <p id="status" role="status">Waiting for Sightings to open the connection.</p>
-  <button type="button" id="approve" disabled>Allow this connection</button>
-</main>
-<script nonce="${nonce}">
-  const parentSite = ${JSON.stringify(origin)};
-  const key = ${JSON.stringify(key)};
-  const routes = new Map(${JSON.stringify([...routes])});
-  const parentWindow = window.opener;
-  const approve = document.getElementById('approve');
-  const status = document.getElementById('status');
-  const requests = new Map();
-  let port;
-  let approved = false;
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sightings Qwen pairing</title>
+<body style="font:16px/1.55 system-ui; margin:8vh auto; max-width:44rem; padding:1rem">
+<h1>Pair Sightings with this Mac</h1>
+<p>Copy the code into <a href="${origin}/admin/ai/qwen">Sightings → AI → Qwen</a>.</p>
+<input readonly aria-label="Mac pairing code" style="width:100%;font:16px monospace;padding:.7rem" value="${key}">
+</body></html>`)
+}
 
-  async function api(route, body, signal) {
-    const method = routes.get(route);
-    const result = await fetch(route, {
-      method, mode: 'same-origin', credentials: 'omit', redirect: 'error',
-      headers: method === 'POST'
-        ? { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }
-        : { Authorization: 'Bearer ' + key },
-      body: method === 'POST' ? JSON.stringify(body) : undefined,
-      signal,
-    });
-    const data = await result.json();
-    if (!result.ok) throw new Error(data.error || 'The local request failed.');
-    return data;
+async function startRelay(key) {
+  const deviceKeyFile = join(settings, 'relay-token')
+  if (!existsSync(deviceKeyFile)) return
+  const token = readFileSync(deviceKeyFile, 'utf8').trim()
+  if (!/^[0-9a-f]{64}$/.test(token)) return
+  const encoder = new TextEncoder()
+  const derived = await crypto.subtle.digest(
+    'SHA-256',
+    encoder.encode('sightings-qwen-relay-v1:' + key),
+  )
+  const cipher = await crypto.subtle.importKey(
+    'raw',
+    derived,
+    'AES-GCM',
+    false,
+    ['encrypt', 'decrypt'],
+  )
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const relay = async (body) => {
+    const result = await fetch(origin + '/api/qwen/device', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    if (!result.ok) throw new Error('Relay unavailable')
+    return result.json()
+  }
+  async function execute(job) {
+    let result
+    const controller = new AbortController()
+    let checking = false
+    let monitor
+    try {
+      const payload = Buffer.from(job.request_ciphertext, 'base64')
+      const decrypted = await crypto.subtle.decrypt(
+        {
+          name: 'AES-GCM',
+          iv: payload.subarray(0, 12),
+          additionalData: encoder.encode('request:' + job.id),
+        },
+        cipher,
+        payload.subarray(12),
+      )
+      const { route, body } = JSON.parse(new TextDecoder().decode(decrypted))
+      const method = routes.get(route)
+      if (!method) throw new Error('Unknown Qwen action.')
+      if (!(await relay({ action: 'check', id: job.id })).running) return
+      monitor = setInterval(async () => {
+        if (checking) return
+        checking = true
+        try {
+          if (!(await relay({ action: 'check', id: job.id })).running)
+            controller.abort()
+        } catch {
+          // Temporary network errors can clear while the local model is working.
+        } finally {
+          checking = false
+        }
+      }, 3000)
+      const response = await fetch(localOrigin + route, {
+        method,
+        headers: {
+          'Sec-Fetch-Site': 'same-origin',
+          Origin: localOrigin,
+          Authorization: 'Bearer ' + key,
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: method === 'POST' ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      })
+      const data = await response.json()
+      result = response.ok
+        ? { data }
+        : { error: data.error || 'The Qwen request failed.' }
+    } catch (error) {
+      if (controller.signal.aborted) return
+      result = {
+        error:
+          error.name === 'OperationError'
+            ? 'That pairing code does not match the code on this Mac.'
+            : 'The Mac could not run this Qwen request.',
+      }
+    } finally {
+      clearInterval(monitor)
+    }
+    if (controller.signal.aborted) return
+    const iv = randomBytes(12)
+    const encrypted = await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: encoder.encode('response:' + job.id),
+      },
+      cipher,
+      encoder.encode(JSON.stringify(result)),
+    )
+    const ciphertext = Buffer.concat([iv, Buffer.from(encrypted)]).toString(
+      'base64',
+    )
+    // Retry delivering the result, never rerun a completed local edit.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await relay({ action: 'finish', id: job.id, ciphertext })
+        return
+      } catch {
+        await delay(1200 * (attempt + 1))
+      }
+    }
   }
 
-  window.addEventListener('message', (event) => {
-    if (port || event.origin !== parentSite || event.source !== parentWindow ||
-        event.data?.type !== 'sightings-qwen-connect' || !event.ports[0]) return;
-    port = event.ports[0];
-    approve.disabled = false;
-    status.textContent = 'Allow Sightings to chat with Qwen and apply reviewed edits to its local checkout.';
-    port.onmessage = async ({ data }) => {
-      if (!approved || !Number.isSafeInteger(data?.id)) return;
-      if (data.type === 'cancel') {
-        requests.get(data.id)?.abort();
-        return;
-      }
-      if (data.type !== 'request' || !routes.has(data.route) ||
-          data.route === '/status' || requests.has(data.id)) return;
-      const controller = new AbortController();
-      requests.set(data.id, controller);
-      try {
-        const result = await api(data.route, data.body, controller.signal);
-        port.postMessage({ type: 'result', id: data.id, result });
-      } catch (error) {
-        if (!controller.signal.aborted)
-          port.postMessage({ type: 'result', id: data.id, error: error.message });
-      } finally {
-        requests.delete(data.id);
-      }
-    };
-  });
-  approve.addEventListener('click', async () => {
-    if (!port || approved || approve.disabled) return;
-    approve.disabled = true;
-    status.textContent = 'Checking Qwen on this Mac…';
+  let lastWork = 0
+  for (;;) {
     try {
-      await api('/status', undefined, AbortSignal.timeout(5000));
-      approved = true;
-      port.postMessage({ type: 'connected' });
-      approve.hidden = true;
-      status.textContent = 'Connected. Return to Sightings and leave this window open while you use Qwen.';
-      parentWindow.focus();
-    } catch (error) {
-      status.textContent = error.message;
-      approve.disabled = false;
+      const { job } = await relay({ action: 'claim' })
+      if (job) {
+        await execute(job)
+        lastWork = Date.now()
+        continue
+      }
+    } catch {
+      await delay(15000)
+      continue
     }
-  });
-  window.addEventListener('pagehide', () => {
-    port?.postMessage({ type: 'closed' });
-    for (const controller of requests.values()) controller.abort();
-  });
-  if (parentWindow) parentWindow.postMessage({ type: 'sightings-qwen-ready' }, parentSite);
-  else status.textContent = 'Open this window from the Qwen page in Sightings.';
-</script>
-</html>`)
+    await delay(Date.now() - lastWork < 45000 ? 2000 : 12000)
+  }
 }
 
 function serve(input) {
@@ -438,10 +485,10 @@ function serve(input) {
       return response(res, 403, { error: 'Invalid bridge host.' })
     if (
       req.method === 'GET' &&
-      req.url === '/connect' &&
+      req.url === '/pair' &&
       req.headers['sec-fetch-dest'] === 'document'
     )
-      return connectionWindow(res, key)
+      return pairingPage(res, key)
     if (
       req.headers['sec-fetch-site'] !== 'same-origin' ||
       (req.headers.origin && req.headers.origin !== localOrigin)
@@ -642,7 +689,9 @@ function serve(input) {
   })
   server.requestTimeout = 30_000
   server.headersTimeout = 10_000
-  server.listen(port, host)
+  server.listen(port, host, () => {
+    void startRelay(key)
+  })
 }
 
 const [mode, root] = process.argv.slice(2)
