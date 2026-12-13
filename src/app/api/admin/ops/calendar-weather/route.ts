@@ -21,7 +21,12 @@ export async function GET(request: NextRequest) {
       { status: 400 },
     )
   try {
-    const { updatedAt, periods } = await loadCalendarWeather(date !== null)
+    const [{ updatedAt, periods }, hourly] = await Promise.all([
+      loadCalendarWeather(date !== null),
+      date === null
+        ? loadCalendarWeather(true).catch(() => undefined)
+        : undefined,
+    ])
     return NextResponse.json(
       {
         location: CALENDAR_WEATHER_LOCATION,
@@ -29,7 +34,7 @@ export async function GET(request: NextRequest) {
         source: 'National Weather Service',
         ...(date
           ? { date, hours: calendarHourly(periods, date) }
-          : { days: calendarForecast(periods) }),
+          : { days: calendarForecast(periods, hourly?.periods) }),
       },
       { headers: { 'Cache-Control': 'private, max-age=300' } },
     )

@@ -6,6 +6,7 @@ import {
   Cloud,
   CloudRain,
   CloudSun,
+  type LucideIcon,
   Snowflake,
   Sun,
   Wind,
@@ -15,7 +16,11 @@ import type {
   CalendarDayWeather,
   CalendarHourWeather,
 } from '@/lib/ops/calendar-weather'
-import { weatherDate } from '@/lib/ops/calendar-weather'
+import {
+  calendarPrecipitation,
+  type CalendarPrecipitation,
+  weatherDate,
+} from '@/lib/ops/calendar-weather'
 import styles from './calendar-weather.module.css'
 
 type Daily = { location: string; updatedAt: string; days: CalendarDayWeather[] }
@@ -34,6 +39,42 @@ const hour = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Denver',
   hour: 'numeric',
 })
+function WeatherGlyph({
+  kind,
+  fallback: Fallback = Cloud,
+}: {
+  kind?: CalendarPrecipitation
+  fallback?: LucideIcon
+}) {
+  const motion = kind === 'ice' ? undefined : kind
+  const Icon =
+    kind === 'snow' || kind === 'ice'
+      ? Snowflake
+      : kind === 'rain'
+        ? CloudRain
+        : Fallback
+  const Particle = motion === 'snow' ? Snowflake : 'span'
+  return (
+    <span
+      aria-hidden="true"
+      className={styles.icon}
+      data-precipitation={motion}
+    >
+      <Icon className="size-4" />
+      {motion && (
+        <span className={styles.motion}>
+          <Cloud className={styles.cloud} />
+          <Particle className={styles.particle} />
+          <Particle className={styles.particle} />
+          {motion === 'rain' && <Particle className={styles.particle} />}
+        </span>
+      )}
+    </span>
+  )
+}
+
+const precipitationLabel = { snow: 'Snow', ice: 'Icy mix', rain: 'Rain' }
+
 export default function CalendarWeather({
   date,
   compact = false,
@@ -91,66 +132,46 @@ export default function CalendarWeather({
         {compact ? '—' : date < today ? '—' : 'Forecast later'}
       </span>
     )
-  const rain = /rain|shower|thunder/i.test(forecast?.summary ?? '')
-  const precipitation = forecast?.snow
-    ? 'snow'
-    : rain && !forecast?.ice
-      ? 'rain'
-      : undefined
-  const Particle = precipitation === 'snow' ? Snowflake : 'span'
-  const Icon =
-    forecast?.snow || forecast?.ice
-      ? Snowflake
-      : rain
-        ? CloudRain
-        : /mostly sunny|partly/i.test(forecast?.summary ?? '')
-          ? CloudSun
-          : /sunny|clear/i.test(forecast?.summary ?? '')
-            ? Sun
-            : Cloud
-  const summary = forecast?.snow
-    ? 'Snow'
-    : forecast?.ice
-      ? 'Icy mix'
-      : forecast?.summary
+  const forecastSummary = forecast?.summary ?? ''
+  const precipitation =
+    forecast?.hourlyPrecipitation ??
+    (forecast?.snow
+      ? 'snow'
+      : forecast?.ice
+        ? 'ice'
+        : calendarPrecipitation(forecastSummary))
+  const FallbackIcon = /mostly sunny|partly/i.test(forecastSummary)
+    ? CloudSun
+    : /sunny|clear/i.test(forecastSummary)
+      ? Sun
+      : Cloud
+  const summary = precipitation ? precipitationLabel[precipitation] : undefined
+  const tooltip = forecast?.hourlyPrecipitation
+    ? `${forecastSummary} · ${precipitationLabel[forecast.hourlyPrecipitation]} in hourly forecast`
+    : (forecast?.summary ??
+      (daily.isPending ? 'Loading forecast' : 'Forecast unavailable'))
   return (
     <>
       <button
         type="button"
         aria-label={`Weather for ${label}`}
-        title={`Palmer Lake · ${forecast?.summary ?? (daily.isPending ? 'Loading forecast' : 'Forecast unavailable')} · Click for hourly weather`}
+        title={`Palmer Lake · ${tooltip} · Click for hourly weather`}
         onClick={(e) => {
           e.stopPropagation()
           setOpen(true)
         }}
-        className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium ${forecast?.snow || forecast?.ice ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300' : 'text-slate-600 hover:bg-white/80'}`}
+        className={`inline-flex min-h-8 max-w-full shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium ${
+          precipitation === 'ice'
+            ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300'
+            : precipitation
+              ? 'bg-sky-200 text-sky-950 ring-1 ring-sky-400 ring-inset hover:bg-sky-300'
+              : 'text-slate-600 hover:bg-white/80'
+        }`}
       >
-        <span
-          aria-hidden="true"
-          className={styles.icon}
-          data-precipitation={precipitation}
-        >
-          <Icon className="size-4" />
-          {precipitation && (
-            <span className={styles.motion}>
-              <Cloud className={styles.cloud} />
-              <Particle className={styles.particle} />
-              <Particle className={styles.particle} />
-              {precipitation === 'rain' && (
-                <Particle className={styles.particle} />
-              )}
-            </span>
-          )}
-        </span>
+        <WeatherGlyph kind={precipitation} fallback={FallbackIcon} />
         {!compact && (
           <span className="max-w-24 truncate">
-            {daily.isPending
-              ? '…'
-              : forecast?.snow || forecast?.ice
-                ? summary
-                : forecast
-                  ? ''
-                  : '?'}
+            {summary ?? (daily.isPending ? '…' : forecast ? '' : '?')}
           </span>
         )}
         {!compact &&
@@ -230,44 +251,46 @@ export default function CalendarWeather({
                     precipitation. Only remaining forecast hours are shown.
                   </p>
                   <ol className="divide-y divide-slate-100">
-                    {hourly.data.hours.map((row) => (
-                      <li
-                        key={row.at}
-                        className={`grid grid-cols-[3.5rem_1fr_auto] gap-x-3 gap-y-1 rounded-md px-2 py-3 text-sm ${row.snow ? 'bg-sky-50' : ''}`}
-                      >
-                        <time dateTime={row.at} className="font-medium">
-                          {hour.format(new Date(row.at))}
-                        </time>
-                        <span className="flex items-center gap-1.5">
-                          {row.snow && (
-                            <Snowflake
-                              aria-label="Snow or wintry precipitation"
-                              className="h-4 w-4 shrink-0 text-sky-600"
-                            />
-                          )}
-                          {row.summary}
-                        </span>
-                        <span className="font-semibold">
-                          {row.temperatureF}°F
-                        </span>
-                        <span className="col-start-2 text-xs text-slate-500">
-                          {row.precipPercent === null
-                            ? 'Precip. chance unavailable'
-                            : `${row.precipPercent}% precip.`}
-                          {row.wind && (
-                            <>
-                              {' '}
-                              ·{' '}
-                              <Wind
-                                aria-hidden="true"
-                                className="inline h-3 w-3"
-                              />{' '}
-                              {row.wind}
-                            </>
-                          )}
-                        </span>
-                      </li>
-                    ))}
+                    {hourly.data.hours.map((row) => {
+                      const kind = calendarPrecipitation(row.summary)
+                      return (
+                        <li
+                          key={row.at}
+                          className={`grid grid-cols-[3.5rem_1fr_auto] gap-x-3 gap-y-1 rounded-md px-2 py-3 text-sm ${kind ? 'bg-sky-50' : ''}`}
+                        >
+                          <time dateTime={row.at} className="font-medium">
+                            {hour.format(new Date(row.at))}
+                          </time>
+                          <span className="flex items-center gap-1.5">
+                            {kind && (
+                              <span className="shrink-0 text-sky-800">
+                                <WeatherGlyph kind={kind} />
+                              </span>
+                            )}
+                            {row.summary}
+                          </span>
+                          <span className="font-semibold">
+                            {row.temperatureF}°F
+                          </span>
+                          <span className="col-start-2 text-xs text-slate-500">
+                            {row.precipPercent === null
+                              ? 'Precip. chance unavailable'
+                              : `${row.precipPercent}% precip.`}
+                            {row.wind && (
+                              <>
+                                {' '}
+                                ·{' '}
+                                <Wind
+                                  aria-hidden="true"
+                                  className="inline h-3 w-3"
+                                />{' '}
+                                {row.wind}
+                              </>
+                            )}
+                          </span>
+                        </li>
+                      )
+                    })}
                   </ol>
                 </>
               )}

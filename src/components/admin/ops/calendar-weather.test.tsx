@@ -33,7 +33,7 @@ function show(date = '2026-12-05') {
     </QueryClientProvider>,
   )
 }
-it('opens the selected day’s hourly snow, temperatures, precip chance and wind only after clicking', async () => {
+it('shows hourly snow on the day icon and in the opened hourly forecast', async () => {
   const fetch = vi.fn(async (url: string) =>
     Response.json(
       url.includes('?date=')
@@ -49,6 +49,14 @@ it('opens the selected day’s hourly snow, temperatures, precip chance and wind
                 precipPercent: 60,
                 wind: '10 mph N',
               },
+              {
+                at: '2026-12-05T10:00:00-07:00',
+                temperatureF: 33,
+                summary: 'Rain Showers',
+                snow: false,
+                precipPercent: 30,
+                wind: '',
+              },
             ],
           }
         : {
@@ -57,9 +65,10 @@ it('opens the selected day’s hourly snow, temperatures, precip chance and wind
             days: [
               {
                 date: '2026-12-05',
-                summary: 'Chance Snow',
-                snow: true,
+                summary: 'Mostly Sunny',
+                snow: false,
                 ice: false,
+                hourlyPrecipitation: 'snow',
                 highF: 30,
                 lowF: 18,
                 precipPercent: 60,
@@ -84,6 +93,16 @@ it('opens the selected day’s hourly snow, temperatures, precip chance and wind
     await screen.findByRole('dialog', { name: /Hourly weather/ }),
   ).toBeVisible()
   expect(await screen.findByText('25°F')).toBeVisible()
+  expect(
+    screen
+      .getByText('Chance Snow')
+      .querySelector('[data-precipitation="snow"]'),
+  ).toBeInTheDocument()
+  expect(
+    screen
+      .getByText('Rain Showers')
+      .querySelector('[data-precipitation="rain"]'),
+  ).toBeInTheDocument()
   expect(screen.getByText(/60% precip/)).toBeVisible()
   expect(screen.getByText(/10 mph N/)).toBeVisible()
   expect(fetch).toHaveBeenCalledWith(

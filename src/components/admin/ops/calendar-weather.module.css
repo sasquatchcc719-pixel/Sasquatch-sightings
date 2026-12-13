@@ -48,7 +48,7 @@
     width: 0.43rem;
     height: 0.43rem;
     stroke-width: 2.5;
-    animation: drift 2s ease-in-out var(--particle-delay, 0s) 2;
+    animation: drift 1.8s ease-in-out var(--particle-delay, 0s) infinite;
   }
 
   .icon[data-precipitation='rain'] .particle {
@@ -57,11 +57,7 @@
     border-radius: 1rem;
     background-color: #0369a1;
     transform: rotate(18deg);
-    animation: fall 0.95s linear var(--particle-delay, 0s) 4;
-  }
-
-  button:is(:hover, :focus-visible) .icon .particle {
-    animation-iteration-count: infinite;
+    animation: fall 0.95s linear var(--particle-delay, 0s) infinite;
   }
 
   @keyframes drift {

@@ -23,7 +23,7 @@ it('requires staff scheduling access before fetching weather', async () => {
   ).toBe(401)
   expect(mocks.load).not.toHaveBeenCalled()
 })
-it('validates dates and fetches hourly data only for a selected date', async () => {
+it('validates dates and fetches only the hourly source for a selected date', async () => {
   expect(
     (
       await GET(
@@ -43,5 +43,33 @@ it('validates dates and fetches hourly data only for a selected date', async () 
     hours: [],
     location: 'Palmer Lake',
   })
+  expect(mocks.load).toHaveBeenCalledTimes(1)
+  expect(mocks.load).toHaveBeenCalledWith(true)
+})
+
+it('returns the daily forecast if the supplemental hourly source is unavailable', async () => {
+  mocks.load.mockImplementation((hourly) =>
+    hourly
+      ? Promise.reject(Error('hourly forecast unavailable'))
+      : Promise.resolve({
+          updatedAt: '2026-12-04T18:00Z',
+          periods: [
+            {
+              startTime: '2026-12-05T07:00:00-07:00',
+              shortForecast: 'Mostly Sunny',
+              temperature: 30,
+              isDaytime: true,
+            },
+          ],
+        }),
+  )
+  const response = await GET(
+    new NextRequest('https://example.test/api/admin/ops/calendar-weather'),
+  )
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({
+    days: [{ date: '2026-12-05', summary: 'Mostly Sunny', highF: 30 }],
+  })
+  expect(mocks.load).toHaveBeenCalledWith(false)
   expect(mocks.load).toHaveBeenCalledWith(true)
 })

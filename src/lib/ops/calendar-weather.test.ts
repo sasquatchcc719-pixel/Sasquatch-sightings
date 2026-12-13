@@ -45,6 +45,53 @@ it('flags snow in the same date’s night period and keeps missing precip chance
     precipPercent: null,
   })
 })
+it('adds early-hour snow to a sunny day without changing its daily summary', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-12T23:00:00-07:00'))
+  const saturday = period({
+    startTime: '2026-12-12T07:00:00-07:00',
+  })
+  const sunday = period({
+    startTime: '2026-12-13T07:00:00-07:00',
+    temperature: 26,
+  })
+  const monday = period({
+    startTime: '2026-12-14T07:00:00-07:00',
+  })
+  const days = calendarForecast(
+    [saturday, sunday, monday],
+    [
+      period({
+        startTime: '2026-12-13T05:00:00Z',
+        shortForecast: 'Snow',
+      }),
+      period({
+        startTime: '2026-12-13T07:00:00Z',
+        shortForecast: 'Slight Chance Snow Showers',
+      }),
+      period({
+        startTime: '2026-12-13T12:00:00Z',
+        shortForecast: 'Partly Sunny',
+      }),
+      period({
+        startTime: '2026-12-14T08:00:00Z',
+        shortForecast: 'Rain Showers',
+      }),
+    ],
+  )
+
+  expect(days[0]).not.toHaveProperty('hourlyPrecipitation')
+  expect(days[1]).toMatchObject({
+    date: '2026-12-13',
+    summary: 'Mostly Sunny',
+    highF: 26,
+    hourlyPrecipitation: 'snow',
+  })
+  expect(days[2]).toMatchObject({
+    date: '2026-12-14',
+    hourlyPrecipitation: 'rain',
+  })
+})
 it('groups hourly periods by Mountain Time, including UTC midnight, without inferring snow from cold air', () => {
   expect(weatherDate('2026-12-05T02:00:00Z')).toBe('2026-12-04')
   const hours = calendarHourly(

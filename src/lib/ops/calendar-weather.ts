@@ -9,6 +9,8 @@ export type WeatherPeriod = {
   windSpeed?: string
   windDirection?: string
 }
+const precipitationTypes = ['snow', 'ice', 'rain'] as const
+export type CalendarPrecipitation = (typeof precipitationTypes)[number]
 export type CalendarDayWeather = {
   date: string
   highF: number | null
@@ -16,6 +18,7 @@ export type CalendarDayWeather = {
   summary: string
   snow: boolean
   ice: boolean
+  hourlyPrecipitation?: CalendarPrecipitation
   precipPercent: number | null
 }
 export type CalendarHourWeather = {
@@ -27,13 +30,14 @@ export type CalendarHourWeather = {
   wind: string
 }
 export const CALENDAR_WEATHER_LOCATION = 'Palmer Lake'
+const mountainDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Denver',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 export function weatherDate(iso: string) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Denver',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(iso))
+  return mountainDate.format(new Date(iso))
 }
 function valid(p: WeatherPeriod) {
   return (
@@ -57,9 +61,32 @@ function snow(summary: string) {
 function ice(summary: string) {
   return /sleet|freezing rain|ice pellets|wintry/i.test(summary)
 }
+export function calendarPrecipitation(
+  summary: string,
+): CalendarPrecipitation | undefined {
+  if (snow(summary)) return 'snow'
+  if (ice(summary)) return 'ice'
+  if (/rain|shower|thunder|drizzle/i.test(summary)) return 'rain'
+}
+
 export function calendarForecast(
   periods: WeatherPeriod[],
+  hourlyPeriods: WeatherPeriod[] = [],
 ): CalendarDayWeather[] {
+  const now = Date.now()
+  const hourlyByDate = new Map<string, Set<CalendarPrecipitation>>()
+  for (const period of hourlyPeriods) {
+    if (!valid(period)) continue
+    const kind = calendarPrecipitation(period.shortForecast)
+    const end = period.endTime
+      ? Date.parse(period.endTime)
+      : Date.parse(period.startTime) + 60 * 60_000
+    if (!kind || end <= now) continue
+    const day = weatherDate(period.startTime)
+    const kinds = hourlyByDate.get(day) ?? new Set<CalendarPrecipitation>()
+    kinds.add(kind)
+    hourlyByDate.set(day, kinds)
+  }
   const days = new Map<string, WeatherPeriod[]>()
   for (const period of periods) {
     if (!valid(period)) continue
@@ -73,6 +100,12 @@ export function calendarForecast(
       const night = entries.find((p) => !p.isDaytime)
       const snowy = entries.find((p) => snow(p.shortForecast))
       const icy = entries.find((p) => ice(p.shortForecast))
+      const summary = (snowy ?? icy ?? day ?? entries[0]).shortForecast
+      const dailyPrecipitation = calendarPrecipitation(summary)
+      const hourlyKinds = hourlyByDate.get(date)
+      const precipitationForDay = precipitationTypes.find(
+        (kind) => kind === dailyPrecipitation || hourlyKinds?.has(kind),
+      )
       const pops = entries
         .map(precipitation)
         .filter((p): p is number => p !== null)
@@ -80,9 +113,12 @@ export function calendarForecast(
         date,
         highF: day ? temperature(day) : null,
         lowF: night ? temperature(night) : null,
-        summary: (snowy ?? icy ?? day ?? entries[0]).shortForecast,
+        summary,
         snow: !!snowy,
         ice: !!icy,
+        ...(precipitationForDay && precipitationForDay !== dailyPrecipitation
+          ? { hourlyPrecipitation: precipitationForDay }
+          : {}),
         precipPercent: pops.length ? Math.max(...pops) : null,
       }
     })
