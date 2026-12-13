@@ -97,6 +97,62 @@ it('keeps the recurring Mountain wall-clock time across daylight saving changes'
   ])
 })
 
+it('shows later daily occurrences and groups repeat checks into a readable window', () => {
+  const followUps: HarryRoutine = {
+    id: 'follow-up',
+    title: 'Unscheduled job follow-ups',
+    status: 'active',
+    timing: 'flexible',
+    cadence: 'FREQ=DAILY;BYHOUR=15,17;BYMINUTE=0;BYSECOND=0 (America/Denver)',
+    nextRunAt: '2026-12-13T15:00:00-07:00',
+  }
+  const afterClockOut: HarryRoutine = {
+    ...followUps,
+    id: 'clock-out',
+    timing: 'condition',
+    cadence:
+      'FREQ=DAILY;BYHOUR=11,12,13,14,15,16,17,18,19,20,21,22,23;BYMINUTE=0,10,20,30,40,50;BYSECOND=0 (America/Denver)',
+    nextRunAt: '2026-12-13T20:10:00-07:00',
+  }
+  const hourly: HarryRoutine = {
+    ...afterClockOut,
+    id: 'hourly',
+    cadence: 'FREQ=HOURLY (America/Denver)',
+    nextRunAt: '2026-12-13T20:17:59-07:00',
+  }
+  const { byDay } = groupRoutineRuns(
+    [followUps, afterClockOut, hourly],
+    ['2026-12-13', '2026-12-26'],
+  )
+  expect(byDay.get('2026-12-26')).toEqual([
+    {
+      at: Date.parse('2026-12-26T00:17:59-07:00'),
+      routine: hourly,
+      projected: true,
+      window: { through: Date.parse('2026-12-26T23:17:59-07:00'), count: 24 },
+    },
+    {
+      at: Date.parse('2026-12-26T11:00:00-07:00'),
+      routine: afterClockOut,
+      projected: true,
+      window: { through: Date.parse('2026-12-26T23:50:00-07:00'), count: 78 },
+    },
+    {
+      at: Date.parse('2026-12-26T15:00:00-07:00'),
+      routine: followUps,
+      projected: true,
+    },
+    {
+      at: Date.parse('2026-12-26T17:00:00-07:00'),
+      routine: followUps,
+      projected: true,
+    },
+  ])
+  expect(
+    byDay.get('2026-12-13')?.filter(({ routine }) => routine === followUps),
+  ).toHaveLength(2)
+})
+
 it('retains a dated report card after the routine sync advances to the next run', () => {
   const routine: HarryRoutine = {
     id: 'ideas',

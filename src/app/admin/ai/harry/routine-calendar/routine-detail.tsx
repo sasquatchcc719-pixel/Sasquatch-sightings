@@ -5,6 +5,7 @@ import { ArrowUpRight, CalendarDays, X } from 'lucide-react'
 import {
   describeHarryCadence,
   getHarryTaskLinks,
+  type CalendarRunWindow,
   type getLatestHarryRun,
   type HarryRoutine,
 } from '@/lib/harry/routine-calendar'
@@ -44,6 +45,7 @@ export function RoutineDetail({
   latestRun,
   at,
   projected,
+  runWindow,
   ideaResults,
   onClose,
 }: {
@@ -51,6 +53,7 @@ export function RoutineDetail({
   latestRun: ReturnType<typeof getLatestHarryRun>
   at?: number
   projected?: true
+  runWindow?: CalendarRunWindow
   ideaResults?: ComponentProps<typeof VideoIdeaResults>
   onClose: () => void
 }) {
@@ -103,8 +106,15 @@ export function RoutineDetail({
               <dt>
                 {projected ? 'Expected' : 'Calendar'}{' '}
                 {routine.timing === 'condition' ? 'check' : 'run'}
+                {runWindow ? ' window' : ''}
               </dt>
-              <dd>{dateTime.format(at)}</dd>
+              <dd>
+                {runWindow
+                  ? dateTime.formatRange(at, runWindow.through)
+                  : dateTime.format(at)}
+                {runWindow &&
+                  ` · ${runWindow.count} ${routine.timing === 'condition' ? 'checks' : 'runs'}`}
+              </dd>
             </div>
           )}
           {!projected &&

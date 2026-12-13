@@ -617,13 +617,26 @@ button.rowTitle:hover {
     left: auto;
     right: 0;
   }
+  .week {
+    max-height: clamp(340px, 60dvh, 660px);
+    overflow-y: auto;
+    scrollbar-color: #809a95 #edf4f2;
+  }
+  .week:focus-visible {
+    outline: 2px solid #0e6d5c;
+    outline-offset: -2px;
+  }
   .day {
     min-height: clamp(230px, 29vh, 370px);
   }
   .dayButton {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     justify-items: start;
     padding-inline: 13px;
     border-bottom: 1px solid #dce5eb;
+    background: #fff;
   }
   .dayRuns {
     display: grid;

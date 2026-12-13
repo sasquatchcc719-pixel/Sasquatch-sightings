@@ -24,6 +24,7 @@ import {
   groupRoutineRuns,
   harryCalendarPath,
   shiftCalendarDay,
+  type CalendarRunWindow,
   type HarryRoutine,
   type HarryRoutineSnapshot,
 } from '@/lib/harry/routine-calendar'
@@ -85,8 +86,11 @@ function scheduledTime(
   routine: HarryRoutine,
   projected?: true,
   reported?: true,
+  runWindow?: CalendarRunWindow,
 ) {
   if (reported) return `Ideas report · ${runTime.format(at)}`
+  if (runWindow)
+    return `Expected · ${runTime.formatRange(at, runWindow.through)}`
   if (projected) {
     const label = routine.timing === 'condition' ? 'Expected check' : 'Expected'
     return `${label} · ${runTime.format(at)}`
@@ -138,6 +142,7 @@ export function RoutineCalendar({
     id: string
     at?: number
     projected?: true
+    runWindow?: CalendarRunWindow
   } | null>(null)
   const week = useMemo(() => calendarWeek(activeDay), [activeDay])
   const reportsLoading = week[0] !== calendarWeek(selectedDay)[0]
@@ -266,7 +271,7 @@ export function RoutineCalendar({
             </div>
           </div>
         </div>
-        <ol className={styles.week} aria-label="Week schedule">
+        <ol className={styles.week} aria-label="Week schedule" tabIndex={0}>
           {week.map((day) => {
             const runs = byDay.get(day) ?? []
             const date = calendarDate(day)
@@ -295,26 +300,47 @@ export function RoutineCalendar({
                   )}
                 </button>
                 <ul className={styles.dayRuns}>
-                  {runs.map(({ at, routine, projected, reported }) => (
-                    <li
-                      key={`${at}:${routine.id}`}
-                      className={styles.runCard}
-                      data-timing={routine.timing}
-                    >
-                      <button
-                        className={styles.runButton}
-                        type="button"
-                        onClick={() =>
-                          setDetail({ id: routine.id, at, projected })
-                        }
+                  {runs.map(
+                    ({
+                      at,
+                      routine,
+                      projected,
+                      reported,
+                      window: runWindow,
+                    }) => (
+                      <li
+                        key={`${at}:${routine.id}`}
+                        className={styles.runCard}
+                        data-timing={routine.timing}
                       >
-                        <time dateTime={new Date(at).toISOString()}>
-                          {scheduledTime(at, routine, projected, reported)}
-                        </time>
-                        <span className={styles.runTitle}>{routine.title}</span>
-                      </button>
-                    </li>
-                  ))}
+                        <button
+                          className={styles.runButton}
+                          type="button"
+                          onClick={() =>
+                            setDetail({
+                              id: routine.id,
+                              at,
+                              projected,
+                              runWindow,
+                            })
+                          }
+                        >
+                          <time dateTime={new Date(at).toISOString()}>
+                            {scheduledTime(
+                              at,
+                              routine,
+                              projected,
+                              reported,
+                              runWindow,
+                            )}
+                          </time>
+                          <span className={styles.runTitle}>
+                            {routine.title}
+                          </span>
+                        </button>
+                      </li>
+                    ),
+                  )}
                 </ul>
               </li>
             )
@@ -336,25 +362,41 @@ export function RoutineCalendar({
             </div>
             {agenda.length ? (
               <ul className={styles.list}>
-                {agenda.map(({ at, routine, projected, reported }) => (
-                  <li key={`${at}:${routine.id}`} className={styles.agendaRow}>
-                    <time dateTime={new Date(at).toISOString()}>
-                      {scheduledTime(at, routine, projected, reported)}
-                    </time>
-                    <div>
-                      <button
-                        className={styles.rowTitle}
-                        type="button"
-                        onClick={() =>
-                          setDetail({ id: routine.id, at, projected })
-                        }
-                      >
-                        {routine.title}
-                      </button>
-                      <LastRun routine={routine} />
-                    </div>
-                  </li>
-                ))}
+                {agenda.map(
+                  ({ at, routine, projected, reported, window: runWindow }) => (
+                    <li
+                      key={`${at}:${routine.id}`}
+                      className={styles.agendaRow}
+                    >
+                      <time dateTime={new Date(at).toISOString()}>
+                        {scheduledTime(
+                          at,
+                          routine,
+                          projected,
+                          reported,
+                          runWindow,
+                        )}
+                      </time>
+                      <div>
+                        <button
+                          className={styles.rowTitle}
+                          type="button"
+                          onClick={() =>
+                            setDetail({
+                              id: routine.id,
+                              at,
+                              projected,
+                              runWindow,
+                            })
+                          }
+                        >
+                          {routine.title}
+                        </button>
+                        <LastRun routine={routine} />
+                      </div>
+                    </li>
+                  ),
+                )}
               </ul>
             ) : (
               <p className={styles.empty}>
@@ -447,6 +489,7 @@ export function RoutineCalendar({
           latestRun={getLatestHarryRun(detailedRoutine, runs)}
           at={ideaReport ? Date.parse(ideaReport.scheduledFor) : detail.at}
           projected={ideaReport ? undefined : detail.projected}
+          runWindow={detail.runWindow}
           ideaResults={
             showIdeaResults && detailDay
               ? {

@@ -204,6 +204,7 @@ export function calendarWeek(day: string) {
 }
 
 const weekdayCodes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+const dayHours = Array.from({ length: 24 }, (_, hour) => hour)
 const mountainClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/Denver',
   hourCycle: 'h23',
@@ -216,8 +217,8 @@ const mountainOffset = new Intl.DateTimeFormat('en-GB', {
   timeZoneName: 'longOffset',
 })
 
-function mountainRunTime(day: string, clock: string) {
-  const offsets = new Set(
+function mountainDayOffsets(day: string) {
+  return new Set(
     ['00:00', '23:59'].map((time) =>
       mountainOffset
         .formatToParts(new Date(`${day}T${time}:00Z`))
@@ -225,6 +226,13 @@ function mountainRunTime(day: string, clock: string) {
         ?.value.slice(3),
     ),
   )
+}
+
+function mountainRunTime(
+  day: string,
+  clock: string,
+  offsets: ReturnType<typeof mountainDayOffsets>,
+) {
   const times = [...offsets]
     .filter(Boolean)
     .map((offset) => Date.parse(`${day}T${clock}${offset}`))
@@ -235,32 +243,94 @@ function mountainRunTime(day: string, clock: string) {
   return times.length === 1 ? times[0] : undefined
 }
 
+function clockParts(value: string | null, fallback: number[], max: number) {
+  if (value === null) return fallback
+  if (!/^\d+(,\d+)*$/.test(value)) return []
+  const parts = [...new Set(value.split(',').map(Number))]
+  return parts.every(
+    (part) => Number.isInteger(part) && part >= 0 && part <= max,
+  )
+    ? parts.sort((a, b) => a - b)
+    : []
+}
+
+export type CalendarRunWindow = { through: number; count: number }
+
 function getProjectedRuns(
   cadence: string | undefined,
   recordedTimes: Set<number>,
   days: readonly string[],
 ) {
-  // Only expand known, single-time recurrences with no end or count limit.
-  const rule = cadence?.match(
-    /^FREQ=(?:(DAILY)|(WEEKLY)(?:;BYDAY=([A-Z,]+))?) \(America\/Denver\)$/,
-  )
-  if (!rule || !days.length) return []
+  if (!days.length) return []
+  const recurrence = cadence?.match(
+    /^(FREQ=[A-Z]+(?:;[A-Z]+=[A-Z0-9,]+)*) \(America\/Denver\)$/,
+  )?.[1]
+  if (!recurrence) return []
 
-  const [, daily, , weekdays] = rule
+  const rule = new URLSearchParams(recurrence.replaceAll(';', '&'))
+  const frequency = rule.get('FREQ')
+  // A source timestamp is required for count-limited or unsupported rules.
+  if (
+    !['DAILY', 'WEEKLY', 'HOURLY'].some((value) => value === frequency) ||
+    [...rule.keys()].some(
+      (key) =>
+        !['FREQ', 'BYDAY', 'BYHOUR', 'BYMINUTE', 'BYSECOND'].includes(key),
+    )
+  )
+    return []
+
   const last = Math.max(...recordedTimes)
   const lastDay = mountainDateKey(new Date(last))
-  const clock = mountainClock.format(last)
+  const [hour, minute, second] = mountainClock
+    .format(last)
+    .split(':')
+    .map(Number)
   const lastWeekday = weekdayCodes[new Date(`${lastDay}T12:00:00Z`).getUTCDay()]
-  const scheduledWeekdays = weekdays?.split(',') ?? [lastWeekday]
-  if (scheduledWeekdays.some((day) => !weekdayCodes.includes(day))) return []
+  const scheduledWeekdays =
+    rule.get('BYDAY')?.split(',') ??
+    (frequency === 'WEEKLY' ? [lastWeekday] : weekdayCodes)
+  const hours = clockParts(
+    rule.get('BYHOUR'),
+    frequency === 'HOURLY' ? dayHours : [hour],
+    23,
+  )
+  const minutes = clockParts(rule.get('BYMINUTE'), [minute], 59)
+  const seconds = clockParts(rule.get('BYSECOND'), [second], 59)
+  if (
+    scheduledWeekdays.some((day) => !weekdayCodes.includes(day)) ||
+    seconds.length !== 1 ||
+    hours.length * minutes.length > 144
+  )
+    return []
+  const clocks = hours.flatMap((hour) =>
+    minutes.map((minute) =>
+      [hour, minute, seconds[0]]
+        .map((part) => String(part).padStart(2, '0'))
+        .join(':'),
+    ),
+  )
 
-  return days.flatMap((day) => {
-    if (day <= lastDay) return []
-    const weekday = weekdayCodes[new Date(`${day}T12:00:00Z`).getUTCDay()]
-    if (!daily && !scheduledWeekdays.includes(weekday)) return []
-    const at = mountainRunTime(day, clock)
-    return at === undefined ? [] : [{ day, at }]
-  })
+  return days.flatMap(
+    (day): { day: string; at: number; window?: CalendarRunWindow }[] => {
+      if (day < lastDay) return []
+      const weekday = weekdayCodes[new Date(`${day}T12:00:00Z`).getUTCDay()]
+      if (!scheduledWeekdays.includes(weekday)) return []
+      const offsets = mountainDayOffsets(day)
+      const times = clocks
+        .map((clock) => mountainRunTime(day, clock, offsets))
+        .filter((at): at is number => at !== undefined && at > last)
+      if (times.length > 4) {
+        return [
+          {
+            day,
+            at: times[0],
+            window: { through: times[times.length - 1], count: times.length },
+          },
+        ]
+      }
+      return times.map((at) => ({ day, at }))
+    },
+  )
 }
 
 type CalendarRun = {
@@ -268,6 +338,7 @@ type CalendarRun = {
   routine: HarryRoutine
   projected?: true
   reported?: true
+  window?: CalendarRunWindow
 }
 
 export function groupRoutineRuns(
@@ -300,12 +371,12 @@ export function groupRoutineRuns(
       const day = mountainDateKey(new Date(at))
       addRun(day, { at, routine })
     }
-    for (const { day, at } of getProjectedRuns(
+    for (const { day, at, window } of getProjectedRuns(
       routine.cadence,
       dates,
       projectionDays,
     )) {
-      addRun(day, { at, routine, projected: true })
+      addRun(day, { at, routine, projected: true, ...(window && { window }) })
     }
   }
   for (const report of ideaReports) {
