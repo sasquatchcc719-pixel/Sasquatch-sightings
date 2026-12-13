@@ -2,6 +2,9 @@ import { expect, it } from 'vitest'
 import { harryActivityInput } from './activity'
 import {
   calendarWeek,
+  describeHarryCadence,
+  getHarryTaskLinks,
+  getLatestHarryRun,
   groupRoutineRuns,
   harryRoutineSnapshotInput,
   type HarryRoutine,
@@ -85,4 +88,59 @@ it('accepts verified activity lists without requiring inaccessible run history',
   expect(
     harryActivityInput.safeParse({ ...partial, activity: {} }).success,
   ).toBe(false)
+})
+
+it('accepts saved task detail and separates the instructions link from history', () => {
+  const routine: HarryRoutine = {
+    id: 'a'.repeat(32),
+    title: 'Bid watch',
+    status: 'active',
+    timing: 'condition',
+    cadence: 'FREQ=WEEKLY;BYDAY=MO;COUNT=12 (America/Denver)',
+    details: {
+      checks: ['Check public notices for local floor-care bids.'],
+      notifies: 'Alert on actionable bids.',
+    },
+  }
+  const result = harryRoutineSnapshotInput.parse({
+    observedAt: '2026-12-12T22:00:00Z',
+    complete: true,
+    routines: [routine],
+  })
+  expect(result.routines[0].details).toEqual(routine.details)
+  expect(describeHarryCadence(routine)).toBe('Mondays · up to 12 checks')
+  expect(
+    describeHarryCadence({ ...routine, cadence: 'FREQ=MONTHLY;BYMONTHDAY=4' }),
+  ).toBeUndefined()
+  const links = getHarryTaskLinks(routine)
+  expect(new URL(links.task!).searchParams.get('automationId')).toBe(routine.id)
+  expect(links.instructions).toBe(`${links.task}&edit=true`)
+})
+
+it('matches reported run times by stable ID and prefers a verified outcome at the same time', () => {
+  const routine: HarryRoutine = {
+    id: 'my-task',
+    title: 'Bid watch',
+    status: 'active',
+    timing: 'condition',
+  }
+  const report = {
+    id: 'my-task@2026-12-07T15:59:58.952Z',
+    title: 'Bid watch',
+    at: '2026-12-07T15:59:58.952317+00:00',
+    status: 'unknown',
+  } as const
+  const verified = {
+    ...report,
+    id: 'full-receipt',
+    routineId: routine.id,
+    status: 'no_update',
+    summary: 'No actionable notices.',
+  } as const
+  expect(getLatestHarryRun(routine, [report])).toEqual(report)
+  expect(getLatestHarryRun(routine, [verified, report])).toEqual(verified)
+  expect(getLatestHarryRun(routine, [report, verified])).toEqual(verified)
+  expect(
+    getLatestHarryRun(routine, [{ ...report, id: 'same-title' }]),
+  ).toBeUndefined()
 })

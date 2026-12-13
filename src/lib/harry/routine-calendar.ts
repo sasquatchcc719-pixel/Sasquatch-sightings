@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
+import type { HarryActivity } from './activity'
 
 export const harryCalendarPath = '/admin/ai/harry/routine-calendar'
 
@@ -13,10 +14,24 @@ export const harryChatLink = z
     const { username, password, port } = new URL(url)
     return !username && !password && !port
   }, 'Use a regular ChatGPT link.')
+export const harryRunStatus = z.enum([
+  'completed',
+  'failed',
+  'running',
+  'no_update',
+  'unknown',
+])
 const routine = z.strictObject({
   id: z.string().trim().min(1).max(160),
   title: z.string().trim().min(1).max(160),
   summary: z.string().trim().min(1).max(1200).optional(),
+  details: z
+    .strictObject({
+      checks: z.array(z.string().trim().min(1).max(450)).min(1).max(6),
+      notifies: z.string().trim().min(1).max(600).optional(),
+      limits: z.string().trim().min(1).max(600).optional(),
+    })
+    .optional(),
   status: z.enum(['active', 'paused', 'finished']),
   timing: z.enum(['fixed', 'flexible', 'condition', 'event']),
   cadence: z.string().trim().min(1).max(160).optional(),
@@ -25,13 +40,7 @@ const routine = z.strictObject({
   lastRun: z
     .strictObject({
       at: instant,
-      status: z.enum([
-        'completed',
-        'failed',
-        'running',
-        'no_update',
-        'unknown',
-      ]),
+      status: harryRunStatus,
     })
     .optional(),
   url: harryChatLink.optional(),
@@ -60,6 +69,123 @@ export type HarryRoutineSnapshot = {
   syncedAt: string
   routines: HarryRoutine[]
   coverageNote?: string | null
+}
+
+export function getHarryTaskLinks(routine: HarryRoutine) {
+  if (!/^[a-f0-9]{32}$/i.test(routine.id)) return { task: routine.url }
+
+  const task = new URL('https://chatgpt.com/scheduled')
+  task.searchParams.set('automationId', routine.id)
+  task.searchParams.set('automationSource', 'cloud')
+  const history = task.href
+  task.searchParams.set('edit', 'true')
+  return { task: history, instructions: task.href }
+}
+
+const weekdays = new Map([
+  ['MO', 'Mondays'],
+  ['TU', 'Tuesdays'],
+  ['WE', 'Wednesdays'],
+  ['TH', 'Thursdays'],
+  ['FR', 'Fridays'],
+  ['SA', 'Saturdays'],
+  ['SU', 'Sundays'],
+])
+const dayList = new Intl.ListFormat('en-US', { style: 'short' })
+
+export function describeHarryCadence(routine: HarryRoutine) {
+  const { cadence, timing } = routine
+  if (!cadence?.startsWith('FREQ=')) return cadence
+
+  const entries = cadence.split(' (')[0].split(';')
+  const rule = new URLSearchParams(entries.join('&'))
+  const interval = Number(rule.get('INTERVAL') ?? 1)
+  const count = Number(rule.get('COUNT'))
+  const days = rule.get('BYDAY')?.split(',') ?? []
+  const namedDays = [...weekdays]
+    .filter(([key]) => days.includes(key))
+    .map(([, name]) => name)
+  if (
+    !Number.isSafeInteger(interval) ||
+    interval < 1 ||
+    namedDays.length !== days.length ||
+    [...rule.keys()].some(
+      (key) =>
+        ![
+          'FREQ',
+          'INTERVAL',
+          'COUNT',
+          'BYDAY',
+          'BYHOUR',
+          'BYMINUTE',
+          'BYSECOND',
+        ].includes(key),
+    )
+  ) {
+    return undefined
+  }
+
+  const frequency = rule.get('FREQ')
+  let label
+  switch (frequency) {
+    case 'MINUTELY':
+      label = interval === 1 ? 'Every minute' : `Every ${interval} minutes`
+      break
+    case 'HOURLY':
+      label = interval === 1 ? 'Hourly' : `Every ${interval} hours`
+      break
+    case 'DAILY':
+      label = interval === 1 ? 'Daily' : `Every ${interval} days`
+      break
+    case 'WEEKLY':
+      label = interval === 1 ? 'Weekly' : `Every ${interval} weeks`
+      break
+    default:
+      return undefined
+  }
+  if (namedDays.length) {
+    const weekdaysLabel =
+      namedDays.join(',') === 'Mondays,Tuesdays,Wednesdays,Thursdays,Fridays'
+        ? 'Weekdays'
+        : dayList.format(namedDays)
+    label =
+      frequency === 'WEEKLY' && interval === 1
+        ? weekdaysLabel
+        : `${label} · ${weekdaysLabel}`
+  }
+  if (count === 1) return 'One-time'
+  return count > 1
+    ? `${label} · up to ${count} ${timing === 'condition' ? 'checks' : 'runs'}`
+    : label
+}
+
+export function getLatestHarryRun(
+  routine: HarryRoutine,
+  runs: HarryActivity['runs'],
+) {
+  let latest:
+    | (NonNullable<HarryRoutine['lastRun']> &
+        Pick<HarryActivity['runs'][number], 'summary' | 'url'>)
+    | undefined = routine.lastRun
+  const prefix = `${routine.id}@`
+
+  for (const run of runs) {
+    const at = Date.parse(run.at)
+    const matches = run.routineId
+      ? run.routineId === routine.id
+      : run.id.startsWith(prefix) &&
+        Date.parse(run.id.slice(prefix.length)) === at
+    if (!matches) continue
+
+    const latestAt = latest ? Date.parse(latest.at) : -Infinity
+    const addsOutcome = run.status !== 'unknown' && latest?.status === 'unknown'
+    const addsSummary =
+      run.status === latest?.status && run.summary && !latest.summary
+    if (at > latestAt || (at === latestAt && (addsOutcome || addsSummary))) {
+      latest = run
+    }
+  }
+  return latest
 }
 
 export function shiftCalendarDay(day: string, amount: number) {

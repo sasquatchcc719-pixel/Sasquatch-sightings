@@ -2,7 +2,12 @@
 
 import { useEffect, useRef } from 'react'
 import { ArrowUpRight, CalendarDays, X } from 'lucide-react'
-import type { HarryRoutine } from '@/lib/harry/routine-calendar'
+import {
+  describeHarryCadence,
+  getHarryTaskLinks,
+  type getLatestHarryRun,
+  type HarryRoutine,
+} from '@/lib/harry/routine-calendar'
 import styles from './calendar.module.css'
 
 const statusLabels = {
@@ -21,7 +26,7 @@ const outcomeLabels = {
   failed: 'Failed',
   running: 'Running',
   no_update: 'No update',
-  unknown: 'Status unknown',
+  unknown: 'Reported check time',
 }
 const dateTime = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
@@ -35,14 +40,18 @@ const dateTime = new Intl.DateTimeFormat('en-US', {
 
 export function RoutineDetail({
   routine,
+  latestRun,
   at,
   onClose,
 }: {
   routine: HarryRoutine
+  latestRun: ReturnType<typeof getLatestHarryRun>
   at?: number
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const { details } = routine
+  const links = getHarryTaskLinks(routine)
   useEffect(() => {
     const element = dialog.current
     if (element && !element.open) element.showModal()
@@ -70,10 +79,9 @@ export function RoutineDetail({
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        <p className={styles.routineSummary}>
-          {routine.summary ??
-            'Harry hasn’t synced a description for this task yet.'}
-        </p>
+        {routine.summary && (
+          <p className={styles.routineSummary}>{routine.summary}</p>
+        )}
         <dl className={styles.routineFacts}>
           <div>
             <dt>Status</dt>
@@ -81,7 +89,9 @@ export function RoutineDetail({
           </div>
           <div>
             <dt>Schedule</dt>
-            <dd>{routine.cadence ?? triggerLabels[routine.timing]}</dd>
+            <dd>
+              {describeHarryCadence(routine) ?? triggerLabels[routine.timing]}
+            </dd>
           </div>
           {at !== undefined && (
             <div>
@@ -101,26 +111,80 @@ export function RoutineDetail({
               <dd>{dateTime.format(new Date(routine.nextRunAt))}</dd>
             </div>
           )}
-          {routine.lastRun && (
-            <div>
-              <dt>Last run</dt>
-              <dd>
-                {outcomeLabels[routine.lastRun.status]} ·{' '}
-                {dateTime.format(new Date(routine.lastRun.at))}
-              </dd>
-            </div>
-          )}
         </dl>
-        {routine.url && (
-          <a
-            className={styles.dialogLink}
-            href={routine.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open task in ChatGPT <ArrowUpRight size={15} aria-hidden="true" />
-          </a>
-        )}
+        <div className={styles.routineSections}>
+          <section>
+            <h3>What Harry checks</h3>
+            {details ? (
+              <ul>
+                {details.checks.map((check, index) => (
+                  <li key={index}>{check}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>Saved task instructions haven’t synced to Sightings yet.</p>
+            )}
+          </section>
+          {details?.notifies && (
+            <section>
+              <h3>When Harry alerts you</h3>
+              <p>{details.notifies}</p>
+            </section>
+          )}
+          {details?.limits && (
+            <section>
+              <h3>Limits</h3>
+              <p>{details.limits}</p>
+            </section>
+          )}
+          <section>
+            <h3>Latest activity</h3>
+            {latestRun ? (
+              <>
+                <p>
+                  <strong>{outcomeLabels[latestRun.status]}</strong>
+                  {' · '}
+                  <time dateTime={latestRun.at}>
+                    {dateTime.format(new Date(latestRun.at))}
+                  </time>
+                </p>
+                {latestRun.status === 'unknown' ? (
+                  <p>No verified outcome is available for this check.</p>
+                ) : (
+                  latestRun.summary && <p>{latestRun.summary}</p>
+                )}
+              </>
+            ) : (
+              <p>No run details have synced to Sightings yet.</p>
+            )}
+          </section>
+        </div>
+        <div className={styles.dialogLinks}>
+          {links.instructions && (
+            <a
+              className={styles.dialogLink}
+              href={links.instructions}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Saved instructions in ChatGPT{' '}
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </a>
+          )}
+          {(links.task || latestRun?.url) && (
+            <a
+              className={styles.dialogLink}
+              href={links.task ?? latestRun?.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {links.instructions
+                ? 'Run history in ChatGPT'
+                : 'Open task in ChatGPT'}{' '}
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </a>
+          )}
+        </div>
       </article>
     </dialog>
   )

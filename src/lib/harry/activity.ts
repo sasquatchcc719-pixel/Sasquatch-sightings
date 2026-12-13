@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { harryChatLink } from './routine-calendar'
+import { harryChatLink, harryRunStatus } from './routine-calendar'
 
 export const harryActivityPath = '/admin/ai/harry/activity'
 const timestamp = z.iso.datetime({ offset: true })
@@ -30,14 +30,9 @@ export const harryActivity = z.strictObject({
   runs: z
     .array(
       item.extend({
-        status: z.enum([
-          'completed',
-          'failed',
-          'running',
-          'no_update',
-          'unknown',
-        ]),
+        status: harryRunStatus,
         at: timestamp,
+        routineId: z.string().trim().min(1).max(160).optional(),
       }),
     )
     .max(200),

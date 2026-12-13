@@ -2608,7 +2608,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'save_harry_routine_snapshot',
     title: 'Sync Harry’s routines to Sightings',
     description:
-      'Use only at the owner’s direction to mirror saved Dot routines into AI → Harry → Routine Calendar. Read every available page in your own Dot context, including active and paused tasks. If any source records are unavailable, send verified routines with complete=false and a coverageNote describing the gap. Sightings retains previously verified routines omitted from partial updates. Use the actual collection time, stable task IDs, titles, short factual summaries, confirmed times, recorded statuses and authenticated ChatGPT links. Omit raw prompts and run contents. Requires business:write.',
+      'Use only at the owner’s direction to mirror saved Dot routines into AI → Harry → Routine Calendar. Read every available page in your own Dot context, including active and paused tasks. If any source records are unavailable, send verified routines with complete=false and a coverageNote describing the gap. Sightings retains previously verified routines omitted from partial updates. Use the actual collection time, stable task IDs, titles, short factual summaries, confirmed times, recorded statuses and authenticated ChatGPT links. When saved task instructions are visible, summarize what the task does in details.checks, when or where it reports in details.notifies, and important limits in details.limits. Omit unsupported fields, raw prompts and full run contents. Requires business:write.',
     inputSchema: harryRoutineSnapshotInput,
     outputSchema: z.object({
       status: z.enum(['synced', 'already_current']),
@@ -2673,7 +2673,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'save_harry_activity_snapshot',
     title: 'Sync Harry’s Activity to Sightings',
     description:
-      'Use only at the owner’s direction to mirror verified Dot activity into Sightings. Include outstanding decisions, ongoing work, and verified runs for the last seven days. If the sources omit records, set complete=false and explain the gap in coverageNote. In a partial sync, send attention or work only when that individual list is complete, and omit any inaccessible list. Include verified recent runs even if run history is incomplete. Preserve stable IDs, recorded times and factual summaries. Omit raw instructions, full results, secrets and customer details. Requires business:write.',
+      'Use only at the owner’s direction to mirror verified Dot activity into Sightings. Include outstanding decisions, ongoing work, and verified runs for the last seven days. If the sources omit records, set complete=false and explain the gap in coverageNote. In a partial sync, send attention or work only when that individual list is complete, and omit any inaccessible list. Include verified recent runs even if run history is incomplete. Preserve stable IDs, recorded times and factual outcome summaries. Include routineId when the source links the run to the saved task, and use status unknown when only a recorded timestamp is visible. Omit raw instructions, full results, secrets and customer details. Requires business:write.',
     inputSchema: harryActivityInput,
     outputSchema: z.object({
       status: z.enum(['synced', 'already_current']),

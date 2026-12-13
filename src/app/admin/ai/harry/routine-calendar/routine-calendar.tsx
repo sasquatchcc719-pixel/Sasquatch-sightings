@@ -14,11 +14,13 @@ import {
 } from 'lucide-react'
 import {
   calendarWeek,
+  getLatestHarryRun,
   groupRoutineRuns,
   shiftCalendarDay,
   type HarryRoutine,
   type HarryRoutineSnapshot,
 } from '@/lib/harry/routine-calendar'
+import type { HarryActivity } from '@/lib/harry/activity'
 import styles from './calendar.module.css'
 import { RoutineDetail } from './routine-detail'
 import { HarryChatLink } from './harry-chat-link'
@@ -63,7 +65,7 @@ const lastRunStatus = {
   unknown: 'Status unknown',
 } as const
 const syncInstruction =
-  'Sync your saved Dot routines to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include every available page, active and paused. Send the actual collection time, stable IDs, confirmed run times, recorded statuses and short factual descriptions. If records are missing, send the verified routines with complete=false and a coverageNote. Omit full prompts and run contents. Show me the receipt.'
+  'Sync your saved Dot routines to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include every available page, active and paused. Send the actual collection time, stable IDs, confirmed times and recorded statuses. From my saved task instructions, summarize what each task checks, when it reports and any important limits in details. Link verified run outcomes to the routine ID in the Activity sync. Omit fields you cannot verify, full prompts and full run contents. If records are missing, send verified routines with complete=false and a coverageNote. Show me the receipt.'
 const calendarDate = (day: string) => new Date(`${day}T12:00:00Z`)
 
 function scheduledTime(at: number, routine: HarryRoutine) {
@@ -95,11 +97,13 @@ export function RoutineCalendar({
   ownerId,
   snapshot,
   loadFailed,
+  runs,
 }: {
   today: string
   ownerId: string
   snapshot: HarryRoutineSnapshot | null
   loadFailed: boolean
+  runs: HarryActivity['runs']
 }) {
   const router = useRouter()
   const [selectedDay, setSelectedDay] = useState<string>()
@@ -380,6 +384,7 @@ export function RoutineCalendar({
       {detail && detailedRoutine && (
         <RoutineDetail
           routine={detailedRoutine}
+          latestRun={getLatestHarryRun(detailedRoutine, runs)}
           at={detail.at}
           onClose={() => setDetail(null)}
         />

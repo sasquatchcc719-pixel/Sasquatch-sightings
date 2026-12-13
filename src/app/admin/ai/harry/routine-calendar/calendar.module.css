@@ -460,7 +460,7 @@ button.rowTitle:hover {
   text-decoration: underline;
 }
 .dialog {
-  width: min(540px, calc(100% - 32px));
+  width: min(620px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   margin: auto;
   border: 1px solid #3d5968;
@@ -529,11 +529,42 @@ button.rowTitle:hover {
 .routineFacts dd {
   overflow-wrap: anywhere;
 }
+.routineSections {
+  display: grid;
+  gap: 13px;
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid var(--harry-line);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.routineSections h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+.routineSections p,
+.routineSections ul {
+  margin-top: 3px;
+  color: #d5e4ee;
+}
+.routineSections ul {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 18px;
+  list-style: disc;
+}
+.dialogLinks {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+  row-gap: 8px;
+  margin-top: 17px;
+}
 .dialogLink {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-top: 17px;
   color: var(--harry-accent);
   font-size: 13px;
   font-weight: 650;
