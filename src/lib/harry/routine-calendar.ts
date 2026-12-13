@@ -202,9 +202,79 @@ export function calendarWeek(day: string) {
   )
 }
 
-export function groupRoutineRuns(routines: HarryRoutine[]) {
-  const byDay = new Map<string, { at: number; routine: HarryRoutine }[]>()
+const weekdayCodes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+const mountainClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Denver',
+  hourCycle: 'h23',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
+const mountainOffset = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Denver',
+  timeZoneName: 'longOffset',
+})
+
+function mountainRunTime(day: string, clock: string) {
+  const offsets = new Set(
+    ['00:00', '23:59'].map((time) =>
+      mountainOffset
+        .formatToParts(new Date(`${day}T${time}:00Z`))
+        .find(({ type }) => type === 'timeZoneName')
+        ?.value.slice(3),
+    ),
+  )
+  const times = [...offsets]
+    .filter(Boolean)
+    .map((offset) => Date.parse(`${day}T${clock}${offset}`))
+    .filter(
+      (time) => Number.isFinite(time) && mountainClock.format(time) === clock,
+    )
+  // A missing or repeated local time at a DST change needs a source timestamp.
+  return times.length === 1 ? times[0] : undefined
+}
+
+function getProjectedRuns(
+  cadence: string | undefined,
+  recordedTimes: Set<number>,
+  days: readonly string[],
+) {
+  // Only expand known, single-time recurrences with no end or count limit.
+  const rule = cadence?.match(
+    /^FREQ=(?:(DAILY)|(WEEKLY)(?:;BYDAY=([A-Z,]+))?) \(America\/Denver\)$/,
+  )
+  if (!rule || !days.length) return []
+
+  const [, daily, , weekdays] = rule
+  const last = Math.max(...recordedTimes)
+  const lastDay = mountainDateKey(new Date(last))
+  const clock = mountainClock.format(last)
+  const lastWeekday = weekdayCodes[new Date(`${lastDay}T12:00:00Z`).getUTCDay()]
+  const scheduledWeekdays = weekdays?.split(',') ?? [lastWeekday]
+  if (scheduledWeekdays.some((day) => !weekdayCodes.includes(day))) return []
+
+  return days.flatMap((day) => {
+    if (day <= lastDay) return []
+    const weekday = weekdayCodes[new Date(`${day}T12:00:00Z`).getUTCDay()]
+    if (!daily && !scheduledWeekdays.includes(weekday)) return []
+    const at = mountainRunTime(day, clock)
+    return at === undefined ? [] : [{ day, at }]
+  })
+}
+
+type CalendarRun = { at: number; routine: HarryRoutine; projected?: true }
+
+export function groupRoutineRuns(
+  routines: HarryRoutine[],
+  projectionDays: readonly string[] = [],
+) {
+  const byDay = new Map<string, CalendarRun[]>()
   const withoutTime: HarryRoutine[] = []
+  const addRun = (day: string, run: CalendarRun) => {
+    const sameDay = byDay.get(day) ?? []
+    sameDay.push(run)
+    byDay.set(day, sameDay)
+  }
   for (const routine of routines) {
     const dates = new Set(
       [routine.nextRunAt, ...(routine.upcomingRuns ?? [])]
@@ -221,9 +291,14 @@ export function groupRoutineRuns(routines: HarryRoutine[]) {
     }
     for (const at of dates) {
       const day = mountainDateKey(new Date(at))
-      const runs = byDay.get(day) ?? []
-      runs.push({ at, routine })
-      byDay.set(day, runs)
+      addRun(day, { at, routine })
+    }
+    for (const { day, at } of getProjectedRuns(
+      routine.cadence,
+      dates,
+      projectionDays,
+    )) {
+      addRun(day, { at, routine, projected: true })
     }
   }
   for (const runs of byDay.values()) runs.sort((a, b) => a.at - b.at)

@@ -68,7 +68,11 @@ const syncInstruction =
   'Sync your saved Dot routines to my private Sightings Routine Calendar using save_harry_routine_snapshot. Include every available page, active and paused. Send the actual collection time, stable IDs, confirmed times and recorded statuses. From my saved task instructions, summarize what each task checks, when it reports and any important limits in details. Link verified run outcomes to the routine ID in the Activity sync. Omit fields you cannot verify, full prompts and full run contents. If records are missing, send verified routines with complete=false and a coverageNote. Show me the receipt.'
 const calendarDate = (day: string) => new Date(`${day}T12:00:00Z`)
 
-function scheduledTime(at: number, routine: HarryRoutine) {
+function scheduledTime(at: number, routine: HarryRoutine, projected?: true) {
+  if (projected) {
+    const label = routine.timing === 'condition' ? 'Expected check' : 'Expected'
+    return `${label} · ${runTime.format(at)}`
+  }
   if (routine.timing === 'fixed') return runTime.format(at)
   return routine.timing === 'condition'
     ? `Check · ${runTime.format(at)}`
@@ -108,12 +112,20 @@ export function RoutineCalendar({
   const router = useRouter()
   const [selectedDay, setSelectedDay] = useState<string>()
   const [copied, setCopied] = useState(false)
-  const [detail, setDetail] = useState<{ id: string; at?: number } | null>(null)
+  const [detail, setDetail] = useState<{
+    id: string
+    at?: number
+    projected?: true
+  } | null>(null)
   const activeDay = selectedDay ?? today
-  const week = calendarWeek(activeDay)
+  const week = useMemo(() => calendarWeek(activeDay), [activeDay])
   const { byDay, withoutTime } = useMemo(
-    () => groupRoutineRuns(snapshot?.routines ?? []),
-    [snapshot],
+    () =>
+      groupRoutineRuns(
+        snapshot?.routines ?? [],
+        week.filter((day) => day >= today),
+      ),
+    [snapshot, today, week],
   )
   const agenda = byDay.get(activeDay) ?? []
   const detailedRoutine =
@@ -241,7 +253,7 @@ export function RoutineCalendar({
                   )}
                 </button>
                 <ul className={styles.dayRuns}>
-                  {runs.map(({ at, routine }) => (
+                  {runs.map(({ at, routine, projected }) => (
                     <li
                       key={`${at}:${routine.id}`}
                       className={styles.runCard}
@@ -250,10 +262,12 @@ export function RoutineCalendar({
                       <button
                         className={styles.runButton}
                         type="button"
-                        onClick={() => setDetail({ id: routine.id, at })}
+                        onClick={() =>
+                          setDetail({ id: routine.id, at, projected })
+                        }
                       >
                         <time dateTime={new Date(at).toISOString()}>
-                          {scheduledTime(at, routine)}
+                          {scheduledTime(at, routine, projected)}
                         </time>
                         <span className={styles.runTitle}>{routine.title}</span>
                       </button>
@@ -280,16 +294,18 @@ export function RoutineCalendar({
             </div>
             {agenda.length ? (
               <ul className={styles.list}>
-                {agenda.map(({ at, routine }) => (
+                {agenda.map(({ at, routine, projected }) => (
                   <li key={`${at}:${routine.id}`} className={styles.agendaRow}>
                     <time dateTime={new Date(at).toISOString()}>
-                      {scheduledTime(at, routine)}
+                      {scheduledTime(at, routine, projected)}
                     </time>
                     <div>
                       <button
                         className={styles.rowTitle}
                         type="button"
-                        onClick={() => setDetail({ id: routine.id, at })}
+                        onClick={() =>
+                          setDetail({ id: routine.id, at, projected })
+                        }
                       >
                         {routine.title}
                       </button>
@@ -299,7 +315,9 @@ export function RoutineCalendar({
                 ))}
               </ul>
             ) : (
-              <p className={styles.empty}>No confirmed runs for this day.</p>
+              <p className={styles.empty}>
+                No runs or checks shown for this day.
+              </p>
             )}
           </section>
           <section
@@ -386,6 +404,7 @@ export function RoutineCalendar({
           routine={detailedRoutine}
           latestRun={getLatestHarryRun(detailedRoutine, runs)}
           at={detail.at}
+          projected={detail.projected}
           onClose={() => setDetail(null)}
         />
       )}

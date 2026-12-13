@@ -42,11 +42,13 @@ export function RoutineDetail({
   routine,
   latestRun,
   at,
+  projected,
   onClose,
 }: {
   routine: HarryRoutine
   latestRun: ReturnType<typeof getLatestHarryRun>
   at?: number
+  projected?: true
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -96,21 +98,24 @@ export function RoutineDetail({
           {at !== undefined && (
             <div>
               <dt>
-                {routine.timing === 'fixed' ? 'Calendar run' : 'Calendar check'}
+                {projected ? 'Expected' : 'Calendar'}{' '}
+                {routine.timing === 'condition' ? 'check' : 'run'}
               </dt>
               <dd>{dateTime.format(at)}</dd>
             </div>
           )}
-          {routine.nextRunAt && Date.parse(routine.nextRunAt) !== at && (
-            <div>
-              <dt>
-                {routine.status === 'active'
-                  ? 'Next recorded run'
-                  : 'Recorded run time'}
-              </dt>
-              <dd>{dateTime.format(new Date(routine.nextRunAt))}</dd>
-            </div>
-          )}
+          {!projected &&
+            routine.nextRunAt &&
+            Date.parse(routine.nextRunAt) !== at && (
+              <div>
+                <dt>
+                  {routine.status === 'active'
+                    ? 'Next recorded run'
+                    : 'Recorded run time'}
+                </dt>
+                <dd>{dateTime.format(new Date(routine.nextRunAt))}</dd>
+              </div>
+            )}
         </dl>
         <div className={styles.routineSections}>
           <section>

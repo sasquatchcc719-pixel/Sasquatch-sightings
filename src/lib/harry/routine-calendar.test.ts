@@ -32,6 +32,71 @@ it('groups actual run times by Mountain date and keeps paused and event routines
   expect(withoutTime).toEqual([paused, event])
 })
 
+it('projects missing daily and weekly cards after the synced occurrences', () => {
+  const daily: HarryRoutine = {
+    id: 'draft',
+    title: 'Daily content draft',
+    status: 'active',
+    timing: 'fixed',
+    cadence: 'FREQ=DAILY (America/Denver)',
+    nextRunAt: '2026-12-13T09:00:00-07:00',
+  }
+  const groups: HarryRoutine = {
+    ...daily,
+    id: 'groups',
+    cadence: 'FREQ=WEEKLY;BYDAY=SA,TU,WE,TH (America/Denver)',
+    nextRunAt: '2026-12-15T10:30:00-07:00',
+    upcomingRuns: ['2026-12-15T17:30:00Z'],
+  }
+  const limited = {
+    ...daily,
+    id: 'limited',
+    cadence: 'FREQ=DAILY;COUNT=2 (America/Denver)',
+  }
+  const paused = { ...daily, id: 'paused', status: 'paused' } as const
+  const { byDay } = groupRoutineRuns(
+    [daily, groups, limited, paused],
+    calendarWeek('2026-12-14'),
+  )
+  expect(byDay.get('2026-12-14')).toEqual([
+    { at: Date.parse('2026-12-14T16:00:00Z'), routine: daily, projected: true },
+  ])
+  expect(byDay.get('2026-12-15')?.map(({ projected }) => projected)).toEqual([
+    true,
+    undefined,
+  ])
+  expect(byDay.get('2026-12-16')?.map(({ routine }) => routine.id)).toEqual([
+    'draft',
+    'groups',
+  ])
+  expect(byDay.get('2026-12-18')?.map(({ routine }) => routine.id)).toEqual([
+    'draft',
+  ])
+  expect(byDay.get('2026-12-20')?.map(({ routine }) => routine.id)).toEqual([
+    'draft',
+  ])
+})
+
+it('keeps the recurring Mountain wall-clock time across daylight saving changes', () => {
+  const daily: HarryRoutine = {
+    id: 'daily',
+    title: 'Daily draft',
+    status: 'active',
+    timing: 'fixed',
+    cadence: 'FREQ=DAILY (America/Denver)',
+    nextRunAt: '2027-03-13T09:00:00-07:00',
+  }
+  const missingClock = {
+    ...daily,
+    id: 'early',
+    nextRunAt: '2027-03-13T02:30:00-07:00',
+  }
+  const { byDay } = groupRoutineRuns([daily, missingClock], ['2027-03-14'])
+  expect(byDay.get('2027-03-14')).toEqual([
+    { at: Date.parse('2027-03-14T15:00:00Z'), routine: daily, projected: true },
+  ])
+})
+
 it('requires a coverage note when verified routines are incomplete', () => {
   const payload = {
     observedAt: '2026-12-12T22:00:00Z',
