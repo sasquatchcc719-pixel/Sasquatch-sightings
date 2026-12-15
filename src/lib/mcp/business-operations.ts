@@ -8,7 +8,7 @@ import {
   saveUnscheduledFollowUp,
   saveUnscheduledFollowUpInput,
 } from '@/lib/ops/unscheduled-follow-up'
-import type { z } from 'zod'
+import { z } from 'zod'
 import {
   recordUnscheduledEmail,
   recordUnscheduledEmailInput,
@@ -18,6 +18,13 @@ import {
   FirstMessageOutcomeError,
   sendFirstCustomerMessage,
 } from '@/lib/ops/first-customer-message'
+import {
+  calendarEventsToAppointmentWindows,
+  getAvailableSlots,
+  timeToMinutes,
+} from '@/lib/ops/availability'
+import { rescheduleOfferSchema } from '@/lib/ops/pending-reschedule'
+import type { MeasurementContext } from '@/lib/outreach/measurements'
 import { createHash } from 'node:crypto'
 import { executeVehicleDriver, prepareVehicleDriver } from './fleet-drivers'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -1596,6 +1603,169 @@ async function executeWarrantyReturn(
   return saveWarrantyReturn(db, fresh, actor.subject)
 }
 
+const pendingRescheduleAction = 'appointment.pending_reschedule'
+export const managePendingRescheduleInput = z
+  .strictObject({
+    action: z.enum([
+      'record_request',
+      'record_offer',
+      'decline_offer',
+      'confirm_offer',
+      'resolve',
+    ]),
+    appointment_id: z.uuid(),
+    request_id: z.uuid(),
+    expected_version: z.uuid().nullable(),
+    evidence: z
+      .object({
+        channel: z.enum(['sms', 'email', 'call', 'staff_verified']),
+        reference: z.string().trim().min(1).max(200),
+      })
+      .strict(),
+    offer: rescheduleOfferSchema.optional(),
+    customer_accepted: z.literal(true).optional(),
+    resolution: z
+      .enum(['original_reconfirmed', 'handled_separately'])
+      .optional(),
+  })
+  .refine(
+    ({ action, offer }) =>
+      Boolean(offer) === ['record_offer', 'confirm_offer'].includes(action),
+    {
+      path: ['offer'],
+      message: 'Supply the exact slot for recording or confirming an offer',
+    },
+  )
+  .refine(
+    ({ action, customer_accepted }) =>
+      Boolean(customer_accepted) === (action === 'confirm_offer'),
+    {
+      path: ['customer_accepted'],
+      message: 'Confirm only after explicit acceptance of the exact offer',
+    },
+  )
+  .refine(
+    ({ action, resolution }) => Boolean(resolution) === (action === 'resolve'),
+    {
+      path: ['resolution'],
+      message: 'Supply the verified resolution when resolving the warning',
+    },
+  )
+
+export async function managePendingReschedule(
+  input: z.infer<typeof managePendingRescheduleInput>,
+  actor: McpActor,
+  supplied?: Db,
+) {
+  requireScope(actor, 'business:write')
+  const supabase = client(supplied)
+  const { request_id, ...command } = input
+  const hash = payloadHash(command)
+  const { data: saved, error: receiptError } = await supabase
+    .from('mcp_action_previews')
+    .select('payload_hash,result')
+    .eq('actor_user_id', actor.subject)
+    .eq('action_type', pendingRescheduleAction)
+    .eq('idempotency_key', request_id)
+    .maybeSingle()
+  if (receiptError) throw receiptError
+  if (saved) {
+    if (saved.payload_hash !== hash)
+      throw new Error(
+        'Request ID belongs to a different pending reschedule action',
+      )
+    return saved.result
+  }
+
+  let calendarVersion: string | null = null
+  if (input.action === 'confirm_offer' && input.offer) {
+    const { offer } = input
+    const { data: snapshot, error } = await supabase.rpc(
+      'preview_outreach_measurement_context',
+      {
+        p_date: offer.appointment_date,
+        p_identity: { mode: 'new_customer', customer: {} },
+      },
+    )
+    if (error || !snapshot?.version || !snapshot?.context)
+      throw new Error('Calendar validation is unavailable')
+
+    const calendar = snapshot.context as MeasurementContext
+    const member = calendar.staff.find(
+      (staff) => staff.id === offer.staff_user_id,
+    )
+    const daily = calendar.daily.find((day) => day.staff_user_id === member?.id)
+    if (member && (daily?.is_open ?? member.default_open)) {
+      const belongsToStaff = (id: string | null) => !id || id === member.id
+      const templates = calendar.templates.filter((row) =>
+        belongsToStaff(row.staff_user_id),
+      )
+      const specific = templates.filter(
+        (row) => row.staff_user_id === member.id,
+      )
+      const slots = getAvailableSlots({
+        date: offer.appointment_date,
+        requiredMinutes:
+          timeToMinutes(offer.end_time) - timeToMinutes(offer.start_time),
+        requestedStartTime: offer.start_time,
+        maxResults: 1,
+        templates: specific.length ? specific : templates,
+        overrides: calendar.overrides.filter((row) =>
+          belongsToStaff(row.staff_user_id),
+        ),
+        appointments: [
+          ...(
+            calendar.appointments as (MeasurementContext['appointments'][number] & {
+              id: string
+            })[]
+          )
+            .filter(
+              (row) =>
+                row.id !== input.appointment_id &&
+                belongsToStaff(row.assigned_staff_user_id),
+            )
+            .map((row) => ({
+              ...row,
+              status: row.status === 'pending_approval' ? 'booked' : row.status,
+            })),
+          ...calendarEventsToAppointmentWindows(
+            offer.appointment_date,
+            calendar.events.filter(
+              (row) =>
+                belongsToStaff(row.assigned_staff_user_id) ||
+                row.assigned_staff_user_id === member.user_id,
+            ),
+          ),
+        ],
+      })
+      if (
+        slots.some(
+          (slot) =>
+            slot.start_time.slice(0, 5) === offer.start_time &&
+            slot.end_time.slice(0, 5) === offer.end_time,
+        )
+      ) {
+        calendarVersion = snapshot.version
+      }
+    }
+  }
+
+  const { data, error } = await supabase.rpc('mcp_manage_pending_reschedule', {
+    p_actor_id: actor.subject,
+    p_request_id: request_id,
+    p_payload_hash: hash,
+    p_command: command,
+    p_calendar_version: calendarVersion,
+  })
+  if (error?.code === 'PGRST202' || error?.code === '42883') {
+    throw new Error(
+      'Pending rescheduling is unavailable until its database migration is applied',
+    )
+  }
+  if (error) throw new Error(error.message)
+  return data
+}
+
 export async function previewAppointmentUpdate(
   input: {
     appointment_id: string
@@ -1620,7 +1790,7 @@ export async function previewAppointmentUpdate(
   const { data: appointment, error } = await supabase
     .from('ops_appointments')
     .select(
-      'id, kind, customer_id, appointment_date, start_time, end_time, status, assigned_staff_user_id, internal_notes, updated_at, ops_customers!ops_appointments_customer_id_fkey(full_name, first_name, phone, email, email_opt_out), ops_service_addresses(street_1, city, state, zip_code)',
+      '*, ops_customers!ops_appointments_customer_id_fkey(full_name, first_name, phone, email, email_opt_out), ops_service_addresses(street_1, city, state, zip_code)',
     )
     .eq('id', input.appointment_id)
     .maybeSingle()
@@ -1645,6 +1815,10 @@ export async function previewAppointmentUpdate(
     next.appointment_date !== appointment.appointment_date ||
     next.start_time !== String(appointment.start_time).slice(0, 5) ||
     next.assigned_staff_user_id !== appointment.assigned_staff_user_id
+  if (!input.cancel && scheduleChanged && appointment.pending_reschedule)
+    throw new Error(
+      'Confirm the exact pending offer with manage_pending_reschedule before moving this appointment',
+    )
   const customer = one(appointment.ops_customers)
   const address = one(appointment.ops_service_addresses)
   return storePreview({
@@ -2361,9 +2535,7 @@ async function executeAppointmentUpdate(
 ) {
   const { data: current, error } = await supabase
     .from('ops_appointments')
-    .select(
-      'id, kind, appointment_date, start_time, end_time, status, assigned_staff_user_id, updated_at',
-    )
+    .select('*')
     .eq('id', payload.appointment_id)
     .maybeSingle()
   if (error) throw error
@@ -2378,6 +2550,10 @@ async function executeAppointmentUpdate(
     String(payload.start_time).slice(0, 5) !==
       String(current.start_time).slice(0, 5) ||
     payload.assigned_staff_user_id !== current.assigned_staff_user_id
+  if (!payload.cancel && scheduleChanged && current.pending_reschedule)
+    throw new Error(
+      'Confirm the exact pending offer with manage_pending_reschedule before moving this appointment',
+    )
   const duration = Math.max(
     15,
     clockMinutes(current.end_time) - clockMinutes(current.start_time),
@@ -2431,6 +2607,7 @@ async function executeAppointmentUpdate(
       updated_at: now,
     })
     .eq('id', payload.appointment_id)
+    .eq('updated_at', current.updated_at)
     .select(
       'id, appointment_date, start_time, end_time, assigned_staff_user_id, status, updated_at',
     )

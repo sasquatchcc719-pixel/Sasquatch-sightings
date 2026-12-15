@@ -331,7 +331,7 @@ export default function FleetTrackerMap({
         'width:36px;height:36px;border:2px solid white;border-radius:10px;background:#0284c7;color:white;font:700 14px system-ui;box-shadow:0 3px 16px #0008;cursor:pointer'
       if (job.status === 'completed') element.style.background = '#059669'
       if (job.id === selectedJobId) element.style.outline = '3px solid #67e8f9'
-      element.title = `${index + 1}. ${job.name} · ${job.start.slice(0, 5)} · ${job.staffName}`
+      element.title = `${index + 1}. ${job.name} · ${job.start.slice(0, 5)} · ${job.staffName}${job.confirmBeforeDispatch ? ' · Confirm before dispatch' : ''}`
       element.setAttribute('aria-label', element.title)
       element.addEventListener('click', () => onJobRef.current?.(job.id))
       jobMarkers.current.set(

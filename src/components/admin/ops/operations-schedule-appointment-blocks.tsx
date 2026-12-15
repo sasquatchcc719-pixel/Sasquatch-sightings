@@ -16,6 +16,7 @@ import {
   UserRoundCog,
 } from 'lucide-react'
 import { isWarrantyAppointment } from '@/lib/ops/warranty-appointment'
+import { PendingRescheduleBadge } from './pending-reschedule-badge'
 import { getScheduleCardColors } from './operations-schedule-card-colors'
 import type {
   Appointment,
@@ -240,6 +241,7 @@ export function WeekendSliver({
           >
             <span className="font-semibold">{placement.startLabel}</span>
             <span className="truncate">{customerNameOf(appointment)}</span>
+            {appointment.pending_reschedule && <PendingRescheduleBadge />}
           </Link>
         )
       })}
@@ -499,6 +501,7 @@ export function AppointmentBlocks({
             if (didDragRef.current) event.preventDefault()
           }}
         >
+          {appointment.pending_reschedule && <PendingRescheduleBadge />}
           {isWarranty ? (
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 rounded-full border border-rose-300 bg-rose-100 px-2 py-0.5 text-[10px] leading-tight font-bold text-rose-800">

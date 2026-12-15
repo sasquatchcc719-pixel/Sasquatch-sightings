@@ -212,6 +212,7 @@ export function getCapabilityCatalog(
           'preview and confirm a priced service booking',
           'preview and book a silent $0 warranty return or link an existing return',
           'preview and confirm reschedule, reassignment, notes, or cancellation',
+          'record a pending reschedule or confirm its explicitly accepted offer',
           'correct an appointment lead source and source detail',
         ],
         tools: [
@@ -228,6 +229,7 @@ export function getCapabilityCatalog(
           'execute_appointment_lead_source',
           'preview_appointment_update',
           'execute_appointment_update',
+          'manage_pending_reschedule',
         ],
         access: 'partial' as const,
         scope:

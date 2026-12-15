@@ -1,5 +1,6 @@
 import { unscheduledFollowUpSchema } from '@/lib/ops/unscheduled-follow-up'
 import { z } from 'zod'
+import { pendingRescheduleSchema } from '@/lib/ops/pending-reschedule'
 import {
   commercialWorkspaceStatusSchema,
   commercialWorkspaceControlsSchema,
@@ -101,6 +102,7 @@ export const appointmentDetailSchema = appointmentSummarySchema.extend({
   services: z.array(lineItemSchema),
   notes: nullableString,
   visit_type: nullableString,
+  pending_reschedule: pendingRescheduleSchema.nullable(),
   payment_status: nullableString,
 })
 

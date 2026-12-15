@@ -1,3 +1,4 @@
+import type { PendingReschedule } from '@/lib/ops/pending-reschedule'
 import type { UnscheduledFollowUp } from '@/lib/ops/unscheduled-follow-up'
 export type ScheduleView = 'week' | 'day' | 'month'
 
@@ -83,6 +84,7 @@ export type DailyAvailability = {
 }
 
 export type Appointment = {
+  pending_reschedule?: PendingReschedule | null
   id: string
   appointment_date: string
   start_time: string

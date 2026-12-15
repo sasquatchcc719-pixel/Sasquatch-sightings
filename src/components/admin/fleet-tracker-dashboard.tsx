@@ -1,5 +1,7 @@
 'use client'
 
+import { PendingRescheduleBadge } from './ops/pending-reschedule-badge'
+
 import { useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
@@ -532,6 +534,11 @@ export default function FleetTrackerDashboard({
                   {index + 1}
                 </span>
                 <span className="font-medium">{job.name}</span>
+                {job.confirmBeforeDispatch && (
+                  <span className="mt-1 block">
+                    <PendingRescheduleBadge />
+                  </span>
+                )}
                 <span className="mt-1 block text-xs text-slate-300">
                   {jobTime(job.start)} – {jobTime(job.end)} · {job.staffName}
                 </span>

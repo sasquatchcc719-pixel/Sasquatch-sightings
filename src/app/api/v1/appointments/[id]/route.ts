@@ -8,15 +8,7 @@ import {
 import { serializeAppointmentDetail } from '@/lib/api-v1/serializers'
 
 const APPOINTMENT_DETAIL_SELECT = `
-  id,
-  appointment_date,
-  start_time,
-  end_time,
-  status,
-  payment_status,
-  quoted_total,
-  internal_notes,
-  visit_type,
+  *,
   customer:ops_customers!ops_appointments_customer_id_fkey (
     id, full_name, first_name, last_name, business_name, email, phone, notes
   ),

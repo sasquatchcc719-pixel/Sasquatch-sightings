@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     db
       .from('ops_appointments')
       .select(
-        `id,appointment_date,start_time,end_time,status,kind,restoration_project_id,recurring_template_id,assigned_staff_user_id,gps_lat,gps_lng,
+        `*,
       ops_customers!ops_appointments_customer_id_fkey(full_name,business_name),
       ops_service_addresses(street_1,street_2,city,state,zip_code,latitude,longitude,geocoded_at,geocode_source),
       ops_invoices(id)`,
@@ -75,6 +75,7 @@ export async function GET(request: NextRequest) {
       start: appointment.start_time,
       end: appointment.end_time,
       status: appointment.status,
+      confirmBeforeDispatch: appointment.pending_reschedule != null,
       name: customer?.business_name || customer?.full_name || 'Customer',
       address: address
         ? [

@@ -10,6 +10,7 @@ export type DispatchJob = {
   start: string
   end: string
   status: string
+  confirmBeforeDispatch?: boolean
   name: string
   address: string
   staffId: string | null

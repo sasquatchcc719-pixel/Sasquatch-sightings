@@ -1,3 +1,7 @@
+import {
+  describePendingReschedule,
+  type PendingReschedule,
+} from '@/lib/ops/pending-reschedule'
 export type ApiAppointmentStatus = 'scheduled' | 'completed' | 'cancelled'
 export type ApiEstimateStatus = 'pending' | 'accepted' | 'declined'
 
@@ -112,6 +116,9 @@ export function serializeAppointmentDetail(row: JsonRecord) {
     time_window: timeWindow(row),
     status: appointmentStatus(row.status),
     notes: row.internal_notes,
+    pending_reschedule: describePendingReschedule(
+      row.pending_reschedule as PendingReschedule | null,
+    ),
     visit_type: row.visit_type,
     payment_status: invoice?.payment_status ?? row.payment_status,
   }
