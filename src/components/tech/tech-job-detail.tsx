@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import type { TechAppointment, TechFiberCheck } from '@/lib/tech/appointments'
+import { JobCaptureMediaCard } from '@/components/admin/ops/job-capture-media'
 import { SignatureModal } from '@/components/admin/ops/signature-modal'
 import { FiberCheckModal } from '@/components/tech/fiber-check-modal'
 import {
@@ -913,6 +914,21 @@ export function TechJobDetail({
           </div>
         )}
       </section>
+
+      <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+        <JobCaptureMediaCard
+          appointmentId={appointment.id}
+          purpose="pre-existing-damage"
+        />
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+        <h3 className="text-lg font-semibold">Job capture</h3>
+        <JobCaptureMediaCard
+          appointmentId={appointment.id}
+          showMarketingPermission={false}
+        />
+      </div>
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
         <div className="mb-3 flex items-center justify-between">

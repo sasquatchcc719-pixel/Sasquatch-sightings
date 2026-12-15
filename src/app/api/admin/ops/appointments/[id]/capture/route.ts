@@ -3,16 +3,15 @@ import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import {
   isJobCaptureObjectName,
-  JOB_CAPTURE_VIDEO_MAX_BYTES,
   jobCaptureMaxBytes,
   jobCaptureMime,
-  jobCaptureObjectName,
 } from '@/lib/ops/job-capture'
 import {
   JOB_CAPTURE_OFFICE_ROLES,
   JOB_CAPTURE_URL_SECONDS,
   jobCaptureBucket,
-  jobCaptureUploadUrl,
+  captureUploadRequest,
+  prepareCaptureUpload,
   loadJobCaptureMedia,
 } from '@/lib/ops/job-capture.server'
 import { assertTechAppointmentAccess } from '@/lib/ops/tech-job-access'
@@ -111,16 +110,9 @@ export async function GET(request: NextRequest, params: Params) {
   })
 }
 
-const uploadRequest = z.object({
-  uploadId: z.uuid(),
-  fileName: z.string().trim().min(1).max(255),
-  mimeType: z.string().max(100),
-  bytes: z.number().int().positive().max(JOB_CAPTURE_VIDEO_MAX_BYTES),
-})
-
 export async function POST(request: NextRequest, params: Params) {
   return withCapture(params, async (supabase, id) => {
-    const input = uploadRequest.safeParse(
+    const input = captureUploadRequest.safeParse(
       await request.json().catch(() => null),
     )
     if (!input.success)
@@ -128,7 +120,7 @@ export async function POST(request: NextRequest, params: Params) {
         { error: 'Choose a photo up to 50 MB or a video up to 250 MB' },
         400,
       )
-    const { uploadId, fileName, mimeType, bytes } = input.data
+    const { fileName, mimeType, bytes } = input.data
     const mime = jobCaptureMime(fileName, mimeType)
     if (!mime)
       return json({ error: 'This photo or video format is unsupported' }, 400)
@@ -136,32 +128,18 @@ export async function POST(request: NextRequest, params: Params) {
       return json({ error: 'Photos must be 50 MB or smaller' }, 400)
     }
 
-    const path = `${id}/${jobCaptureObjectName(uploadId, fileName, mime)}`
-    const bucket = jobCaptureBucket(supabase)
-    const existing = await bucket.info(path)
-    if (existing.data) {
-      const size = existing.data.size ?? existing.data.metadata?.size
-      if (Number(size) === bytes) return json({ alreadyUploaded: true })
-      return json(
-        { error: 'A different file is already saved at this location' },
-        409,
-      )
-    }
-    if (
-      existing.error &&
-      existing.error.status !== 404 &&
-      existing.error.statusCode !== '404'
-    ) {
-      throw existing.error
-    }
-    const { data, error } = await bucket.createSignedUploadUrl(path)
-    if (error) throw error
-    return json({
-      path: data.path,
-      token: data.token,
+    const ticket = await prepareCaptureUpload(
+      jobCaptureBucket(supabase),
+      id,
+      input.data,
       mime,
-      uploadUrl: jobCaptureUploadUrl(process.env.NEXT_PUBLIC_SUPABASE_URL!),
-    })
+    )
+    return ticket
+      ? json(ticket)
+      : json(
+          { error: 'A different file is already saved at this location' },
+          409,
+        )
   })
 }
 

@@ -3387,6 +3387,15 @@ export function InvoiceDetail({
           </div>
         </Card>
       )}
+      {appointment && (
+        <Card className="border-border/60 bg-card/80 p-5 shadow-sm backdrop-blur">
+          <JobCaptureMediaCard
+            key={appointment.id}
+            appointmentId={appointment.id}
+            purpose="pre-existing-damage"
+          />
+        </Card>
+      )}
       <Card className="border-border/60 bg-card/80 space-y-4 p-5 shadow-sm backdrop-blur">
         <h3 className="text-lg font-semibold">Job capture</h3>
         {appointment && (

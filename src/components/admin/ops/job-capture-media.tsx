@@ -6,13 +6,16 @@ import { Button } from '@/components/ui/button'
 import {
   JOB_CAPTURE_ACCEPT,
   JOB_CAPTURE_BUCKET,
+  PRE_EXISTING_DAMAGE_ACCEPT,
+  PRE_EXISTING_DAMAGE_BUCKET,
   jobCaptureMaxBytes,
   jobCaptureEndpoint,
   jobCaptureMime,
+  preExistingDamageEndpoint,
   type JobCaptureMedia,
 } from '@/lib/ops/job-capture'
 
-type Capture = { media: JobCaptureMedia[]; permissionAt: string | null }
+type Capture = { media: JobCaptureMedia[]; permissionAt?: string | null }
 type UploadItem = { file: File; id: string }
 type UploadTicket =
   | { alreadyUploaded: true }
@@ -34,6 +37,7 @@ async function captureRequest<T>(url: string, init?: RequestInit): Promise<T> {
 async function uploadCapture(
   file: File,
   ticket: Exclude<UploadTicket, { alreadyUploaded: true }>,
+  bucket: string,
   signal: AbortSignal,
   onProgress: (percent: number) => void,
 ) {
@@ -57,7 +61,7 @@ async function uploadCapture(
         'x-signature': ticket.token,
       },
       metadata: {
-        bucketName: JOB_CAPTURE_BUCKET,
+        bucketName: bucket,
         objectName: ticket.path,
         contentType: ticket.mime,
         cacheControl: '0',
@@ -65,7 +69,10 @@ async function uploadCapture(
       chunkSize: 6 * 1024 * 1024,
       retryDelays: [0, 1000, 3000, 5000],
       removeFingerprintOnSuccess: true,
-      fingerprint: async () => `sightings-capture:${ticket.path}`,
+      fingerprint: async () =>
+        bucket === JOB_CAPTURE_BUCKET
+          ? `sightings-capture:${ticket.path}`
+          : `sightings-pre-existing-damage:${ticket.path}`,
       onProgress: (uploaded, total) =>
         onProgress(Math.round((uploaded / total) * 100)),
       onError: finish,
@@ -85,10 +92,18 @@ async function uploadCapture(
 
 export function JobCaptureMediaCard({
   appointmentId,
+  purpose = 'job-capture',
+  showMarketingPermission = true,
 }: {
   appointmentId: string
+  purpose?: 'job-capture' | 'pre-existing-damage'
+  showMarketingPermission?: boolean
 }) {
-  const endpoint = jobCaptureEndpoint(appointmentId)
+  const damage = purpose === 'pre-existing-damage'
+  const endpoint = damage
+    ? preExistingDamageEndpoint(appointmentId)
+    : jobCaptureEndpoint(appointmentId)
+  const bucket = damage ? PRE_EXISTING_DAMAGE_BUCKET : JOB_CAPTURE_BUCKET
   const picker = useRef<HTMLInputElement>(null)
   const activeUpload = useRef<AbortController | null>(null)
   const [capture, setCapture] = useState<Capture | null>(null)
@@ -156,8 +171,13 @@ export function JobCaptureMediaCard({
             }),
           })
           if (!('alreadyUploaded' in ticket)) {
-            await uploadCapture(item.file, ticket, request.signal, (percent) =>
-              setProgress({ current, total: items.length, percent }),
+            await uploadCapture(
+              item.file,
+              ticket,
+              bucket,
+              request.signal,
+              (percent) =>
+                setProgress({ current, total: items.length, percent }),
             )
           }
         } catch (err) {
@@ -209,7 +229,8 @@ export function JobCaptureMediaCard({
   }
 
   async function removeFile(file: JobCaptureMedia) {
-    if (!window.confirm(`Remove ${file.label} from job capture?`)) return
+    const section = damage ? 'pre-existing damage' : 'job capture'
+    if (!window.confirm(`Remove ${file.label} from ${section}?`)) return
     setRemoving(file.name)
     setError(null)
     try {
@@ -237,17 +258,22 @@ export function JobCaptureMediaCard({
     <section className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="font-medium">Photos &amp; video</h4>
+          {damage ? (
+            <h3 className="text-lg font-semibold">Pre-existing damage</h3>
+          ) : (
+            <h4 className="font-medium">Photos &amp; video</h4>
+          )}
           <p className="text-muted-foreground text-sm">
-            Private source files for the daily edit. Photos up to 50 MB and
-            videos up to 250 MB.
+            {damage
+              ? 'Private job documentation for damage already present at this visit. Photos up to 50 MB.'
+              : 'Private source files for the daily edit. Photos up to 50 MB and videos up to 250 MB.'}
           </p>
         </div>
         <input
           ref={picker}
           type="file"
           multiple
-          accept={JOB_CAPTURE_ACCEPT}
+          accept={damage ? PRE_EXISTING_DAMAGE_ACCEPT : JOB_CAPTURE_ACCEPT}
           className="hidden"
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
@@ -255,7 +281,10 @@ export function JobCaptureMediaCard({
             const valid = files.filter((file) => {
               const mime = jobCaptureMime(file.name, file.type)
               return (
-                mime && file.size > 0 && file.size <= jobCaptureMaxBytes(mime)
+                mime &&
+                (!damage || mime.startsWith('image/')) &&
+                file.size > 0 &&
+                file.size <= jobCaptureMaxBytes(mime)
               )
             })
             const warning =
@@ -275,10 +304,12 @@ export function JobCaptureMediaCard({
         <Button
           type="button"
           variant="outline"
+          className={damage ? 'min-h-11 w-full sm:w-auto' : undefined}
           disabled={Boolean(progress) || permissionBusy || Boolean(removing)}
           onClick={() => picker.current?.click()}
         >
-          <Camera aria-hidden="true" /> Add photos or video
+          <Camera aria-hidden="true" />
+          {damage ? 'Add damage photos' : 'Add photos or video'}
         </Button>
       </div>
       {progress && (
@@ -335,6 +366,7 @@ export function JobCaptureMediaCard({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      className={damage ? 'size-11' : undefined}
                       aria-label={`Remove ${file.label}`}
                       disabled={
                         Boolean(removing) || Boolean(progress) || permissionBusy
@@ -348,24 +380,31 @@ export function JobCaptureMediaCard({
               })}
             </ul>
           )}
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 size-4"
-              disabled={
-                permissionBusy || Boolean(progress) || Boolean(removing)
-              }
-              checked={Boolean(capture.permissionAt)}
-              onChange={(event) => void savePermission(event.target.checked)}
-            />
-            <span>
-              Customer permission for marketing use confirmed
-              <span className="text-muted-foreground block text-xs">
-                Permission unlocks downloads in Daily capture. Review for
-                identifying details before using a file.
+          {damage && capture.media.length === 0 && (
+            <p className="text-muted-foreground text-sm">
+              No damage photos added.
+            </p>
+          )}
+          {!damage && showMarketingPermission && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 size-4"
+                disabled={
+                  permissionBusy || Boolean(progress) || Boolean(removing)
+                }
+                checked={Boolean(capture.permissionAt)}
+                onChange={(event) => void savePermission(event.target.checked)}
+              />
+              <span>
+                Customer permission for marketing use confirmed
+                <span className="text-muted-foreground block text-xs">
+                  Permission unlocks downloads in Daily capture. Review for
+                  identifying details before using a file.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
         </>
       )}
     </section>

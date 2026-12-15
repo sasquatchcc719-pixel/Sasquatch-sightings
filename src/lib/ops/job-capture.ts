@@ -1,4 +1,5 @@
 export const JOB_CAPTURE_BUCKET = 'job-capture'
+export const PRE_EXISTING_DAMAGE_BUCKET = 'job-pre-existing-damage'
 export const JOB_CAPTURE_PHOTO_MAX_BYTES = 50_000_000
 export const JOB_CAPTURE_VIDEO_MAX_BYTES = 250_000_000
 
@@ -34,6 +35,15 @@ const preferredExtension: Record<string, string> = {
 export const JOB_CAPTURE_ACCEPT = [
   ...Object.keys(preferredExtension),
   ...Object.keys(extensions).map((extension) => '.' + extension),
+].join(',')
+
+export const PRE_EXISTING_DAMAGE_ACCEPT = [
+  ...Object.keys(preferredExtension).filter((mime) =>
+    mime.startsWith('image/'),
+  ),
+  ...Object.entries(extensions).flatMap(([extension, mime]) =>
+    mime.startsWith('image/') ? ['.' + extension] : [],
+  ),
 ].join(',')
 
 export type JobCaptureMedia = {
@@ -74,4 +84,8 @@ export function isJobCaptureObjectName(name: string) {
 
 export function jobCaptureEndpoint(appointmentId: string) {
   return `/api/admin/ops/appointments/${appointmentId}/capture`
+}
+
+export function preExistingDamageEndpoint(appointmentId: string) {
+  return `/api/admin/ops/appointments/${appointmentId}/pre-existing-damage`
 }
