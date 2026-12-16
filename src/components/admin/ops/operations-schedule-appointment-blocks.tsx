@@ -614,8 +614,19 @@ export function AppointmentBlocks({
               {leadLabel || bookingLabel ? (
                 <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] leading-tight text-slate-600">
                   {leadLabel ? <span>Lead: {leadLabel}</span> : null}
-                  {leadLabel && bookingLabel ? <span>·</span> : null}
-                  {bookingLabel ? <span>Booked: {bookingLabel}</span> : null}
+                  {leadLabel && bookingLabel && !colors?.booking ? (
+                    <span>·</span>
+                  ) : null}
+                  {bookingLabel ? (
+                    <span
+                      className={
+                        colors?.booking ? 'rounded px-1 font-medium' : undefined
+                      }
+                      style={{ backgroundColor: colors?.booking }}
+                    >
+                      Booked: {bookingLabel}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
             </>

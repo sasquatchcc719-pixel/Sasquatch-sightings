@@ -5,18 +5,18 @@ import {
 } from '@/lib/lead-sources'
 import type { Appointment } from './operations-schedule-types'
 
-type LeadAccent = readonly [frame: string, header: string]
-const aiDiscovery: LeadAccent = ['#9372bf', '#e9ddfa']
-const printedMaterial: LeadAccent = ['#a68b55', '#f2e6cc']
+type LeadPalette = readonly [frame: string, header: string, body: string]
+const aiDiscovery: LeadPalette = ['#9372bf', '#e9ddfa', '#f2eaff']
+const printedMaterial: LeadPalette = ['#a68b55', '#f2e6cc', '#faf1dc']
 
-const leadAccents: Record<LeadSourceKey, LeadAccent> = {
-  google_search: ['#4b86c1', '#cfe6ff'],
-  google_lsa: ['#32939f', '#c4edf2'],
-  nextdoor: ['#749b4e', '#e0efca'],
-  facebook: ['#6273c4', '#dce3ff'],
-  instagram: ['#ba6594', '#f6daeb'],
-  youtube: ['#c86a54', '#f9ded4'],
-  yelp: ['#ba6471', '#f8dbe1'],
+const leadPalettes: Record<LeadSourceKey, LeadPalette> = {
+  google_search: ['#4b86c1', '#b9ddff', '#dfefff'],
+  google_lsa: ['#32939f', '#c4edf2', '#dff6f8'],
+  nextdoor: ['#749b4e', '#e0efca', '#edf6dd'],
+  facebook: ['#6273c4', '#dce3ff', '#e9edff'],
+  instagram: ['#ba6594', '#f6daeb', '#fce8f2'],
+  youtube: ['#c86a54', '#f9ded4', '#ffebe4'],
+  yelp: ['#ba6471', '#f8dbe1', '#fde9ed'],
   chatgpt: aiDiscovery,
   gemini: aiDiscovery,
   claude: aiDiscovery,
@@ -25,11 +25,11 @@ const leadAccents: Record<LeadSourceKey, LeadAccent> = {
   vehicle_wrap: printedMaterial,
   door_hanger: printedMaterial,
   business_card: printedMaterial,
-  nfc_partner: ['#4f91aa', '#cfe9f3'],
-  referral: ['#c48949', '#fce1be'],
-  realtor_property_manager: ['#aa7661', '#f3ded2'],
-  repeat_customer: ['#519b86', '#c9ebdf'],
-  other: ['#9aaabc', '#e5ebf3'],
+  nfc_partner: ['#4f91aa', '#cfe9f3', '#e3f2f7'],
+  referral: ['#c48949', '#fce1be', '#fff0db'],
+  realtor_property_manager: ['#aa7661', '#f3ded2', '#f9ece2'],
+  repeat_customer: ['#519b86', '#c9ebdf', '#dff4ec'],
+  other: ['#a34fb3', '#efbaf1', '#f8e5fa'],
 }
 
 const office = '#fff4df'
@@ -37,8 +37,8 @@ const assistant = '#f1e8ff'
 const harry = '#e2f4f5'
 const voice = '#fceaf3'
 const recurring = '#e5f4e7'
-const bookingSurfaces = new Map<string, string>([
-  ['website', '#e8f2ff'],
+const bookingTints = new Map<string, string>([
+  ['website', '#cfe4ff'],
   ['admin', office],
   ['internal', office],
   ['manual', office],
@@ -79,10 +79,9 @@ export function getScheduleCardColors(
     storedKey && isLeadSourceKey(storedKey)
       ? storedKey
       : normalizeLeadSource(leadLabel).source_key
-  const [frame, header] = leadAccents[leadKey]
-  const body =
-    bookingSurfaces.get(bookingKey(appointment.booking_channel)) ??
-    bookingSurfaces.get(bookingKey(appointment.source)) ??
-    '#f8fafc'
-  return { frame, header, body }
+  const [frame, header, body] = leadPalettes[leadKey]
+  const booking =
+    bookingTints.get(bookingKey(appointment.booking_channel)) ??
+    bookingTints.get(bookingKey(appointment.source))
+  return { frame, header, body, booking }
 }

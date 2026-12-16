@@ -281,12 +281,20 @@ it('colors upcoming service cards independently by lead source and booking chann
       source: 'website',
       ops_customers: { full_name: 'Referral Web', business_name: null },
     },
+    {
+      ...service,
+      id: 'other-web',
+      lead_source_key: 'other',
+      booking_channel: 'website',
+      ops_customers: { full_name: 'Other Web', business_name: null },
+    },
   ])
   render(<OperationsSchedule />)
 
   const repeatWeb = await screen.findByRole('link', { name: 'Open Repeat Web' })
   const repeatStaff = screen.getByRole('link', { name: 'Open Repeat Staff' })
   const referralWeb = screen.getByRole('link', { name: 'Open Referral Web' })
+  const otherWeb = screen.getByRole('link', { name: 'Open Other Web' })
   const repeatWebFrame = repeatWeb.closest(
     '[data-appointment-block]',
   ) as HTMLElement
@@ -304,11 +312,23 @@ it('colors upcoming service cards independently by lead source and booking chann
     referralWebFrame.style.borderColor,
   )
   expect(repeatWebFrame.style.backgroundColor).toBe(
-    referralWebFrame.style.backgroundColor,
-  )
-  expect(repeatWebFrame.style.backgroundColor).not.toBe(
     repeatStaffFrame.style.backgroundColor,
   )
+  expect(repeatWebFrame.style.backgroundColor).not.toBe(
+    referralWebFrame.style.backgroundColor,
+  )
+  expect(otherWeb.closest('[data-appointment-block]')).toHaveStyle({
+    backgroundColor: '#f8e5fa',
+    borderColor: '#a34fb3',
+  })
+  const websiteLabel = within(repeatWeb).getByText('Booked: Website')
+  expect(websiteLabel).toHaveStyle({ backgroundColor: '#cfe4ff' })
+  expect(within(otherWeb).getByText('Booked: Website')).toHaveStyle({
+    backgroundColor: '#cfe4ff',
+  })
+  expect(
+    within(repeatStaff).getByText('Booked: Office Dispatcher'),
+  ).toHaveStyle({ backgroundColor: '#fff4df' })
 
   const repeatTop = screen.getByTitle('Drag Repeat Web to move start time')
   expect(repeatTop).toHaveStyle({ backgroundColor: '#c9ebdf' })
@@ -318,7 +338,7 @@ it('colors upcoming service cards independently by lead source and booking chann
     },
   )
   expect(within(repeatWeb).getByText('Lead: Repeat customer')).toBeVisible()
-  expect(within(repeatWeb).getByText('Booked: Website')).toBeVisible()
+  expect(websiteLabel).toBeVisible()
   expect(within(repeatWeb).getByText('Use the loading entrance.')).toBeVisible()
 })
 
@@ -354,7 +374,7 @@ it('uses the status colors for completed, cancelled, and earlier jobs', async ()
         .backgroundColor,
     ).toBe('')
   }
-  expect(card('future-open')).toHaveStyle({ backgroundColor: '#e8f2ff' })
+  expect(card('future-open')).toHaveStyle({ backgroundColor: '#dfefff' })
   expect(
     within(card('cancelled')).getByRole('button', { name: 'Restore' }),
   ).toBeVisible()
