@@ -93,6 +93,7 @@ export type Appointment = {
   quoted_total: number
   lead_source: string | null
   lead_source_key?: string | null
+  lead_source_detail?: string | null
   booking_channel: string | null
   source: string | null
   is_repeat_customer?: boolean

@@ -278,6 +278,7 @@ it('colors upcoming service cards independently by lead source and booking chann
       ...service,
       id: 'referral-web',
       lead_source: 'Word of mouth / referral',
+      lead_source_detail: 'David Gonzalez',
       source: 'website',
       ops_customers: { full_name: 'Referral Web', business_name: null },
     },
@@ -285,6 +286,7 @@ it('colors upcoming service cards independently by lead source and booking chann
       ...service,
       id: 'other-web',
       lead_source_key: 'other',
+      lead_source_detail: 'Saw your flyer at the hardware store',
       booking_channel: 'website',
       ops_customers: { full_name: 'Other Web', business_name: null },
     },
@@ -338,6 +340,10 @@ it('colors upcoming service cards independently by lead source and booking chann
     },
   )
   expect(within(repeatWeb).getByText('Lead: Repeat customer')).toBeVisible()
+  expect(within(referralWeb).getByText('Referred by David Gonzalez')).toBeVisible()
+  expect(
+    within(otherWeb).getByText('Lead: Saw your flyer at the hardware store'),
+  ).toBeVisible()
   expect(websiteLabel).toBeVisible()
   expect(within(repeatWeb).getByText('Use the loading entrance.')).toBeVisible()
 })

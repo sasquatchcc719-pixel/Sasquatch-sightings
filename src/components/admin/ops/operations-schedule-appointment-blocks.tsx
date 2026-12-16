@@ -326,7 +326,8 @@ export function AppointmentBlocks({
       customer?.business_name || customer?.full_name || 'Customer'
     const isWarranty = isWarrantyAppointment(appointment)
     const serviceAddress = unwrapRelation(appointment.ops_service_addresses)
-    const { leadLabel, bookingLabel } = getScheduleCardSources(appointment)
+    const { leadLabel, leadText, bookingLabel } =
+      getScheduleCardSources(appointment)
     const endOverride =
       resizeSession?.appointmentId === appointment.id &&
       resizeLiveEndMinutes != null
@@ -595,6 +596,26 @@ export function AppointmentBlocks({
                 </span>
               )}
               {tomorrowFillBadge(appointment)}
+              {leadText || bookingLabel ? (
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] leading-tight text-slate-600">
+                  {leadText ? (
+                    <span className="min-w-0 break-words">{leadText}</span>
+                  ) : null}
+                  {leadText && bookingLabel && !colors?.booking ? (
+                    <span>·</span>
+                  ) : null}
+                  {bookingLabel ? (
+                    <span
+                      className={
+                        colors?.booking ? 'rounded px-1 font-medium' : undefined
+                      }
+                      style={{ backgroundColor: colors?.booking }}
+                    >
+                      Booked: {bookingLabel}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                 <span
                   className={`text-[10px] font-medium text-slate-600 ${roomyCard ? 'line-clamp-2 leading-tight' : 'truncate'}`}
@@ -611,24 +632,6 @@ export function AppointmentBlocks({
                   .join(', ')}
               </div>
               {recurringLineItemDescriptionBoxes(appointment, false)}
-              {leadLabel || bookingLabel ? (
-                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] leading-tight text-slate-600">
-                  {leadLabel ? <span>Lead: {leadLabel}</span> : null}
-                  {leadLabel && bookingLabel && !colors?.booking ? (
-                    <span>·</span>
-                  ) : null}
-                  {bookingLabel ? (
-                    <span
-                      className={
-                        colors?.booking ? 'rounded px-1 font-medium' : undefined
-                      }
-                      style={{ backgroundColor: colors?.booking }}
-                    >
-                      Booked: {bookingLabel}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
             </>
           ) : null}
         </Link>

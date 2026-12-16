@@ -1,5 +1,9 @@
 import type { CSSProperties } from 'react'
-import { getLeadSourceOption, isLeadSourceKey } from '@/lib/lead-sources'
+import {
+  getLeadSourceOption,
+  isLeadSourceKey,
+  normalizeLeadSource,
+} from '@/lib/lead-sources'
 import { calendarEventWindowForDate } from '@/lib/ops/calendar-event-range'
 import { appointmentDisplayRevenue } from '@/lib/ops/utilization-metrics'
 import type {
@@ -86,18 +90,35 @@ export function humanizeSourceLabel(
 
 export function getScheduleCardSources(appointment: Appointment): {
   leadLabel: string | null
+  leadText: string | null
   bookingLabel: string | null
 } {
-  const leadKey = appointment.lead_source_key
+  const storedKey = appointment.lead_source_key
+  const leadKey = storedKey && isLeadSourceKey(storedKey) ? storedKey : null
   const leadLabel =
-    leadKey && leadKey !== 'other' && isLeadSourceKey(leadKey)
+    leadKey && leadKey !== 'other'
       ? getLeadSourceOption(leadKey).internal_label
       : (humanizeSourceLabel(appointment.lead_source) ??
         (leadKey === 'other' ? 'Other' : null))
+  const detail = appointment.lead_source_detail?.trim()
+  let leadText = leadLabel ? `Lead: ${leadLabel}` : null
+  if (detail) {
+    const sourceKey =
+      leadKey ?? normalizeLeadSource(appointment.lead_source).source_key
+    if (sourceKey === 'referral') {
+      leadText = `Referred by ${detail}`
+    } else if (sourceKey === 'other') {
+      leadText = `Lead: ${detail}`
+    } else {
+      const sourceLabel =
+        leadLabel ?? getLeadSourceOption(sourceKey).internal_label
+      leadText = `Lead: ${sourceLabel} · ${detail}`
+    }
+  }
   const bookingLabel =
     humanizeSourceLabel(appointment.booking_channel) ||
     humanizeSourceLabel(appointment.source)
-  return { leadLabel, bookingLabel }
+  return { leadLabel, leadText, bookingLabel }
 }
 
 export function formatDateKey(date: Date): string {

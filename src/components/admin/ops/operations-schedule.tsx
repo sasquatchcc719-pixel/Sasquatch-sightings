@@ -3249,17 +3249,17 @@ export function OperationsSchedule({
                               appointment.ops_service_addresses,
                             )
                             const city = address?.city
-                            const { leadLabel, bookingLabel } =
+                            const { leadText, bookingLabel } =
                               getScheduleCardSources(appointment)
-                            if (city || leadLabel || bookingLabel) {
+                            if (city || leadText || bookingLabel) {
                               return (
-                                <div className="text-muted-foreground mt-0.5 text-[10px] leading-tight">
+                                <div className="text-muted-foreground mt-0.5 text-[10px] leading-tight break-words">
                                   {city && <span>{city}</span>}
-                                  {city && (leadLabel || bookingLabel) && (
+                                  {city && (leadText || bookingLabel) && (
                                     <span> · </span>
                                   )}
-                                  {leadLabel && <span>Lead: {leadLabel}</span>}
-                                  {leadLabel && bookingLabel && (
+                                  {leadText && <span>{leadText}</span>}
+                                  {leadText && bookingLabel && (
                                     <span> · </span>
                                   )}
                                   {bookingLabel && (

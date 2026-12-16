@@ -133,6 +133,7 @@ describe('operations schedule pure helpers', () => {
     sourced.booking_channel = 'retell_rabecca'
     expect(getScheduleCardSources(sourced)).toEqual({
       leadLabel: 'Google LSA',
+      leadText: 'Lead: Google LSA',
       bookingLabel: 'Rabecca',
     })
     expect(minutesToDbTime(-10)).toBe('00:00:00')
