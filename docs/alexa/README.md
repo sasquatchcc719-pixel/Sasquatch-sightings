@@ -160,16 +160,21 @@ transmits every ten seconds. A compiled two-second firmware is prepared locally
 but requires USB installation on the shed RAK; the WS69 measurement schedule
 remains independent. Do not report the faster radio firmware as installed.
 
-### Fresh resource after physical layout mismatch
+### Confirmed physical layout after reinstall
 
-Charles supplied a December 18 photo showing that adding Property Monitor still
-produced another card headed Vehicle temperatures, despite the 1.0.1 installation
-receipt and matching cloud source. The cause is not established. Do not treat a
-receipt or gallery title as proof of the rendered layout.
+Charles initially saw old Vehicle temperatures cards despite the 1.0.1 receipt.
+He removed the old home cards and reinstalled the existing **Property Monitor**
+from the development gallery. His 3:51 PM December 18 photo confirms the
+**Property monitor** heading, outdoor **35.4°F**, Box Truck **38.2°F**, Van
+**49.2°F**, live labels, wind/gust/rain and **Open dashboard** action.
 
-The fresh recovery resource is `PropertyWeatherMonitor` 1.0.0, gallery name
-**Property Weather**, visible heading **Property weather**. Its source is in
-`docs/alexa/PropertyWeatherMonitor/`; it uses the same three approved Data Store
-objects and full-screen action. The previous Fleet and legacy Box Truck packages
-remain available for rollback. Install the fresh resource once and verify the
-physical heading and Outdoor section before removing any older home cards.
+Keep `FleetTemperatureMonitor` as the working resource. A fresh
+`PropertyWeatherMonitor` package was prepared during troubleshooting, but was
+never installed and was removed once the existing package was visibly working.
+Do not instruct Charles to add that extra package. If a future version still
+renders an older layout, verify the current package/version and reinstall the
+existing resource after removing old instances before creating another package.
+The exact cause of the earlier layout mismatch remains unproven.
+
+The small home card does not establish a larger native slot. Use **Open dashboard**
+for the full-screen view, and confirm any physical Resize option separately.

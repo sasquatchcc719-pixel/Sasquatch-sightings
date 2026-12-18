@@ -28,41 +28,37 @@ describe('Alexa widget package contract', () => {
     expect(source).toContain('Vehicle temperatures')
     expect(source).toContain('DS_Van.displayTemperature')
   })
-  it.each([
-    ['FleetTemperatureMonitor', '1.0.1', 'Property monitor'],
-    ['PropertyWeatherMonitor', '1.0.0', 'Property weather'],
-  ])(
-    'validates the combined weather and vehicles package %s',
-    (name, version, heading) => {
-      const { manifest, document, source } = presentation(name)
-      expect(manifest.manifest.version).toBe(version)
-      expect(
-        manifest.publishingInformation.locales['en-US'].map(
-          (v: { targetViewport: string }) => v.targetViewport,
-        ),
-      ).toEqual(['WIDGET_M'])
-      expect(
-        document.settings.DataStore.dataBindings.map(
-          (b: { key: string }) => b.key,
-        ),
-      ).toEqual(['boxTruck', 'van', 'weather'])
-      for (const binding of ['DS_BoxTruck', 'DS_Van', 'DS_Weather']) {
-        expect(source).toContain(`${binding}.displayTemperature`)
-        expect(source).toContain(`${binding}.updatedLabel`)
-      }
-      for (const binding of ['DS_BoxTruck', 'DS_Van']) {
-        expect(source).toContain(`${binding}.alarmActive`)
-        expect(source).toContain(`${binding}.alarmLabel`)
-      }
-      expect(source).toContain(heading)
-      expect(source).toContain('DS_Weather.displayGust')
-      expect(source).toContain('DS_Weather.displayRain')
-      expect(source).toContain('DS_Weather.displayHumidity')
-      expect(source).toContain('"arguments":["openDashboard"]')
-      expect(source).toContain('"arguments":["openHistory"]')
-      expect(source).toContain('"interactionMode":"STANDARD"')
-    },
-  )
+  it('updates the existing fleet resource with live weather and both vehicles', () => {
+    const { manifest, document, source } = presentation(
+      'FleetTemperatureMonitor',
+    )
+    expect(manifest.manifest.version).toBe('1.0.1')
+    expect(
+      manifest.publishingInformation.locales['en-US'].map(
+        (v: { targetViewport: string }) => v.targetViewport,
+      ),
+    ).toEqual(['WIDGET_M'])
+    expect(
+      document.settings.DataStore.dataBindings.map(
+        (b: { key: string }) => b.key,
+      ),
+    ).toEqual(['boxTruck', 'van', 'weather'])
+    for (const binding of ['DS_BoxTruck', 'DS_Van', 'DS_Weather']) {
+      expect(source).toContain(`${binding}.displayTemperature`)
+      expect(source).toContain(`${binding}.updatedLabel`)
+    }
+    for (const binding of ['DS_BoxTruck', 'DS_Van']) {
+      expect(source).toContain(`${binding}.alarmActive`)
+      expect(source).toContain(`${binding}.alarmLabel`)
+    }
+    expect(source).toContain('Property monitor')
+    expect(source).toContain('DS_Weather.displayGust')
+    expect(source).toContain('DS_Weather.displayRain')
+    expect(source).toContain('DS_Weather.displayHumidity')
+    expect(source).toContain('"arguments":["openDashboard"]')
+    expect(source).toContain('"arguments":["openHistory"]')
+    expect(source).toContain('"interactionMode":"STANDARD"')
+  })
   it('uses a supplied datasource for the full-screen view, without widget-only DataStore', () => {
     const document = read(
       join(process.cwd(), 'docs/alexa/property-dashboard.json'),
