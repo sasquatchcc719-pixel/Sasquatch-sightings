@@ -27,6 +27,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     let driveMinutes: number | null = null
     let markCompleted = true
+    let explicitClose = false
     let skipCustomerCommunications = false
     try {
       const body = await request.json()
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         if (Number.isFinite(n)) driveMinutes = Math.max(0, Math.round(n))
       }
       if (body?.mark_completed === false) markCompleted = false
+      explicitClose = body?.mark_completed === true
       if (body?.skip_customer_communications === true) {
         skipCustomerCommunications = true
       }
@@ -128,6 +130,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           appointmentId: inv.appointment_id,
           previousStatus: appt.status,
           skipCustomerCommunications,
+          allowImmediateBilling: explicitClose && !appt.completed_at,
         })
       }
 

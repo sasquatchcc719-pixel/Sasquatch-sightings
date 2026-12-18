@@ -1,6 +1,8 @@
 // @vitest-environment node
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { POST as recordInvoiceStats } from '@/app/api/admin/ops/invoices/[id]/record-stats/route'
 import {
   buildCloseOutInvoiceBody,
   emailInvoiceOnJobCompletion,
@@ -13,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   pdf: vi.fn(),
   blacklisted: vi.fn(),
   emailHtml: vi.fn(),
+  admin: vi.fn(),
 }))
 
 vi.mock('resend', () => ({
@@ -24,11 +27,34 @@ vi.mock('@/lib/blacklist', () => ({ isBlacklisted: mocks.blacklisted }))
 vi.mock('@/lib/ops/pdf/generate', () => ({ generateInvoicePDF: mocks.pdf }))
 vi.mock('@/lib/ops/communications', () => ({
   buildEmailHtml: mocks.emailHtml,
+  sendOpsLifecycleCommunications: vi.fn(),
+}))
+
+vi.mock('@/lib/auth', () => ({
+  requireAnyRole: vi.fn().mockResolvedValue({ id: 'owner-1', role: 'owner' }),
+}))
+vi.mock('@/supabase/server', () => ({ createAdminClient: mocks.admin }))
+vi.mock('@/lib/ops/tech-job-access', () => ({
+  assertTechInvoiceAccess: vi.fn(),
+}))
+vi.mock('@/lib/ops/revenue-from-invoice', () => ({
+  recordRevenueFromOpsInvoice: vi.fn().mockResolvedValue({ ok: true }),
+}))
+vi.mock('@/lib/quickbooks-api', () => ({
+  syncAppointmentToQuickBooks: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('@/lib/ops/quickbooks-sync-jobs', () => ({
+  ensureInvoiceQuickBooksSyncJob: vi.fn(),
+}))
+vi.mock('@/lib/ops/drip-campaign', () => ({ enrollCustomerInDrip: vi.fn() }))
+vi.mock('@/lib/ops/review-requests', () => ({
+  suppressPostJobReviewRequest: vi.fn(),
 }))
 
 type Row = Record<string, unknown>
 const TABLE = 'ops_invoice_email_deliveries'
 const params = { appointmentId: 'appointment-1', previousStatus: 'in_progress' }
+const immediateCustomerId = '00000000-0000-4000-8000-000000000001'
 
 function database() {
   const customer = {
@@ -45,6 +71,7 @@ function database() {
     id: 'appointment-1',
     customer_id: customer.id,
     status: 'completed',
+    completed_at: null as string | null,
     kind: 'regular',
     visit_type: null as string | null,
     restoration_project_id: null as string | null,
@@ -147,6 +174,7 @@ function database() {
           )
         }
       }
+      if (operation === 'insert') rows.push(values)
       if (operation === 'update')
         matched.forEach((row) => Object.assign(row, values))
       if (operation !== 'select' && !returning)
@@ -175,6 +203,11 @@ function database() {
       },
       in: (column: string, values: unknown[]) => {
         filters.push((row) => values.includes(row[column]))
+        return query
+      },
+      insert: (input: Row) => {
+        operation = 'insert'
+        values = input
         return query
       },
       update: (input: Row) => {
@@ -223,6 +256,7 @@ function database() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv('OPS_IMMEDIATE_CLOSEOUT_INVOICE_CUSTOMER_ID', '')
   vi.stubEnv('RESEND_API_KEY', 'test-key-no-real-delivery')
   vi.stubEnv(
     'OPS_EMAIL_FROM',
@@ -246,6 +280,192 @@ beforeEach(() => {
   )
   mocks.send.mockResolvedValue({ data: { id: 'provider-1' }, error: null })
   vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => vi.unstubAllEnvs())
+
+function immediateCloseout() {
+  const db = database()
+  db.customer.id = immediateCustomerId
+  db.appointment.customer_id = immediateCustomerId
+  db.customer.business_name = null
+  db.customer.quickbooks_payment_terms_days = null
+  vi.stubEnv('OPS_IMMEDIATE_CLOSEOUT_INVOICE_CUSTOMER_ID', immediateCustomerId)
+  return db
+}
+
+function finishAndClose(
+  db: ReturnType<typeof database>,
+  body: Record<string, unknown> = { mark_completed: true },
+) {
+  mocks.admin.mockReturnValue(db.client)
+  return recordInvoiceStats(
+    new NextRequest(
+      'https://example.test/api/admin/ops/invoices/invoice-1/record-stats',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+    { params: Promise.resolve({ id: db.invoice.id }) },
+  )
+}
+
+describe('Finish & close job for an opted-in immediate customer', () => {
+  it('promotes the draft and sends one invoice without assigning a due date', async () => {
+    const db = immediateCloseout()
+    db.appointment.status = 'in_progress'
+    db.invoice.status = 'draft'
+
+    expect((await finishAndClose(db)).status).toBe(200)
+    expect(db.appointment.status).toBe('completed')
+    expect(db.invoice.status).toBe('ready')
+    expect(db.customer.quickbooks_payment_terms_days).toBeNull()
+    expect(mocks.pdf).toHaveBeenCalledWith(
+      expect.objectContaining({ dueDate: null }),
+    )
+    const [payload, options] = mocks.send.mock.calls[0]
+    expect(payload.to).toBe(db.customer.email)
+    expect(payload.text).not.toContain('Payment due:')
+    expect(options.idempotencyKey).toBe('invoice-close-invoice-1')
+    expect(db.delivery()).toMatchObject({ status: 'sent' })
+
+    expect((await finishAndClose(db)).status).toBe(200)
+    expect(await retryInvoiceEmails(db.client)).toEqual([])
+    expect(mocks.send).toHaveBeenCalledTimes(1)
+    expect(db.tables[TABLE]).toHaveLength(1)
+  })
+
+  it('retries a closeout delivery using its frozen payload and provider key', async () => {
+    const db = immediateCloseout()
+    db.appointment.status = 'in_progress'
+    mocks.send.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Temporary rejection' },
+    })
+
+    expect((await finishAndClose(db)).status).toBe(200)
+    expect(db.delivery()).toMatchObject({ status: 'failed', resend_id: null })
+    expect(await retryInvoiceEmails(db.client)).toEqual(['sent'])
+    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0])
+    expect(mocks.pdf).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['stats only', { mark_completed: false }, false],
+    ['legacy stats request without explicit completion', {}, false],
+    [
+      'quiet close',
+      { mark_completed: true, skip_customer_communications: true },
+      false,
+    ],
+    ['completed job', { mark_completed: true }, true],
+  ] as const)(
+    'does not enqueue on %s',
+    async (_name, body, alreadyCompleted) => {
+      const db = immediateCloseout()
+      if (!alreadyCompleted) db.appointment.status = 'in_progress'
+
+      expect((await finishAndClose(db, body)).status).toBe(200)
+      expect(await retryInvoiceEmails(db.client)).toEqual([])
+      expect(db.tables[TABLE]).toHaveLength(0)
+      expect(mocks.send).not.toHaveBeenCalled()
+    },
+  )
+
+  it('does not replay a previously closed job reopened for correction', async () => {
+    const db = immediateCloseout()
+    db.appointment.status = 'in_progress'
+    db.appointment.completed_at = '2026-10-15T18:00:00Z'
+
+    expect((await finishAndClose(db)).status).toBe(200)
+    expect(db.tables[TABLE]).toHaveLength(0)
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+
+  it('requires a qualifying close even when the customer is configured', async () => {
+    const db = immediateCloseout()
+
+    expect(await emailInvoiceOnJobCompletion(db.client, params)).toBe('skipped')
+    expect(db.tables[TABLE]).toHaveLength(0)
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+
+  it('does not enqueue for a different immediate customer or a disabled opt-in', async () => {
+    const db = immediateCloseout()
+    db.appointment.status = 'in_progress'
+    vi.stubEnv(
+      'OPS_IMMEDIATE_CLOSEOUT_INVOICE_CUSTOMER_ID',
+      '00000000-0000-4000-8000-000000000002',
+    )
+    expect((await finishAndClose(db)).status).toBe(200)
+
+    const disabled = immediateCloseout()
+    disabled.appointment.status = 'in_progress'
+    vi.stubEnv('OPS_IMMEDIATE_CLOSEOUT_INVOICE_CUSTOMER_ID', '')
+    expect((await finishAndClose(disabled)).status).toBe(200)
+
+    expect(db.tables[TABLE]).toHaveLength(0)
+    expect(disabled.tables[TABLE]).toHaveLength(0)
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'opt-out',
+      (db: ReturnType<typeof database>) => {
+        db.customer.email_opt_out = true
+      },
+    ],
+    [
+      'monthly billing',
+      (db: ReturnType<typeof database>) => {
+        db.customer.billing_mode = 'monthly_consolidated'
+      },
+    ],
+    [
+      'batch entry',
+      (db: ReturnType<typeof database>) => {
+        db.tables.ops_batch_invoice_entries.push({
+          id: 'batch-entry',
+          appointment_id: db.appointment.id,
+        })
+      },
+    ],
+    [
+      'paid invoice',
+      (db: ReturnType<typeof database>) => {
+        db.invoice.payment_status = 'paid'
+      },
+    ],
+    [
+      'non-positive total',
+      (db: ReturnType<typeof database>) => {
+        db.invoice.total = 0
+      },
+    ],
+  ] as const)(
+    'honors the %s guard for the opted-in customer',
+    async (_name, setup) => {
+      const db = immediateCloseout()
+      db.appointment.status = 'in_progress'
+      setup(db)
+
+      expect((await finishAndClose(db)).status).toBe(200)
+      expect(db.tables[TABLE]).toHaveLength(0)
+      expect(mocks.send).not.toHaveBeenCalled()
+    },
+  )
+
+  it('records an undeliverable recipient as failed without calling the provider', async () => {
+    const db = immediateCloseout()
+    db.appointment.status = 'in_progress'
+    db.customer.email = 'imported@import.local'
+
+    expect((await finishAndClose(db)).status).toBe(200)
+    expect(mocks.send).not.toHaveBeenCalled()
+    expect(db.delivery()).toMatchObject({
+      status: 'failed',
+      error_message: 'Customer has no deliverable email address on file',
+    })
+  })
 })
 
 describe('invoice due date and check instructions', () => {

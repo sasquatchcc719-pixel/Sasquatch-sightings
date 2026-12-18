@@ -966,6 +966,8 @@ export async function PATCH(request: NextRequest) {
         appointmentId,
         previousStatus: appointment.status,
         skipCustomerCommunications,
+        allowImmediateBilling:
+          body.status === 'completed' && !appointment.completed_at,
       })
     }
 

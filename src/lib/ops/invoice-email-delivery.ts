@@ -68,7 +68,11 @@ function paymentLinkExpiresAt(dueDate: string | null): Date | undefined {
   return expiresAt
 }
 
-async function loadInvoice(supabase: SupabaseClient, appointmentId: string) {
+async function loadInvoice(
+  supabase: SupabaseClient,
+  appointmentId: string,
+  allowImmediateBilling = false,
+) {
   const { data: appt, error } = await supabase
     .from('ops_appointments')
     .select(
@@ -94,13 +98,17 @@ async function loadInvoice(supabase: SupabaseClient, appointmentId: string) {
     return null
   const customer = one(appt.ops_customers)
   const address = one(appt.ops_service_addresses)
-  // Pay-at-service jobs use manual payment requests. Keep established Net billing.
-  if (
-    !customer?.business_name?.trim() ||
-    (customer.quickbooks_payment_terms_days ?? 0) <= 0 ||
-    customer.billing_mode === 'monthly_consolidated'
-  )
-    return null
+  if (!customer || customer.billing_mode === 'monthly_consolidated') return null
+  const hasNetTerms =
+    Boolean(customer.business_name?.trim()) &&
+    (customer.quickbooks_payment_terms_days ?? 0) > 0
+  const hasImmediateOptIn =
+    allowImmediateBilling &&
+    customer.billing_mode === 'immediate' &&
+    customer.quickbooks_payment_terms_days === null &&
+    customer.id ===
+      process.env.OPS_IMMEDIATE_CLOSEOUT_INVOICE_CUSTOMER_ID?.trim()
+  if (!hasNetTerms && !hasImmediateOptIn) return null
   if (appt.recurring_template_id) {
     const { data: template, error: templateError } = await supabase
       .from('ops_recurring_templates')
@@ -338,9 +346,13 @@ export async function deliverInvoiceEmail(
         })
         return 'review'
       }
-      // Recheck paid status, monthly billing and customer suppression even on retries.
-      const context = await loadInvoice(supabase, record.appointment_id)
-      if (!context) {
+      // Retry only existing delivery rows and recheck the current billing and suppression rules.
+      const context = await loadInvoice(supabase, record.appointment_id, true)
+      if (
+        !context ||
+        context.invoice.id !== record.invoice_id ||
+        context.customer.id !== record.customer_id
+      ) {
         await updateDelivery(supabase, record.id, {
           status: 'skipped',
           payload: null,
@@ -429,13 +441,14 @@ export async function deliverInvoiceEmail(
   }
 }
 
-/** Sends per-visit commercial Net invoices on explicit new completion. */
+/** Sends eligible per-visit invoices on new completion. */
 export async function emailInvoiceOnJobCompletion(
   supabase: SupabaseClient,
   params: {
     appointmentId: string
     previousStatus: string | null
     skipCustomerCommunications?: boolean
+    allowImmediateBilling?: boolean
   },
 ) {
   if (
@@ -444,7 +457,11 @@ export async function emailInvoiceOnJobCompletion(
   )
     return 'skipped'
   try {
-    const context = await loadInvoice(supabase, params.appointmentId)
+    const context = await loadInvoice(
+      supabase,
+      params.appointmentId,
+      params.allowImmediateBilling,
+    )
     if (!context) return 'skipped'
     const { error } = await supabase.from(TABLE).upsert(
       {

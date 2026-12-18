@@ -1097,6 +1097,10 @@ export async function PATCH(
         appointmentId: id,
         previousStatus: current.status,
         skipCustomerCommunications,
+        allowImmediateBilling:
+          body.status === 'completed' &&
+          !isJobTimeCorrection &&
+          !completedAtExisting,
       })
     }
 
