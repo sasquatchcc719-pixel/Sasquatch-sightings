@@ -1,0 +1,566 @@
+{
+  "type": "APL",
+  "version": "2024.3",
+  "theme": "dark",
+  "mainTemplate": {
+    "parameters": ["property"],
+    "item": {
+      "type": "Frame",
+      "width": "100vw",
+      "height": "100vh",
+      "backgroundColor": "#10211b",
+      "item": {
+        "type": "ScrollView",
+        "width": "100%",
+        "height": "100%",
+        "item": {
+          "type": "Container",
+          "items": [
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Image",
+                  "source": "https://sightings.sasquatchcarpet.com/apple-touch-icon.png",
+                  "width": 32,
+                  "height": 32,
+                  "scale": "best-fit"
+                },
+                {
+                  "type": "Text",
+                  "text": "Property monitor",
+                  "fontSize": 28,
+                  "fontWeight": "800",
+                  "paddingLeft": 12,
+                  "grow": 1
+                },
+                {
+                  "type": "Text",
+                  "text": "${property.weather.updatedLabel || 'Waiting for station'}",
+                  "fontSize": 16,
+                  "color": "#a8c1b1"
+                }
+              ],
+              "direction": "row",
+              "alignItems": "center",
+              "paddingBottom": 12
+            },
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "OUTDOOR WEATHER",
+                        "fontSize": 14,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayTemperature || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 116 : 76}",
+                        "fontWeight": "900",
+                        "letterSpacing": -3,
+                        "color": "#f2f5e9"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.sourceLabel || 'Weather station'}",
+                        "fontSize": 14,
+                        "color": "#a8c1b1"
+                      }
+                    ],
+                    "padding": 16
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "width": "42%",
+                  "shrink": 1
+                },
+                {
+                  "type": "Container",
+                  "items": [
+                    {
+                      "type": "Frame",
+                      "item": {
+                        "type": "Container",
+                        "items": [
+                          {
+                            "type": "Container",
+                            "items": [
+                              {
+                                "type": "Text",
+                                "text": "Box Truck",
+                                "fontSize": 20,
+                                "fontWeight": "800",
+                                "grow": 1
+                              },
+                              {
+                                "type": "Text",
+                                "text": "${property.boxTruck.updatedLabel || 'Waiting'}",
+                                "fontSize": 11,
+                                "color": "#a8c1b1"
+                              }
+                            ],
+                            "direction": "row",
+                            "alignItems": "center"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "${property.boxTruck.displayTemperature || '—'}",
+                            "fontSize": "${viewport.height > 700 ? 76 : 52}",
+                            "fontWeight": "900",
+                            "color": "#f2f5e9"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "Low ${property.boxTruck.displayLow || '—'} · High ${property.boxTruck.displayHigh || '—'}",
+                            "fontSize": 11,
+                            "color": "#a8c1b1"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "${property.boxTruck.alarmLabel || ''}",
+                            "fontSize": 12,
+                            "when": "${property.boxTruck.alarmActive}",
+                            "fontWeight": "900",
+                            "color": "#ffb4a9"
+                          }
+                        ],
+                        "padding": 16
+                      },
+                      "backgroundColor": "${property.boxTruck.alarmActive ? '#641e18' : '#18342a'}",
+                      "borderRadius": 12,
+                      "grow": 1,
+                      "shrink": 1,
+                      "width": "50%"
+                    },
+                    {
+                      "type": "Frame",
+                      "item": {
+                        "type": "Container",
+                        "items": [
+                          {
+                            "type": "Container",
+                            "items": [
+                              {
+                                "type": "Text",
+                                "text": "Van",
+                                "fontSize": 20,
+                                "fontWeight": "800",
+                                "grow": 1
+                              },
+                              {
+                                "type": "Text",
+                                "text": "${property.van.updatedLabel || 'Waiting'}",
+                                "fontSize": 11,
+                                "color": "#a8c1b1"
+                              }
+                            ],
+                            "direction": "row",
+                            "alignItems": "center"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "${property.van.displayTemperature || '—'}",
+                            "fontSize": "${viewport.height > 700 ? 76 : 52}",
+                            "fontWeight": "900",
+                            "color": "#f2f5e9"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "Low ${property.van.displayLow || '—'} · High ${property.van.displayHigh || '—'}",
+                            "fontSize": 11,
+                            "color": "#a8c1b1"
+                          },
+                          {
+                            "type": "Text",
+                            "text": "${property.van.alarmLabel || ''}",
+                            "fontSize": 12,
+                            "when": "${property.van.alarmActive}",
+                            "fontWeight": "900",
+                            "color": "#ffb4a9"
+                          }
+                        ],
+                        "padding": 16
+                      },
+                      "backgroundColor": "${property.van.alarmActive ? '#641e18' : '#18342a'}",
+                      "borderRadius": 12,
+                      "grow": 1,
+                      "shrink": 1,
+                      "width": "50%"
+                    }
+                  ],
+                  "direction": "row",
+                  "spacing": 10,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "58%"
+                }
+              ],
+              "direction": "row",
+              "spacing": 12,
+              "width": "100%"
+            },
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "WIND",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayWind || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "GUST",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayGust || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "DIRECTION",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayDirection || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                }
+              ],
+              "direction": "row",
+              "spacing": 10,
+              "width": "100%",
+              "paddingTop": 10
+            },
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "RAIN TODAY",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayRain || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "RAIN RATE",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayRainRate || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "HUMIDITY",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayHumidity || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                }
+              ],
+              "direction": "row",
+              "spacing": 10,
+              "width": "100%",
+              "paddingTop": 10
+            },
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "STATION PRESSURE",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayPressure || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "SUNLIGHT",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displaySolar || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                },
+                {
+                  "type": "Frame",
+                  "item": {
+                    "type": "Container",
+                    "items": [
+                      {
+                        "type": "Text",
+                        "text": "UV INDEX",
+                        "fontSize": 12,
+                        "color": "#a8c1b1"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "${property.weather.displayUV || '—'}",
+                        "fontSize": "${viewport.height > 700 ? 32 : 24}",
+                        "fontWeight": "800",
+                        "color": "#f2f5e9",
+                        "maxLines": 1
+                      }
+                    ],
+                    "padding": 12
+                  },
+                  "backgroundColor": "#18342a",
+                  "borderRadius": 12,
+                  "grow": 1,
+                  "shrink": 1,
+                  "width": "33%"
+                }
+              ],
+              "direction": "row",
+              "spacing": 10,
+              "width": "100%",
+              "paddingTop": 10
+            },
+            {
+              "type": "Container",
+              "items": [
+                {
+                  "type": "Text",
+                  "text": "Shed air ${property.weather.displayShedTemperature || '—'} · Gateway air ${property.weather.displayGatewayTemperature || '—'}",
+                  "fontSize": 16,
+                  "color": "#a8c1b1",
+                  "maxLines": 2
+                },
+                {
+                  "type": "Text",
+                  "text": "Battery · Not connected",
+                  "fontSize": 14,
+                  "color": "#a8c1b1"
+                },
+                {
+                  "type": "Text",
+                  "text": "Observation · ${property.weather.observedAt || 'Waiting for station'}",
+                  "fontSize": 12,
+                  "color": "#a8c1b1",
+                  "maxLines": 2
+                },
+                {
+                  "type": "TouchWrapper",
+                  "accessibilityLabel": "Box Truck temperature history ↗",
+                  "onPress": [
+                    {
+                      "type": "SendEvent",
+                      "arguments": ["openHistory"],
+                      "flags": {
+                        "interactionMode": "STANDARD"
+                      }
+                    }
+                  ],
+                  "item": {
+                    "type": "Text",
+                    "text": "Box Truck temperature history ↗",
+                    "fontSize": 13,
+                    "color": "#b7cfbb",
+                    "fontWeight": "700",
+                    "paddingTop": 6,
+                    "paddingBottom": 6
+                  }
+                }
+              ],
+              "paddingTop": 12
+            }
+          ],
+          "id": "propertyDashboard",
+          "width": "100%",
+          "padding": "${viewport.width > 1000 ? 32 : 20}"
+        }
+      },
+      "onMount": [
+        {
+          "type": "Sequential",
+          "sequencer": "propertyRefresh",
+          "commands": [
+            {
+              "type": "Idle",
+              "delay": 30000
+            },
+            {
+              "type": "SendEvent",
+              "arguments": ["refreshDashboard"],
+              "flags": {
+                "interactionMode": "STANDARD"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "settings": {
+    "idleTimeout": 120000
+  }
+}

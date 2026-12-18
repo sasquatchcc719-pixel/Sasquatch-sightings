@@ -5,6 +5,11 @@ const database = vi.hoisted(() => ({
   select: vi.fn(),
   names: vi.fn(),
 }))
+const station = vi.hoisted(() => ({ read: vi.fn() }))
+vi.mock('@/lib/property-weather', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./property-weather')>()),
+  loadPropertyWeather: station.read,
+}))
 vi.mock('@/supabase/server', () => ({
   createAdminClient: () => ({
     from: () => ({
@@ -39,6 +44,7 @@ beforeEach(() => {
   vi.setSystemTime(now)
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
+  station.read.mockReset().mockResolvedValue(null)
   vi.stubEnv('ECHO_SHOW_CLIENT_ID', 'client')
   vi.stubEnv('ECHO_SHOW_CLIENT_SECRET', 'secret')
   database.read.mockReset().mockResolvedValue({
@@ -163,9 +169,36 @@ describe('background delivery', () => {
           content: { displayTemperature: '43.1°F' },
         },
         { key: 'van', content: { displayTemperature: '66.9°F' } },
+        {
+          key: 'weather',
+          content: {
+            updatedLabel: 'Station unavailable',
+            displayTemperature: '—',
+          },
+        },
       ],
     })
     expect(Date.parse(body.attemptDeliveryUntil) - now).toBe(30_000)
+  })
+  it('includes the real station without exposing device or business fields', async () => {
+    station.read.mockResolvedValue({
+      stationId: 'shed-weather',
+      observedAt: feed.receivedAt,
+      receivedAt: feed.receivedAt,
+      fresh: true,
+      weather: { outdoor_temperature_c: 0, wind_speed_mps: 0 },
+    })
+    mockDispatch('SUCCESS')
+    const result = await refreshEchoShowTemperature()
+    expect(result.weather.fresh).toBe(true)
+    const commands = JSON.parse(fetchMock.mock.calls[1][1].body).commands
+    expect(commands[2]).toMatchObject({
+      key: 'weather',
+      content: { displayTemperature: '32.0°F', displayWind: '0.0 mph' },
+    })
+    expect(JSON.stringify(commands[2])).not.toMatch(
+      /device_mac|latitude|longitude|customer|stationId/,
+    )
   })
   it('reports offline delivery as pending, not successful', async () => {
     mockDispatch('DEVICE_UNAVAILABLE', true)

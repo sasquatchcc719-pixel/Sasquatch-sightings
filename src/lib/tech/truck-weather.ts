@@ -1,3 +1,4 @@
+import { loadPropertyWeather } from '@/lib/property-weather'
 import { PUBLIC_AREAS } from '@/lib/public-areas'
 
 export const TRUCK_COLD_THRESHOLD_F = 33
@@ -66,7 +67,7 @@ export function overnightTruckWeather(
   }
 }
 
-export async function getTruckWeather(): Promise<TruckWeather> {
+async function getProviderTruckWeather(): Promise<TruckWeather> {
   async function getJson(url: string) {
     const response = await fetch(url, {
       headers: {
@@ -174,5 +175,25 @@ export async function getTruckWeather(): Promise<TruckWeather> {
   } catch (error) {
     console.error('[truck-weather] Location unavailable:', error)
     return { ...noForecast, ...noObservation }
+  }
+}
+
+/** Local station replaces current temperature; NWS still provides the forecast. */
+export async function getTruckWeather(): Promise<TruckWeather> {
+  const [provider, station] = await Promise.all([
+    getProviderTruckWeather(),
+    loadPropertyWeather(),
+  ])
+  const currentC = station?.weather.outdoor_temperature_c
+  if (station?.fresh && currentC !== undefined)
+    return {
+      ...provider,
+      currentF: currentC * 1.8 + 32,
+      observedAt: station.observedAt,
+      stationName: 'Property weather station',
+    }
+  return {
+    ...provider,
+    stationName: provider.stationName ? `NWS · ${provider.stationName}` : null,
   }
 }

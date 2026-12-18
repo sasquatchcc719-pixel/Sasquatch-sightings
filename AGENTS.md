@@ -349,3 +349,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - For Echo widget layout changes, re-open saved APL and manifest, rebuild that version, deploy the hosted skill and wait for success, inspect the device’s UsagesInstalled packageVersion, and confirm the physical home card; Data Store delivery alone does not verify the visible layout.
 
 - For kitchen Echo or weather-station display changes, start with `docs/alexa/README.md`; extend the confirmed `FleetTemperatureMonitor` widget, preserve automatic refresh, and verify supported sizing before promising a larger home card.
+
+- ASK skill status contains temporary AWS console credentials in nested `deploymentDetails.logUrl`; log only explicit status and commitId strings, never whole status objects.

@@ -1,5 +1,7 @@
 import { PROBE_STALE_MS, temperatureAlarm } from '@/lib/truck-temperature'
 import { createAdminClient } from '@/supabase/server'
+import { loadPropertyWeather } from '@/lib/property-weather'
+import { echoShowWeatherContent } from '@/lib/echo-show-weather'
 
 const COMMANDS_URL = 'https://api.amazonalexa.com/v1/datastore/commands'
 
@@ -67,13 +69,7 @@ async function requestJson(url: string, init: RequestInit) {
   return response.json()
 }
 
-export async function refreshEchoShowTemperature() {
-  const clientId = process.env.ECHO_SHOW_CLIENT_ID
-  const clientSecret = process.env.ECHO_SHOW_CLIENT_SECRET
-  const deviceId = process.env.ECHO_SHOW_DEVICE_ID
-  if (!clientId || !clientSecret || !deviceId)
-    throw new Error('Echo Show refresh is not configured')
-
+export async function loadEchoShowPropertyContent() {
   let rows: Array<{
     name: string
     probe_temperature_c: number | null
@@ -114,6 +110,25 @@ export async function refreshEchoShowTemperature() {
       ),
     })
   })
+  const station = await loadPropertyWeather().catch(() => null)
+  return {
+    boxTruck: readings[0],
+    van: readings[1],
+    weather: echoShowWeatherContent(station),
+    sourceAvailable:
+      rows != null &&
+      readings.every((item) => item.updatedLabel !== 'Feed unavailable'),
+  }
+}
+
+export async function refreshEchoShowTemperature() {
+  const clientId = process.env.ECHO_SHOW_CLIENT_ID
+  const clientSecret = process.env.ECHO_SHOW_CLIENT_SECRET
+  const deviceId = process.env.ECHO_SHOW_DEVICE_ID
+  if (!clientId || !clientSecret || !deviceId)
+    throw new Error('Echo Show refresh is not configured')
+  const property = await loadEchoShowPropertyContent()
+  const readings = [property.boxTruck, property.van]
   const access = await requestJson('https://api.amazon.com/auth/o2/token', {
     method: 'POST',
     body: new URLSearchParams({
@@ -133,12 +148,20 @@ export async function refreshEchoShowTemperature() {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      commands: readings.map((content, index) => ({
-        type: 'PUT_OBJECT',
-        namespace: 'SasquatchPropertyMonitor',
-        key: index === 0 ? 'boxTruck' : 'van',
-        content,
-      })),
+      commands: [
+        ...readings.map((content, index) => ({
+          type: 'PUT_OBJECT',
+          namespace: 'SasquatchPropertyMonitor',
+          key: index === 0 ? 'boxTruck' : 'van',
+          content,
+        })),
+        {
+          type: 'PUT_OBJECT',
+          namespace: 'SasquatchPropertyMonitor',
+          key: 'weather',
+          content: property.weather,
+        },
+      ],
       target: { type: 'DEVICES', items: [deviceId] },
       // A short retry window prevents yesterday's queued data replacing a newer update.
       attemptDeliveryUntil: new Date(Date.now() + 30_000).toISOString(),
@@ -157,9 +180,11 @@ export async function refreshEchoShowTemperature() {
     delivered,
     pending,
     failed: !delivered && !pending,
-    sourceAvailable:
-      rows != null &&
-      readings.every((item) => item.updatedLabel !== 'Feed unavailable'),
+    sourceAvailable: property.sourceAvailable,
+    weather: {
+      fresh: property.weather.fresh,
+      observedAt: property.weather.observedAt,
+    },
     vehicles: readings.map((item, index) => ({
       vehicle: index === 0 ? 'Box Truck' : 'Van',
       fresh: item.fresh,

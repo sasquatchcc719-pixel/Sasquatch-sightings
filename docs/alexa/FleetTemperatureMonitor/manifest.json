@@ -1,7 +1,7 @@
 {
   "manifest": {
     "id": "FleetTemperatureMonitor",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "presentationDefinitions": [
       {
         "url": "presentations/default.tpl"
@@ -20,9 +20,9 @@
         {
           "targetViewport": "WIDGET_M",
           "metadata": {
-            "name": "Vehicle Temperatures",
-            "description": "Live temperatures for the Box Truck and Van.",
-            "keywords": ["keyword1", "keyword2"],
+            "name": "Property Monitor",
+            "description": "Local weather station, Box Truck and Van temperatures.",
+            "keywords": ["weather", "vehicle temperatures", "property"],
             "iconUri": "https://sightings.sasquatchcarpet.com/apple-touch-icon.png",
             "previews": [
               "https://d3ozx4qyxcxwzd.cloudfront.net/default_preview.png"

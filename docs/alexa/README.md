@@ -101,3 +101,38 @@ Charles wants substantial further updates to this card, including a much larger 
 Before designing a larger home card, check current device/platform sizing support. Amazon's [APL package reference](https://developer.amazon.com/en-US/docs/alexa/alexa-presentation-language/apl-package-reference.html) currently documents `WIDGET_M` as the accepted publishing viewport; changing the authoring simulator size does not establish a larger native widget slot. Plan an expanded full-screen APL dashboard opened from the card if the desired home-card size is unavailable. Do not promise a larger native card before testing it on this Echo.
 
 Extend the approved read-only server-side producer and explicit Data Store bindings for real weather readings, with timestamps, units and stale/unavailable states. Keep it independent of Sightings' Operations weather card: changes there do not automatically change this native Alexa widget. The console also reports an Alexa-hosted migration deadline of March 2027; retain the source and plan that backend migration before the deadline rather than rebuilding this card from old starter files.
+
+## December 18: combined property monitor (package 1.0.1)
+
+The same FleetTemperatureMonitor resource now combines the property station,
+Box Truck, and Van. It adds the `weather` Data Store object / `DS_Weather` binding
+while preserving both vehicle keys and the legacy history action. `openDashboard`
+opens `docs/alexa/property-dashboard.json`, a full-screen APL view populated by
+`datasources.property` (weather, boxTruck, van). Standard full-screen documents do
+not use the widget DataStore extension. A thirty-second refresh event reloads the
+sanitized feed; the device can still bound its display idle time.
+
+The developer package target remains WIDGET_M. Echo/Alexa+ can resize some native
+widgets on the physical device, but that does not establish a custom APL XXL slot.
+Use the combined home card as the entry to the full-screen view. Do not describe
+simulator Hub/Extra Large device presets as a larger installed widget slot.
+
+Station path: real Ecowitt observations → shed RAK → LoRa → office RAK → Mac
+`office_receiver_server.py` / `weather_cloud.py` → authenticated POST
+`/api/devices/property-weather` → RLS-protected latest station snapshot. The shared
+Sightings weather loader prefers this fresh current temperature and keeps the
+NWS overnight forecast. Stale station readings use an explicitly labeled NWS
+fallback in Sightings; the Echo station object shows unavailable/last-known state.
+
+Cloud writes use `PROPERTY_WEATHER_INGEST_TOKEN_SHA256`; full-screen reads use the
+separate `PROPERTY_DISPLAY_READ_TOKEN_SHA256`. Raw tokens stay in private Mac and
+hosted-Lambda configuration, never this repository. The read endpoint
+`/api/devices/property-display` returns only approved weather and two vehicle
+objects. Fresh accepted station samples also refresh the existing kitchen Data
+Store; the minute cron remains a fallback. Observation timestamps do not advance
+on retries, and delayed old samples cannot replace newer database snapshots.
+
+Private December 18 backup and Lambda tests live under
+`/Users/chuckdeezil/Documents/Codex/2026-12-18/echo-property-backup/`.
+Retain actual hosted deployment/build/install receipts there. An updated source
+package or successful Data Store push is not proof of the physical home layout.
