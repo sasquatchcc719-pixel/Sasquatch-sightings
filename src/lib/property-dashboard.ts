@@ -1,0 +1,60 @@
+import { createAdminClient } from '@/supabase/server'
+import { loadEchoShowPropertyContent } from '@/lib/echo-show-temperature'
+import {
+  loadPropertyWeather,
+  propertyWeatherPayloadSchema,
+} from '@/lib/property-weather'
+
+/** Same numeric, scoped weather shape as the original Mac dashboard. */
+export async function loadPropertyDashboard(
+  now = Date.now(),
+  includeHistory = true,
+) {
+  const [station, fleet, result] = await Promise.all([
+    loadPropertyWeather(now),
+    loadEchoShowPropertyContent(),
+    includeHistory
+      ? createAdminClient()
+          .from('property_weather_history')
+          .select('observed_at,weather')
+          .gte('observed_at', new Date(now - 86400_000).toISOString())
+          .order('observed_at', { ascending: true })
+          .limit(1441)
+          .abortSignal(AbortSignal.timeout(3500))
+      : { data: [], error: null },
+  ])
+  const history = (result.error ? [] : (result.data ?? [])).flatMap((row) => {
+    const parsed = propertyWeatherPayloadSchema.safeParse({
+      stationId: 'shed-weather',
+      observedAt: row.observed_at,
+      weather: row.weather,
+    })
+    const at = Date.parse(row.observed_at)
+    return parsed.success && at >= now - 86400_000 && at <= now + 60_000
+      ? [{ at: at / 1000, ...parsed.data.weather }]
+      : []
+  })
+  const fresh = station?.fresh === true
+  return {
+    server_time: now / 1000,
+    current: {
+      weather: station?.weather ?? {},
+      weather_uploads: station ? 1 : 0,
+      upload_age_s: station
+        ? Math.max(0, (now - Date.parse(station.observedAt)) / 1000)
+        : null,
+      transport_ok: fresh,
+      weather_fresh: fresh,
+      transport_kind: 'lora',
+      office_receiver_ready: fresh,
+      air_sensor_ok: station?.shed_temperature_c !== undefined,
+      shed_temperature_c: station?.shed_temperature_c,
+      shed_humidity_pct: station?.shed_humidity_pct,
+    },
+    house_link_connected: fresh,
+    battery_connected: false,
+    history,
+    history_started_at: history[0]?.at ?? null,
+    vehicles: { boxTruck: fleet.boxTruck, van: fleet.van },
+  }
+}

@@ -355,3 +355,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - When setting fixed-format Vercel environment values from stdin, send the exact value without a trailing newline. Pull the saved environment privately and compare exact lengths and expected digests before deploying; a successful CLI exit does not validate the saved value.
 
 - For the Echo property widget, a gallery title and UsagesInstalled version can coexist with an older visible layout. Charles confirmed the existing FleetTemperatureMonitor 1.0.1 worked after removing old home cards and reinstalling it; verify that recovery before creating another package ID.
+
+- For the kitchen Echo, Charles wants the original animated HTML/CSS weather dashboard always open, including both vehicle temperatures. A plain full-screen APL readings grid does not satisfy that goal. Preserve the original design, verify it on the Show, and distinguish browser opening from proven persistence; the Home Content toggle did not remove his fixed Trending Topics tile.

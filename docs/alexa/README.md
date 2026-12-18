@@ -178,3 +178,42 @@ The exact cause of the earlier layout mismatch remains unproven.
 
 The small home card does not establish a larger native slot. Use **Open dashboard**
 for the full-screen view, and confirm any physical Resize option separately.
+
+## Kitchen dashboard: use the original animated web page
+
+Charles clarified that the goal is the original animated dashboard, staying open
+in the kitchen. The simplified green full-screen APL was the wrong presentation,
+even though its live readings worked. Do not replace the designed web dashboard
+with another plain APL grid. The small home widget is a launcher and quick glance.
+
+The shared page is `/property-monitor.html`, with the original CSS/SVG animations
+in `public/property-monitor/`, plus Box Truck and Van cards. Its scoped read API is
+`/api/devices/property-display?view=dashboard`; `history=0` skips the history query
+on frequent current polls. Current values poll every two seconds; real minute
+observations refresh every minute. The private history table is fed atomically by
+the existing ingest function, with thirty-day retention and one stored real
+observation per minute. The original Mac minute observations were carried over;
+readings are never interpolated or manufactured.
+
+The private hosted `property-web-dashboard.js` launches that HTTPS page through
+APL RenderDocument plus normal-mode ExecuteCommands/OpenURL with matching tokens.
+Both the existing card's `openDashboard` action and display voice launch use it;
+no widget reinstall is needed for that backend change. The separate read-only
+display credential is provided only to the intended device in the URL fragment,
+which is not sent in HTTP requests. The page moves it into sessionStorage when
+available, removes the fragment, and uses an Authorization header. Restricted
+browsers can retain the fragment instead. No service-role or ingestion secret is
+in browser assets, and no third-party scripts or analytics run on this page.
+
+At 1920×1080 the shared design fits the screen with current weather, both vehicle
+temperatures, animated sensor cards, history and equipment status. Wake Lock and
+full-screen requests are feature-detected. A successful browser opening or Wake
+Lock does **not** establish permanent Echo kiosk behavior: test the actual Show21
+without interaction and after timer/voice interruptions. Amazon's OpenURL does
+not promise Silk specifically, and APL idleTimeout cannot control browser idle.
+Keep the original Mac dashboard and the previous APL source as recovery copies.
+
+Amazon's Trending Topics tile is part of its home experience, not our widget.
+Charles already tried the Home Content toggle and it did not remove the fixed
+tile. Do not repeat that as a verified fix or claim the skill developer console
+can remove built-in Amazon cards.

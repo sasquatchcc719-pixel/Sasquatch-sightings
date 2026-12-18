@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ load: vi.fn() }))
+const mocks = vi.hoisted(() => ({ load: vi.fn(), dashboard: vi.fn() }))
+vi.mock('@/lib/property-dashboard', () => ({
+  loadPropertyDashboard: mocks.dashboard,
+}))
 vi.mock('@/lib/echo-show-temperature', () => ({
   loadEchoShowPropertyContent: mocks.load,
 }))
@@ -18,6 +21,9 @@ beforeEach(() => {
     weather: { displayTemperature: '37°F' },
     sourceAvailable: true,
   })
+  mocks.dashboard
+    .mockReset()
+    .mockResolvedValue({ current: { weather: {} }, history: [], vehicles: {} })
 })
 afterEach(() => vi.unstubAllEnvs())
 describe('scoped property display read', () => {
@@ -47,5 +53,16 @@ describe('scoped property display read', () => {
       'weather',
     ])
     expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+  it('requires the same scoped credential for dashboard numeric readings and bounded history', async () => {
+    const url = 'https://example.com/?view=dashboard&history=0'
+    expect((await GET(new Request(url))).status).toBe(401)
+    expect(mocks.dashboard).not.toHaveBeenCalled()
+    const response = await GET(
+      new Request(url, { headers: { authorization: `Bearer ${token}` } }),
+    )
+    expect(response.status).toBe(200)
+    expect(mocks.dashboard).toHaveBeenCalledWith(expect.any(Number), false)
+    expect(mocks.load).not.toHaveBeenCalled()
   })
 })

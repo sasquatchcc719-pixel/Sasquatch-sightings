@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { loadEchoShowPropertyContent } from '@/lib/echo-show-temperature'
+import { loadPropertyDashboard } from '@/lib/property-dashboard'
 
 export async function GET(request: Request) {
   const token = request.headers
@@ -18,6 +19,16 @@ export async function GET(request: Request) {
   )
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
+    if (new URL(request.url).searchParams.get('view') === 'dashboard')
+      return NextResponse.json(
+        await loadPropertyDashboard(
+          Date.now(),
+          new URL(request.url).searchParams.get('history') !== '0',
+        ),
+        {
+          headers: { 'Cache-Control': 'no-store' },
+        },
+      )
     const { boxTruck, van, weather } = await loadEchoShowPropertyContent()
     return NextResponse.json(
       { boxTruck, van, weather },
