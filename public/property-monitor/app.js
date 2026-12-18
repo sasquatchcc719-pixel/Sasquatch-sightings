@@ -209,20 +209,34 @@
       ['van', 'van'],
     ]) {
       const v = payload?.vehicles?.[key]
+      const vehicleAge = Date.now() - Date.parse(v?.receivedAt || '')
+      const vehicleFresh = Boolean(
+        v?.fresh &&
+        !fetchFailed &&
+        vehicleAge >= -60000 &&
+        vehicleAge <= 300000,
+      )
       text(
         prefix + 'Temp',
         number(v?.temperatureF)
           ? temperatureText((v.temperatureF - 32) / 1.8)
           : '—',
       )
-      text(prefix + 'Status', v?.updatedLabel || 'Waiting')
-      text(prefix + 'Alarm', v?.fresh && v?.alarmActive ? v.alarmLabel : '')
+      text(
+        prefix + 'Status',
+        vehicleFresh
+          ? v.updatedLabel
+          : number(v?.temperatureF)
+            ? 'Last known'
+            : v?.updatedLabel || 'Waiting',
+      )
+      text(prefix + 'Alarm', vehicleFresh && v?.alarmActive ? v.alarmLabel : '')
       $(prefix + 'Temp')
         .closest('.vehicle-card')
-        .classList.toggle('is-alarm', Boolean(v?.fresh && v?.alarmActive))
+        .classList.toggle('is-alarm', Boolean(vehicleFresh && v?.alarmActive))
       $(prefix + 'Temp')
         .closest('.vehicle-card')
-        .classList.toggle('is-stale', !v?.fresh)
+        .classList.toggle('is-stale', !vehicleFresh)
     }
 
     document.querySelectorAll('[data-unit]').forEach((button) => {
