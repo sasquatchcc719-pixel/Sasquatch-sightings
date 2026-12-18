@@ -79,6 +79,11 @@
         <div class="hero-shade"></div><span class="scene-label">Landscape illustration</span>
       </article>
 
+    <section class="vehicle-grid" aria-label="Vehicle temperatures">
+      <article class="card vehicle-card"><div><span class="eyebrow">BOX TRUCK</span><span id="boxTruckStatus" class="vehicle-status">Waiting</span></div><strong id="boxTruckTemp" class="vehicle-temp">—</strong><span id="boxTruckAlarm" class="vehicle-alarm"></span></article>
+      <article class="card vehicle-card"><div><span class="eyebrow">VAN</span><span id="vanStatus" class="vehicle-status">Waiting</span></div><strong id="vanTemp" class="vehicle-temp">—</strong><span id="vanAlarm" class="vehicle-alarm"></span></article>
+    </section>
+
       <article class="station card">
         <div class="card-heading"><h2>Station readings</h2><span class="small-dot" id="stationDot"></span></div>
         <div class="pressure-block">
@@ -91,10 +96,6 @@
       </article>
     </section>
 
-    <section class="vehicle-grid" aria-label="Vehicle temperatures">
-      <article class="card vehicle-card"><div><span class="eyebrow">BOX TRUCK</span><span id="boxTruckStatus" class="vehicle-status">Waiting</span></div><strong id="boxTruckTemp" class="vehicle-temp">—</strong><span id="boxTruckAlarm" class="vehicle-alarm"></span></article>
-      <article class="card vehicle-card"><div><span class="eyebrow">VAN</span><span id="vanStatus" class="vehicle-status">Waiting</span></div><strong id="vanTemp" class="vehicle-temp">—</strong><span id="vanAlarm" class="vehicle-alarm"></span></article>
-    </section>
 
     <section class="sensor-grid" aria-label="Live sensors">
       <article class="card sensor wind-card">
@@ -136,7 +137,7 @@
       <article class="card history-card">
         <div class="history-heading"><div><h2>Weather history</h2></div><div class="range-switch" role="group" aria-label="History window"><button data-range="1">1h</button><button data-range="6" class="selected" aria-pressed="true">6h</button><button data-range="24">24h</button></div></div>
         <div class="chart-controls"><div class="metric-tabs" role="group" aria-label="History measurement"><button data-chart="temperature" class="selected" aria-pressed="true">Temperature</button><button data-chart="wind">Wind</button><button data-chart="rain">Rain</button></div><span id="chartUnit">°F</span></div>
-        <div class="chart-wrap" id="chartWrap"><svg id="historyChart" viewBox="0 0 760 200" role="img" aria-label="Weather history is building"></svg><div class="chart-tooltip" id="chartTooltip" hidden></div><div class="chart-empty" id="chartEmpty">No history yet<small>Readings will appear as the station reports.</small></div></div>
+        <div class="chart-wrap" id="chartWrap"><svg id="historyChart" viewBox="0 0 760 200" preserveAspectRatio="none" role="img" aria-label="Weather history is building"></svg><div class="chart-tooltip" id="chartTooltip" hidden></div><div class="chart-empty" id="chartEmpty">No history yet<small>Readings will appear as the station reports.</small></div></div>
         <div class="history-footer"><span id="historyNote">No recorded readings yet.</span><span class="history-live"><i></i>Actual observations</span></div>
         <details class="observation-details"><summary>View observations</summary><div class="table-scroll"><table><thead><tr><th>Time</th><th id="tableMeasurement">Temperature</th></tr></thead><tbody id="observationRows"></tbody></table></div></details>
       </article>

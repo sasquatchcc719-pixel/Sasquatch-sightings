@@ -217,3 +217,19 @@ Amazon's Trending Topics tile is part of its home experience, not our widget.
 Charles already tried the Home Content toggle and it did not remove the fixed
 tile. Do not repeat that as a verified fix or claim the skill developer console
 can remove built-in Amazon cards.
+
+### Physical web display confirmed; wall readability update
+
+Charles's 4:12 PM December 18 photo confirms that **Open dashboard** reached the
+original web dashboard in the Show's browser, with vehicle readings and a
+**Screen kept awake** indicator. His earlier asynchronous green-grid answer did
+not establish a current deployment failure. Backend `cb5459e` remains unchanged;
+no speculative browser-command replacement was deployed. Permanent idle behavior
+remains a separate physical test.
+
+The wall layout now puts the two vehicle readings beside the outdoor hero,
+reserving more space for larger sensor numbers, labels and equipment details.
+Compass, direction arrow, anemometer, rain, humidity and sunlight illustrations
+fill their cards as backgrounds; foreground text remains legible. The history
+SVG uses the actual card dimensions and redraws on resize, with larger axes and
+controls, instead of centering a small fixed-aspect plot in a wide card.

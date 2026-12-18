@@ -11,6 +11,10 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     '/property-monitor.html#access=' + 'a'.repeat(64),
   )
   const w = window
+  let chartWidth = 1100
+  const chartWrap = document.querySelector('#chartWrap')!
+  Object.defineProperty(chartWrap, 'clientWidth', { get: () => chartWidth })
+  Object.defineProperty(chartWrap, 'clientHeight', { value: 180 })
   let fail = false
   let refresh: (() => Promise<void>) | undefined
   const now = Date.now()
@@ -28,7 +32,10 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
           weather_uploads: 1,
           weather: { outdoor_temperature_c: 0 },
         },
-        history: [],
+        history: [
+          { at: (now - 3600000) / 1000, outdoor_temperature_c: 0 },
+          { at: (now - 10000) / 1000, outdoor_temperature_c: 1 },
+        ],
         vehicles: {
           boxTruck: {
             temperatureF: 0,
@@ -65,6 +72,16 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       'Last known',
     )
     expect(w.document.querySelector('#vanAlarm')?.textContent).toBe('')
+    const chart = w.document.querySelector('#historyChart')!
+    expect(chart.getAttribute('viewBox')).toBe('0 0 1100 180')
+    const plottedLine =
+      chart.querySelector('path[fill="none"]')?.getAttribute('d') || ''
+    expect(Number(plottedLine.match(/L([\d.]+)/)?.[1])).toBeGreaterThan(1050)
+    chartWidth = 1500
+    w.dispatchEvent(new Event('resize'))
+    await new Promise((resolve) => setTimeout(resolve, 125))
+    expect(chart.getAttribute('viewBox')).toBe('0 0 1500 180')
+
     fail = true
     await refresh?.()
     expect(w.document.querySelector('#boxTruckStatus')?.textContent).toBe(

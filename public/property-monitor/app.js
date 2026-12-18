@@ -18,6 +18,7 @@
       if (height > innerHeight - 8)
         document.body.style.zoom = String((innerHeight - 8) / height)
     }
+    renderChart()
   }
   requestAnimationFrame(fitDisplay)
   let fitTimer
@@ -37,7 +38,9 @@
       try {
         if (!screenLock || screenLock.released)
           screenLock = await navigator.wakeLock.request('screen')
-        $('keepOpen').textContent = 'Screen kept awake'
+        $('keepOpen').textContent = document.fullscreenElement
+          ? 'Screen kept awake'
+          : 'Full screen · screen awake'
         screenLock.addEventListener('release', () => {
           $('keepOpen').textContent = 'Keep dashboard open'
         })
@@ -84,7 +87,8 @@
     range = 6,
     chartSignature = '',
     chartPoints = [],
-    hoverIndex = -1
+    hoverIndex = -1,
+    chartWidth = 760
   let windAngle = null
   const timeLabel = (epoch) =>
     new Date(epoch * 1000).toLocaleTimeString([], {
@@ -454,11 +458,15 @@
     const points = (payload?.history || []).filter(
       (point) => point.at >= now - range * 3600 && number(point[info.key]),
     )
+    const width = Math.max(320, $('chartWrap').clientWidth || 760)
+    const height = Math.max(130, $('chartWrap').clientHeight || 200)
     const signature = JSON.stringify([
       points.map((p) => [p.at, p[info.key]]),
       unit,
       chartMetric,
       range,
+      width,
+      height,
     ])
     if (signature === chartSignature) return
     chartSignature = signature
@@ -466,11 +474,12 @@
     const from = points.length
       ? Math.max(now - range * 3600, Math.min(points[0].at - 60, now - 900))
       : now - range * 3600
-    const width = 760,
-      left = 40,
-      right = 13,
-      top = 15,
-      bottom = 174
+    chartWidth = width
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
+    const left = 84,
+      right = 22,
+      top = 18,
+      bottom = height - 32
     const vals = points.map((point) => info.convert(point[info.key]))
     let min = vals.length ? Math.min(...vals) : 0,
       max = vals.length ? Math.max(...vals) : 1
@@ -490,11 +499,11 @@
     for (let i = 0; i < 4; i++) {
       const value = min + ((max - min) * i) / 3,
         yy = y(value)
-      markup += `<line x1="${left}" y1="${yy}" x2="${width - right}" y2="${yy}" stroke="#e8ece1" stroke-dasharray="3 5"/><text x="${left - 10}" y="${yy + 3}" text-anchor="end" fill="#a0ab97" font-size="9" font-family="system-ui">${value.toFixed(info.decimals)}</text>`
+      markup += `<line x1="${left}" y1="${yy}" x2="${width - right}" y2="${yy}" stroke="#e8ece1" stroke-dasharray="3 5"/><text x="${left - 10}" y="${yy + 6}" text-anchor="end" fill="#61715b" font-size="22" font-family="system-ui">${value.toFixed(info.decimals)}</text>`
     }
     for (let i = 0; i < 4; i++) {
       const at = from + ((now - from) * i) / 3
-      markup += `<text x="${x(at)}" y="197" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="#a0ab97" font-size="9" font-family="system-ui">${timeLabel(at)}</text>`
+      markup += `<text x="${x(at)}" y="${height - 7}" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="#61715b" font-size="22" font-family="system-ui">${timeLabel(at)}</text>`
     }
     chartPoints = points.map((point) => ({
       at: point.at,
@@ -510,7 +519,7 @@
         )
         .join(' ')
       if (chartPoints.length > 1)
-        markup += `<path d="${path} L${chartPoints.at(-1).x} ${bottom} L${chartPoints[0].x} ${bottom}Z" fill="url(#chartFill)"/><path d="${path}" stroke="${info.color}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+        markup += `<path d="${path} L${chartPoints.at(-1).x} ${bottom} L${chartPoints[0].x} ${bottom}Z" fill="url(#chartFill)"/><path d="${path}" stroke="${info.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
       const last = chartPoints.at(-1)
       markup += `<circle cx="${last.x}" cy="${last.y}" r="5.5" fill="${info.color}" opacity=".12"/><circle cx="${last.x}" cy="${last.y}" r="2.8" fill="${info.color}"/><line id="hoverLine" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="${info.color}" opacity="0" stroke-dasharray="3 4"/><circle id="hoverDot" r="3.5" fill="${info.color}" opacity="0"/>`
     }
@@ -581,7 +590,7 @@
         2,
         Math.min(
           rect.width - tooltip.offsetWidth - 2,
-          (point.x / 760) * rect.width - tooltip.offsetWidth / 2,
+          (point.x / chartWidth) * rect.width - tooltip.offsetWidth / 2,
         ),
       ) + 'px'
     const line = $('hoverLine'),
