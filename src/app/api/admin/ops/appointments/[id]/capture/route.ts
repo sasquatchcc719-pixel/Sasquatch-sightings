@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
 import {
   isJobCaptureObjectName,
+  JOB_CAPTURE_VIDEO_LIMIT,
   jobCaptureMaxBytes,
   jobCaptureMime,
 } from '@/lib/ops/job-capture'
@@ -117,7 +118,9 @@ export async function POST(request: NextRequest, params: Params) {
     )
     if (!input.success)
       return json(
-        { error: 'Choose a photo up to 50 MB or a video up to 250 MB' },
+        {
+          error: `Choose a photo up to 50 MB or a video up to ${JOB_CAPTURE_VIDEO_LIMIT}`,
+        },
         400,
       )
     const { fileName, mimeType, bytes } = input.data

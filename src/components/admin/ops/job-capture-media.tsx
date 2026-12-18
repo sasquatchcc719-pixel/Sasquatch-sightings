@@ -5,6 +5,7 @@ import { Camera, Film, ImageIcon, Loader2, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   JOB_CAPTURE_ACCEPT,
+  JOB_CAPTURE_VIDEO_LIMIT,
   JOB_CAPTURE_BUCKET,
   PRE_EXISTING_DAMAGE_ACCEPT,
   PRE_EXISTING_DAMAGE_BUCKET,
@@ -75,7 +76,15 @@ async function uploadCapture(
           : `sightings-pre-existing-damage:${ticket.path}`,
       onProgress: (uploaded, total) =>
         onProgress(Math.round((uploaded / total) * 100)),
-      onError: finish,
+      onError: (error) =>
+        finish(
+          'originalResponse' in error &&
+            error.originalResponse?.getStatus() === 413
+            ? new Error(
+                'Storage rejected the file size. Choose a smaller file.',
+              )
+            : error,
+        ),
       onSuccess: () => finish(),
     })
     signal.addEventListener('abort', abort, { once: true })
@@ -266,7 +275,7 @@ export function JobCaptureMediaCard({
           <p className="text-muted-foreground text-sm">
             {damage
               ? 'Private job documentation for damage already present at this visit. Photos up to 50 MB.'
-              : 'Private source files for the daily edit. Photos up to 50 MB and videos up to 250 MB.'}
+              : `Private source files for the daily edit. Photos up to 50 MB. MOV, MP4, M4V or WebM videos up to ${JOB_CAPTURE_VIDEO_LIMIT} each.`}
           </p>
         </div>
         <input
@@ -278,27 +287,30 @@ export function JobCaptureMediaCard({
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = ''
-            const valid = files.filter((file) => {
+            const valid: UploadItem[] = []
+            const warnings: string[] = []
+            for (const file of files) {
               const mime = jobCaptureMime(file.name, file.type)
-              return (
-                mime &&
-                (!damage || mime.startsWith('image/')) &&
-                file.size > 0 &&
-                file.size <= jobCaptureMaxBytes(mime)
-              )
-            })
-            const warning =
-              valid.length !== files.length
-                ? 'Some files had an unsupported format or exceeded the size limit.'
-                : undefined
-            if (valid.length) {
-              void uploadFiles(
-                valid.map((file) => ({ file, id: crypto.randomUUID() })),
-                warning,
-              )
-            } else if (warning) {
-              setError(warning)
+              if (!mime || (damage && !mime.startsWith('image/'))) {
+                warnings.push(
+                  `${file.name}: Unsupported format. ${damage ? 'Choose a photo.' : 'Choose a photo or a MOV, MP4, M4V or WebM video.'}`,
+                )
+              } else if (!file.size) {
+                warnings.push(`${file.name}: This file is empty.`)
+              } else if (file.size > jobCaptureMaxBytes(mime)) {
+                const limit = mime.startsWith('video/')
+                  ? JOB_CAPTURE_VIDEO_LIMIT
+                  : '50 MB'
+                warnings.push(
+                  `${file.name} is ${Math.ceil(file.size / 1_000_000)} MB. Choose a file up to ${limit}.`,
+                )
+              } else {
+                valid.push({ file, id: crypto.randomUUID() })
+              }
             }
+            const warning = warnings.join(' ')
+            if (valid.length) void uploadFiles(valid, warning)
+            else if (warning) setError(warning)
           }}
         />
         <Button
@@ -323,7 +335,7 @@ export function JobCaptureMediaCard({
         </p>
       )}
       {error && (
-        <p className="text-destructive text-sm" role="alert">
+        <p className="text-destructive text-sm break-words" role="alert">
           {error}
         </p>
       )}

@@ -1,7 +1,8 @@
 export const JOB_CAPTURE_BUCKET = 'job-capture'
 export const PRE_EXISTING_DAMAGE_BUCKET = 'job-pre-existing-damage'
 export const JOB_CAPTURE_PHOTO_MAX_BYTES = 50_000_000
-export const JOB_CAPTURE_VIDEO_MAX_BYTES = 250_000_000
+export const JOB_CAPTURE_VIDEO_MAX_BYTES = 1_000_000_000
+export const JOB_CAPTURE_VIDEO_LIMIT = `${JOB_CAPTURE_VIDEO_MAX_BYTES / 1_000_000_000} GB`
 
 export function jobCaptureMaxBytes(mime: string) {
   return mime.startsWith('video/')
@@ -17,6 +18,7 @@ const extensions: Record<string, string> = {
   heic: 'image/heic',
   heif: 'image/heif',
   mp4: 'video/mp4',
+  m4v: 'video/mp4',
   mov: 'video/quicktime',
   webm: 'video/webm',
 }
@@ -34,6 +36,8 @@ const preferredExtension: Record<string, string> = {
 
 export const JOB_CAPTURE_ACCEPT = [
   ...Object.keys(preferredExtension),
+  'video/mov',
+  'video/x-m4v',
   ...Object.keys(extensions).map((extension) => '.' + extension),
 ].join(',')
 
@@ -55,6 +59,8 @@ export type JobCaptureMedia = {
 
 export function jobCaptureMime(name: string, reported: string): string | null {
   const mime = reported.trim().toLowerCase()
+  if (mime === 'video/mov') return 'video/quicktime'
+  if (mime === 'video/x-m4v') return 'video/mp4'
   if (mime && mime !== 'application/octet-stream') {
     return Object.hasOwn(preferredExtension, mime) ? mime : null
   }

@@ -101,6 +101,20 @@ describe('private job capture', () => {
     expect(mocks.signUpload).toHaveBeenCalledWith(path)
   })
 
+  it('signs large phone clips through 1 GB and rejects larger videos and oversized photos', async () => {
+    mocks.access.mockResolvedValue({ id: 'staff-a', role: 'tech' })
+    const post = (bytes: number, mimeType: string) =>
+      POST(request('POST', '', { ...body, bytes, mimeType }), context)
+    expect((await post(300_000_000, 'video/quicktime')).status).toBe(200)
+    expect((await post(1_000_000_000, 'video/mp4')).status).toBe(200)
+    const oversized = await post(1_000_000_001, 'video/mp4')
+    expect(oversized.status).toBe(400)
+    expect((await oversized.json()).error).toContain('1 GB')
+    expect((await post(50_000_001, 'image/jpeg')).status).toBe(400)
+    expect((await post(0, 'video/mp4')).status).toBe(400)
+    expect(mocks.signUpload).toHaveBeenCalledTimes(2)
+  })
+
   it('recovers an already saved upload using the same file path and size', async () => {
     mocks.info.mockResolvedValue({ data: { size: body.bytes }, error: null })
     const response = await POST(request('POST', '', body), context)
