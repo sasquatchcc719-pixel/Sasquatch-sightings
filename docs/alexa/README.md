@@ -136,3 +136,26 @@ Private December 18 backup and Lambda tests live under
 `/Users/chuckdeezil/Documents/Codex/2026-12-18/echo-property-backup/`.
 Retain actual hosted deployment/build/install receipts there. An updated source
 package or successful Data Store push is not proof of the physical home layout.
+
+### December 18 installation evidence and runtime
+
+CloudWatch recorded a real `Alexa.DataStore.PackageManager.UsagesInstalled` event
+for `FleetTemperatureMonitor` version `1.0.1`, location `FAVORITE`, at
+`2026-12-18T22:43:11Z`. This confirms installation receipt, not the visible
+home-card layout: Charles initially still saw the older vehicle card. Preserve
+that distinction and avoid repeated installs that can add duplicates.
+
+The hosted display launch now opens the combined full-screen dashboard when
+Charles says “Alexa, open Sasquatch Monitor.” Audio-only launch and the explicit
+Box Truck temperature/history actions retain their previous behavior.
+
+The Mac USB relay runs as the login LaunchAgent
+`com.sasquatch.property-weather`. Active source, private configuration, logs and
+history are under `~/Library/Application Support/Sasquatch Property Weather/`;
+the hardware source project retains `MAC-SERVICE.md` with recovery details. The
+office RAK must remain connected to this Mac by USB.
+
+Mac dashboard/publisher polling is two seconds. Installed shed firmware still
+transmits every ten seconds. A compiled two-second firmware is prepared locally
+but requires USB installation on the shed RAK; the WS69 measurement schedule
+remains independent. Do not report the faster radio firmware as installed.

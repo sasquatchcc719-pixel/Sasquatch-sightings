@@ -351,3 +351,5 @@ Read once. Edit sections 10 and 11 for your project. Prune the rest over time. T
 - For kitchen Echo or weather-station display changes, start with `docs/alexa/README.md`; extend the confirmed `FleetTemperatureMonitor` widget, preserve automatic refresh, and verify supported sizing before promising a larger home card.
 
 - ASK skill status contains temporary AWS console credentials in nested `deploymentDetails.logUrl`; log only explicit status and commitId strings, never whole status objects.
+
+- When setting fixed-format Vercel environment values from stdin, send the exact value without a trailing newline. Pull the saved environment privately and compare exact lengths and expected digests before deploying; a successful CLI exit does not validate the saved value.
