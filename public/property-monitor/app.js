@@ -9,6 +9,22 @@
     } else access = sessionStorage.getItem('property-display-access')
   } catch {} // A restricted Show browser can keep the scoped credential in its fragment.
   if (!/^[a-f0-9]{64}$/.test(access || '')) access = null
+  function fitDisplay() {
+    document.body.style.zoom = ''
+    if (innerWidth >= 900 && innerWidth > innerHeight) {
+      const height = document
+        .querySelector('.shell')
+        .getBoundingClientRect().height
+      if (height > innerHeight - 8)
+        document.body.style.zoom = String((innerHeight - 8) / height)
+    }
+  }
+  requestAnimationFrame(fitDisplay)
+  let fitTimer
+  addEventListener('resize', () => {
+    clearTimeout(fitTimer)
+    fitTimer = setTimeout(fitDisplay, 100)
+  })
   let historyFetched = 0
   let screenLock = null
   async function keepOpen(expand = false) {
