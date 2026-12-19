@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mocks = vi.hoisted(() => ({
@@ -230,7 +230,13 @@ const adjustments = {
 }
 
 describe('flexible recurring plan edits', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('moves a reviewed existing appointment by ID without replacing its lines or invoice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'))
     flexible()
     expect(
       (await save({ visit_overrides: adjustments }, [rule], true, [occurrence]))

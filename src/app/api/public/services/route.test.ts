@@ -26,8 +26,9 @@ afterEach(() => {
 describe('public services', () => {
   it('serves a cacheable catalog with CORS and separates checkout upsells', async () => {
     const service = {
-      id: 'carpet',
-      name: 'Carpet cleaning',
+      id: 'a6994150-dfb5-4bf9-822b-40b0511a0539',
+      name: 'Regular Size Room (100 to 200 Sqft)',
+      base_price: 50,
       category: 'Carpet Cleaning',
     }
     const upsell = {
@@ -59,10 +60,10 @@ describe('public services', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
     expect(response.headers.get('Cache-Control')).toBe(
-      'public, s-maxage=300, stale-while-revalidate=600',
+      'public, max-age=0, s-maxage=60, must-revalidate',
     )
     expect(await response.json()).toEqual({
-      services: [service],
+      services: [{ ...service, scheduling_unit_value: 46 }],
       checkoutUpsells: [upsell],
     })
   })

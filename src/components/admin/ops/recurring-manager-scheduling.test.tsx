@@ -167,6 +167,7 @@ beforeEach(() => {
   )
 })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -383,6 +384,8 @@ describe('flexible recurring schedule review', () => {
     'rule date',
     'mode',
   ])('invalidates the preview when %s changes', async (field) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'))
     await openForm()
     await userEvent.click(preview())
     await screen.findByText('All 2 reviewed visits are clear')

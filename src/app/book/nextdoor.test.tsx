@@ -83,6 +83,7 @@ it('shows the public code saving and $265 before confirmation, without booking',
   fireEvent.change(screen.getAllByRole('combobox')[0], {
     target: { value: 'nextdoor' },
   })
+  fireEvent.click(screen.getByRole('radio', { name: /^No/i }))
   fireEvent.click(screen.getByRole('button', { name: 'Review →' }))
   fireEvent.change(screen.getByPlaceholderText('ENTER CODE'), {
     target: { value: 'NEXTDOOR35' },
