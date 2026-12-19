@@ -74,6 +74,7 @@ export type CreateAiStyleBookingInput = {
   approve_alternate_offer?: boolean
   /** Customer explicitly agreed to pay the booking minimum even when catalog lines price lower. */
   accepted_minimum_charge?: boolean
+  expects_gift_card?: boolean
   /** Staff member to assign this appointment to. */
   assigned_staff_user_id?: string | null
   /** Validate and calculate the exact booking without writing any records. */
@@ -677,6 +678,9 @@ export async function createAiStyleBooking(
       status: appointmentStatus,
       payment_status: 'unpaid',
       quoted_total: total,
+      ...(input.expects_gift_card !== undefined && {
+        expects_gift_card: input.expects_gift_card,
+      }),
       booking_channel: bookingChannel,
       source: sourceLabel,
       ...leadSourceUpdatePayload(resolvedLeadSource.source),

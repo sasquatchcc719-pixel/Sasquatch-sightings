@@ -52,6 +52,9 @@ export async function commitPlannedBooking(
     total: planned.total,
     line_items: planned.line_items,
     lead_source: planned.lead_source,
+    ...(bookingInput.expects_gift_card !== undefined && {
+      expects_gift_card: bookingInput.expects_gift_card,
+    }),
     sync_status: bookingInput.sync_quickbooks
       ? getQuickBooksSyncStatus()
       : 'held',
@@ -291,6 +294,9 @@ export async function commitPlannedBooking(
     subtotal: result.subtotal,
     discount_applied: result.discount_applied,
     total: result.total,
+    ...(bookingInput.expects_gift_card !== undefined && {
+      expects_gift_card: bookingInput.expects_gift_card,
+    }),
     customer_notification_requested: Boolean(bookingInput.notify_customer),
     internal_notifications_requested: Boolean(bookingInput.notify_internal),
     quickbooks_sync_requested: Boolean(bookingInput.sync_quickbooks),

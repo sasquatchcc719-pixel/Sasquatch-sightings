@@ -17,6 +17,21 @@ describe('API v1 resource serialization', () => {
     expect(estimateStatus('converted')).toBe('accepted')
   })
 
+  it('exposes gift card intent independently of payment status', () => {
+    const appointment = {
+      id: 'appointment-id',
+      status: 'confirmed',
+      invoices: [{ total: '255.00', payment_status: 'unpaid' }],
+    }
+
+    expect(
+      serializeAppointmentDetail({ ...appointment, expects_gift_card: true }),
+    ).toMatchObject({ expects_gift_card: true, payment_status: 'unpaid' })
+    expect(serializeAppointmentDetail(appointment)).toMatchObject({
+      expects_gift_card: false,
+    })
+  })
+
   it('returns the invoice total when available and keeps Denver time semantics', () => {
     const serialized = serializeAppointmentDetail({
       id: 'appointment-id',

@@ -585,6 +585,24 @@ describe('live residential phone booking', () => {
       }),
     )
   })
+  it('records the expected gift card without changing the accepted amount', async () => {
+    deps.commit.mockResolvedValue({ ...receipt, expects_gift_card: true })
+
+    expect(
+      await runPhoneTool(
+        'phone_book_service',
+        { ...agreed, expects_gift_card: true },
+        live,
+      ),
+    ).toMatchObject({ status: 'booked', total: 378, expects_gift_card: true })
+    expect(deps.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ expects_gift_card: true }),
+      expect.objectContaining({ total: 378 }),
+      null,
+      expect.anything(),
+    )
+  })
+
   it.each([
     ['private test', agreed, ctx],
     ['unconfirmed total', { ...agreed, confirmed_total: 300 }, live],

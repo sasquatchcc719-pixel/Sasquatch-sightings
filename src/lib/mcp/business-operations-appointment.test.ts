@@ -21,6 +21,7 @@ vi.mock('@/lib/ops/reactivation-campaign', () => ({
 import {
   executePreparedAction,
   previewAppointmentCreate,
+  previewAppointmentUpdate,
 } from './business-operations'
 
 const actor = {
@@ -106,7 +107,7 @@ class Query {
 
   constructor(
     private readonly table: string,
-    private readonly state: { action: Action | null },
+    private readonly state: { action: Action | null; appointment: Action },
   ) {}
 
   select() {
@@ -127,6 +128,9 @@ class Query {
     return this
   }
   maybeSingle() {
+    if (this.table === 'ops_appointments') {
+      return Promise.resolve({ data: this.state.appointment, error: null })
+    }
     if (this.table !== 'mcp_action_previews') {
       return Promise.resolve({ data: null, error: null })
     }
@@ -140,6 +144,10 @@ class Query {
     return Promise.resolve({ data: this.state.action, error: null })
   }
   single() {
+    if (this.table === 'ops_appointments' && this.updated) {
+      Object.assign(this.state.appointment, this.updated)
+      return Promise.resolve({ data: this.state.appointment, error: null })
+    }
     if (this.table !== 'mcp_action_previews' || !this.inserted) {
       throw new Error('Unexpected single()')
     }
@@ -164,6 +172,18 @@ function fixture(totals = { subtotal: 340, discount_applied: 0, total: 340 }) {
   const state = {
     action: null as Action | null,
     rpcPlan: null as Action | null,
+    appointment: {
+      id: '70000000-0000-4000-8000-000000000001',
+      kind: 'service',
+      appointment_date: '2026-11-05',
+      start_time: '15:00:00',
+      end_time: '17:00:00',
+      assigned_staff_user_id: lsaPlan.assigned_staff_user_id,
+      internal_notes: null,
+      status: 'booked',
+      expects_gift_card: false,
+      updated_at: '2026-10-05T12:00:00.000Z',
+    },
   }
   return {
     state,
@@ -268,7 +288,78 @@ describe('MCP LSA appointment confirmation', () => {
     expect(result).toMatchObject({ subtotal: 340, total: 340 })
   })
 
-  it('keeps a default $230 preview, execution plan, and invoice total at $230', async () => {
+  it.each([true, false])(
+    'can set gift card intent to %s without moving a scheduled appointment',
+    async (expectsGiftCard) => {
+      const { client, state } = fixture()
+      state.appointment.expects_gift_card = !expectsGiftCard
+
+      const preview = await previewAppointmentUpdate(
+        {
+          appointment_id: state.appointment.id,
+          expects_gift_card: expectsGiftCard,
+          idempotency_key: 'set-gift-card-payment-plan',
+        },
+        actor,
+        client as never,
+      )
+      expect(preview.preview).toMatchObject({
+        before: { expects_gift_card: !expectsGiftCard },
+        after: { expects_gift_card: expectsGiftCard },
+      })
+
+      const result = await executePreparedAction(
+        {
+          confirmation_id: preview.confirmation_id,
+          confirmed: true,
+          expected_action_type: 'appointment.update',
+        },
+        actor,
+        client as never,
+      )
+      expect(result).toMatchObject({
+        appointment: {
+          expects_gift_card: expectsGiftCard,
+          appointment_date: '2026-11-05',
+          start_time: '15:00:00',
+          end_time: '17:00:00',
+        },
+      })
+    },
+  )
+
+  it('keeps the gift card flag when an unrelated appointment edit omits it', async () => {
+    const { client, state } = fixture()
+    state.appointment.expects_gift_card = true
+
+    const preview = await previewAppointmentUpdate(
+      {
+        appointment_id: state.appointment.id,
+        internal_notes: 'Park on the side street.',
+        idempotency_key: 'edit-notes-only',
+      },
+      actor,
+      client as never,
+    )
+    expect(preview.preview).toMatchObject({
+      before: { expects_gift_card: true },
+      after: { expects_gift_card: true },
+    })
+
+    const result = await executePreparedAction(
+      {
+        confirmation_id: preview.confirmation_id,
+        confirmed: true,
+        expected_action_type: 'appointment.update',
+      },
+      actor,
+      client as never,
+    )
+    expect(result).toMatchObject({ appointment: { expects_gift_card: true } })
+    expect(state.appointment.internal_notes).toBe('Park on the side street.')
+  })
+
+  it('keeps a $230 invoice total when the booked customer plans to use a gift card', async () => {
     mocks.booking.mockResolvedValue(standardPlan)
     const { client, state } = fixture({
       subtotal: 230,
@@ -302,6 +393,7 @@ describe('MCP LSA appointment confirmation', () => {
         notify_customer: false,
         notify_internal: false,
         sync_quickbooks: false,
+        expects_gift_card: true,
         idempotency_key: 'synthetic-standard-booking',
       },
       actor,
@@ -309,6 +401,7 @@ describe('MCP LSA appointment confirmation', () => {
     )
 
     expect(preview.preview).toMatchObject({
+      expects_gift_card: true,
       subtotal: 230,
       discount: 0,
       total: 230,
@@ -326,12 +419,14 @@ describe('MCP LSA appointment confirmation', () => {
 
     expect(mocks.booking).toHaveBeenCalledTimes(2)
     expect(state.rpcPlan).toMatchObject({
+      expects_gift_card: true,
       subtotal: 230,
       discount_applied: 0,
       total: 230,
       line_items: standardPlan.line_items,
     })
     expect(result).toMatchObject({
+      expects_gift_card: true,
       invoice_id: '80000000-0000-4000-8000-000000000001',
       subtotal: 230,
       discount_applied: 0,

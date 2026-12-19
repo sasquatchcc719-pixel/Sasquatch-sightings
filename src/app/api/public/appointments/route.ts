@@ -744,6 +744,9 @@ export async function POST(request: NextRequest) {
             ? 'business_card'
             : 'website',
         source: 'website',
+        ...(body.appointment?.expects_gift_card === true
+          ? { expects_gift_card: true }
+          : {}),
         ...leadSourceUpdatePayload(normalizedLeadSource.source),
         kind: 'service',
         assigned_staff_user_id: assignedStaffUserId,

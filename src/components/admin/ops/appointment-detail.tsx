@@ -49,6 +49,7 @@ type AppointmentDetail = JobTimeFields & {
   assigned_staff_user_id: string | null
   service_concern_id?: string | null
   internal_notes: string | null
+  expects_gift_card: boolean
   quoted_total: number
   lead_source: string | null
   lead_source_key: string | null
@@ -164,6 +165,7 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
     status: 'booked',
     payment_status: 'unpaid',
     internal_notes: '',
+    expects_gift_card: false,
     lead_source: '',
     lead_source_key: '',
     lead_source_detail: '',
@@ -222,6 +224,7 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
           status: result.appointment.status,
           payment_status: result.appointment.payment_status,
           internal_notes: result.appointment.internal_notes || '',
+          expects_gift_card: result.appointment.expects_gift_card === true,
           lead_source: result.appointment.lead_source || '',
           lead_source_key:
             result.appointment.lead_source_key ||
@@ -456,6 +459,7 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
     setError(null)
     setSaveMessage(null)
     try {
+      const { expects_gift_card: expectsGiftCard, ...jobDetails } = form
       const startM = timeToMinutes(form.start_time)
       const endM = timeToMinutes(form.end_time)
       if (endM <= startM) {
@@ -469,7 +473,10 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            ...form,
+            ...jobDetails,
+            ...(expectsGiftCard !== (appointment?.expects_gift_card === true)
+              ? { expects_gift_card: expectsGiftCard }
+              : {}),
             assigned_staff_user_id: form.assigned_staff_user_id || null,
             allow_conflict: canOverrideConflict && allowConflict,
             notify_customer_on_reschedule: true,
@@ -970,6 +977,20 @@ export function AppointmentDetail({ appointmentId }: AppointmentDetailProps) {
                 />
               </div>
             ) : null}
+            <label className="flex cursor-pointer items-center gap-2 text-sm md:col-span-2">
+              <input
+                type="checkbox"
+                checked={form.expects_gift_card}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    expects_gift_card: event.target.checked,
+                  }))
+                }
+                className="size-4 accent-emerald-700"
+              />
+              Paying with a gift card
+            </label>
             <div className="md:col-span-2">
               <Label htmlFor="job-notes">Internal Notes</Label>
               <Textarea

@@ -37,6 +37,13 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       requests.push({ url, method: init?.method || 'GET' })
       if (url === '/api/public/services') return Response.json({ services })
+      if (url === '/api/book') {
+        return Response.json({
+          confirmation_number: 'TEST-BOOKING',
+          total: 180,
+          discount_applied: 0,
+        })
+      }
       if (url.startsWith('/api/public/availability?date=')) {
         return Response.json({
           slots: [{ start_time: '09:00', end_time: '11:00', label: '9:00 AM' }],
@@ -150,4 +157,63 @@ describe('YouTube lead source', () => {
       }
     },
   )
+})
+
+it('sends gift card intent from the booking review checkbox', async () => {
+  render(<BookPage />)
+  const carpet = await screen.findByRole('button', {
+    name: 'Standard Carpet Cleaning 1 service',
+  })
+  const section = carpet.parentElement!
+  fireEvent.click(within(section).getByRole('button', { name: 'Add' }))
+  fireEvent.click(within(section).getByRole('button', { name: 'Add one more' }))
+  fireEvent.click(within(section).getByRole('button', { name: 'Add one more' }))
+  fireEvent.click(screen.getByRole('button', { name: /Select Date/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+  const now = new Date()
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 10)
+  const day = screen.getByRole('button', {
+    name: nextMonth.getDay() === 0 ? '11' : '10',
+  })
+  await waitFor(() => expect(day).toBeEnabled())
+  fireEvent.click(day)
+  fireEvent.click(await screen.findByRole('button', { name: '9:00 AM' }))
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+
+  for (const [placeholder, value] of [
+    ['John', 'Test'],
+    ['Smith', 'Customer'],
+    ['john@example.com', 'customer@example.test'],
+    ['(719) 555-0123', '7195550123'],
+    ['Street address *', '123 Test Street'],
+    ['City *', 'Monument'],
+    ['ZIP *', '80132'],
+  ]) {
+    fireEvent.change(screen.getByPlaceholderText(placeholder), {
+      target: { value },
+    })
+  }
+  fireEvent.click(screen.getByRole('radio', { name: /^No/i }))
+  fireEvent.change(
+    screen.getByRole('option', { name: 'YouTube' }).closest('select')!,
+    {
+      target: { value: 'youtube' },
+    },
+  )
+  fireEvent.click(screen.getByRole('button', { name: /Review/ }))
+  const checkbox = screen.getByRole('checkbox', {
+    name: /Paying with a gift card/,
+  })
+  expect(checkbox).not.toBeChecked()
+  fireEvent.click(checkbox)
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Booking' }))
+
+  await waitFor(() => {
+    const request = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => url === '/api/book')
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      appointment: { expects_gift_card: true },
+    })
+  })
 })

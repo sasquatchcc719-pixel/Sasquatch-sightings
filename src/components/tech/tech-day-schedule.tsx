@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { CalendarDays, DollarSign, MapPin } from 'lucide-react'
+import { CalendarDays, DollarSign, Gift, MapPin } from 'lucide-react'
 import type { TechCalendarEvent } from '@/lib/tech/calendar-events'
 import type { TechAppointment } from '@/lib/tech/appointments'
 import {
@@ -57,7 +57,13 @@ function JobContent({ appointment }: { appointment: TechAppointment }) {
         <h2 className="min-w-0 truncate font-semibold">
           {appointment.businessName || appointment.customerName}
         </h2>
-        <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold capitalize">
+        {appointment.expectsGiftCard && appointment.paymentStatus !== 'paid' ? (
+          <span title="Gift card expected" className="shrink-0 text-emerald-200">
+            <Gift className="size-4" aria-hidden="true" />
+            <span className="sr-only">Gift card expected</span>
+          </span>
+        ) : null}
+        <span className="ml-auto shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold capitalize">
           {appointment.status.replaceAll('_', ' ')}
         </span>
       </div>

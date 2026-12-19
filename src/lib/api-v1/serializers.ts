@@ -121,6 +121,7 @@ export function serializeAppointmentDetail(row: JsonRecord) {
     ),
     visit_type: row.visit_type,
     payment_status: invoice?.payment_status ?? row.payment_status,
+    expects_gift_card: row.expects_gift_card === true,
   }
 }
 

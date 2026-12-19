@@ -22,6 +22,7 @@ const appointment: TechAppointment = {
   customerPhone: null,
   customerEmail: null,
   internalNotes: null,
+  expectsGiftCard: false,
   hidePricing: false,
   photos: [],
   fiberChecks: [],
@@ -87,4 +88,17 @@ describe('technician schedule events', () => {
     expect(job).toHaveStyle({ left: '50%' })
     expect(job).toHaveAttribute('href', '/tech/jobs/job')
   })
+})
+
+it('shows the gift card reminder on the job until it is paid', () => {
+  const flagged = { ...appointment, expectsGiftCard: true }
+  const { rerender } = render(<TechDaySchedule appointments={[flagged]} />)
+  expect(
+    screen.getByRole('link', { name: /Gift card expected/ }),
+  ).toHaveAttribute('href', '/tech/jobs/job')
+
+  rerender(
+    <TechDaySchedule appointments={[{ ...flagged, paymentStatus: 'paid' }]} />,
+  )
+  expect(screen.queryByText('Gift card expected')).not.toBeInTheDocument()
 })

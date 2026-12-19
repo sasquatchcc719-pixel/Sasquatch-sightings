@@ -144,6 +144,12 @@ const bookingSchema = appointmentSchema.extend({
       'Set false for normal quotes. True only when a minimum adjustment applied and the caller explicitly accepted it.',
     ),
   customer_confirmed: z.boolean(),
+  expects_gift_card: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set true if the caller says they plan to use a gift card at checkout. Do not collect the number or apply it to the quote.',
+    ),
 })
 // The model may omit these fields only when the server can bind both saved IDs.
 const newContactDetails = bookingSchema.pick({
@@ -187,7 +193,11 @@ const liveBookingSchema = contactSchema.extend({
     ),
 })
 const measurementSchema = contactSchema
-  .omit({ accepted_minimum_charge: true, service: true })
+  .omit({
+    accepted_minimum_charge: true,
+    service: true,
+    expects_gift_card: true,
+  })
   .extend({
     ...newContactDetails.shape,
     visit_type: z.literal('commercial_measurement'),
@@ -652,7 +662,7 @@ async function checkOrBook(
     const saved = await db
       .from('ops_appointments')
       .select(
-        'id,status,parked_at,appointment_date,start_time,quoted_total,phone_assistant_request_hash',
+        'id,status,parked_at,appointment_date,start_time,quoted_total,phone_assistant_request_hash,expects_gift_card',
       )
       .eq('phone_assistant_call_sid', ctx.callSid)
       .maybeSingle()
@@ -678,6 +688,9 @@ async function checkOrBook(
         date: row.appointment_date,
         time: row.start_time.slice(0, 5),
         total: Number(row.quoted_total),
+        ...(input.expects_gift_card !== undefined && {
+          expects_gift_card: row.expects_gift_card === true,
+        }),
       }
     }
     const snapshot = await db.rpc('phone_booking_calendar_version', {
@@ -737,6 +750,9 @@ async function checkOrBook(
       actor_label: live ? 'Harry' : 'After-hours phone preview',
       admin_heading: live ? 'Harry phone booking' : 'Private preview',
       accepted_minimum_charge: input.accepted_minimum_charge,
+      ...(input.expects_gift_card !== undefined && {
+        expects_gift_card: input.expects_gift_card,
+      }),
       notify_internal: Boolean(live),
       notify_customer: Boolean(live),
       sync_quickbooks: Boolean(live),
@@ -803,6 +819,10 @@ async function checkOrBook(
         date: result.appointment_date,
         time: result.start_time.slice(0, 5),
         total: Number(result.total),
+        ...('expects_gift_card' in result &&
+          result.expects_gift_card !== undefined && {
+            expects_gift_card: result.expects_gift_card,
+          }),
       }
     }
   }
@@ -813,6 +833,9 @@ async function checkOrBook(
     date: input.appointment_date,
     time: input.start_time,
     quote: available.quote,
+    ...(input.expects_gift_card !== undefined && {
+      expects_gift_card: input.expects_gift_card,
+    }),
     message:
       'This is a test only. No appointment or invoice was created and no confirmation was sent.',
   }

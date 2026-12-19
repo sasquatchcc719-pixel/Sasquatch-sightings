@@ -70,6 +70,14 @@ function baseAppointment(overrides: Record<string, unknown> = {}) {
   }
 }
 
+it('passes gift card intent to techs and treats older jobs as unchecked', () => {
+  expect(mapTechAppointment(baseAppointment()).expectsGiftCard).toBe(false)
+  expect(
+    mapTechAppointment(baseAppointment({ expects_gift_card: true }))
+      .expectsGiftCard,
+  ).toBe(true)
+})
+
 describe('tech appointment pricing redaction', () => {
   it('keeps pricing for standard jobs', () => {
     const row = baseAppointment()

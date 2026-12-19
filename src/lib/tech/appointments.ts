@@ -73,6 +73,7 @@ export type TechAppointment = {
     longitude: number | null
   } | null
   internalNotes: string | null
+  expectsGiftCard: boolean
   hidePricing: boolean
   quotedTotal: number | null
   invoice: {
@@ -120,6 +121,7 @@ const TECH_APPOINTMENT_SELECT = `
   payment_status,
   quoted_total,
   internal_notes,
+  expects_gift_card,
   assigned_staff_user_id,
   recurring_template_id,
   service_concern_id,
@@ -444,6 +446,7 @@ export function mapTechAppointment(
         }
       : null,
     internalNotes: row.internal_notes ? String(row.internal_notes) : null,
+    expectsGiftCard: row.expects_gift_card === true,
     hidePricing,
     quotedTotal: hidePricing ? null : Number(row.quoted_total || 0),
     invoice: invoice

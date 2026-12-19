@@ -322,6 +322,29 @@ describe('public NEXTDOOR35 booking and stored invoice fixture', () => {
         }),
       )
   })
+  it('records gift card intent without changing the public booking price or payment status', async () => {
+    const response = await POST(
+      req(300, {
+        promo_code: null,
+        appointment: {
+          appointment_date: '2030-01-10',
+          start_time: '10:00',
+          expects_gift_card: true,
+        },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(state.appointments[0]).toMatchObject({
+      expects_gift_card: true,
+      quoted_total: 300,
+      payment_status: 'unpaid',
+    })
+    expect(state.invoices[0]).toMatchObject({
+      total: 300,
+      status: 'draft',
+    })
+  })
+
   it('rechecks the requested start against the total job and returns a recoverable conflict', async () => {
     state.staffSlots.mockResolvedValueOnce(null)
     const r = await POST(req(400))

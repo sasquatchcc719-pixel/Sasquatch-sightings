@@ -1368,6 +1368,7 @@ export async function previewAppointmentCreate(
     notify_customer: boolean
     notify_internal: boolean
     sync_quickbooks: boolean
+    expects_gift_card?: boolean
     idempotency_key: string
   },
   actor: McpActor,
@@ -1402,6 +1403,9 @@ export async function previewAppointmentCreate(
     notify_customer: input.notify_customer,
     notify_internal: input.notify_internal,
     sync_quickbooks: input.sync_quickbooks,
+    ...(input.expects_gift_card !== undefined && {
+      expects_gift_card: input.expects_gift_card,
+    }),
   }
   const planned = await createAiStyleBooking({
     ...bookingInput,
@@ -1440,6 +1444,9 @@ export async function previewAppointmentCreate(
         notify_customer: bookingInput.notify_customer,
         notify_internal: bookingInput.notify_internal,
         sync_quickbooks: bookingInput.sync_quickbooks,
+        ...(bookingInput.expects_gift_card !== undefined && {
+          expects_gift_card: bookingInput.expects_gift_card,
+        }),
       },
       expected_plan: planned,
       required_scopes: requiredScopes,
@@ -1460,6 +1467,7 @@ export async function previewAppointmentCreate(
       discount: planned.discount_applied,
       discount_metadata: planned.discount_metadata || null,
       total: planned.total,
+      expects_gift_card: bookingInput.expects_gift_card ?? false,
       effects: [
         'Creates or reuses the customer and service address.',
         'Creates a booked service appointment and draft invoice.',
@@ -1773,6 +1781,7 @@ export async function previewAppointmentUpdate(
     start_time?: string
     assigned_staff_user_id?: string | null
     internal_notes?: string | null
+    expects_gift_card?: boolean
     cancel?: boolean
     park_on_cancel?: boolean
     notify_customer?: boolean
@@ -1798,6 +1807,7 @@ export async function previewAppointmentUpdate(
   if (!appointment || appointment.kind === 'estimate') {
     throw new Error('Service appointment not found')
   }
+  const currentExpectsGiftCard = appointment.expects_gift_card === true
   const next = {
     appointment_date: input.appointment_date || appointment.appointment_date,
     start_time: input.start_time || String(appointment.start_time).slice(0, 5),
@@ -1809,6 +1819,9 @@ export async function previewAppointmentUpdate(
       input.internal_notes === undefined
         ? appointment.internal_notes
         : input.internal_notes,
+    ...(input.expects_gift_card !== undefined && {
+      expects_gift_card: input.expects_gift_card,
+    }),
     status: input.cancel ? 'cancelled' : appointment.status,
   }
   const scheduleChanged =
@@ -1839,7 +1852,9 @@ export async function previewAppointmentUpdate(
         ? 'Cancel appointment'
         : scheduleChanged
           ? 'Reschedule or reassign appointment'
-          : 'Update appointment notes',
+          : input.expects_gift_card !== undefined
+            ? 'Update appointment details'
+            : 'Update appointment notes',
       appointment_id: appointment.id,
       customer,
       address,
@@ -1850,8 +1865,12 @@ export async function previewAppointmentUpdate(
         assigned_staff_user_id: appointment.assigned_staff_user_id,
         status: appointment.status,
         internal_notes: appointment.internal_notes,
+        expects_gift_card: currentExpectsGiftCard,
       },
-      after: next,
+      after: {
+        ...next,
+        expects_gift_card: next.expects_gift_card ?? currentExpectsGiftCard,
+      },
       effects: input.cancel
         ? [
             input.park_on_cancel === false
@@ -2602,6 +2621,9 @@ async function executeAppointmentUpdate(
       end_time: nextEnd,
       assigned_staff_user_id: staffId || null,
       internal_notes: payload.internal_notes || null,
+      ...(typeof payload.expects_gift_card === 'boolean' && {
+        expects_gift_card: payload.expects_gift_card,
+      }),
       status: nextStatus,
       ...(payload.cancel && payload.park_on_cancel ? { parked_at: now } : {}),
       updated_at: now,
@@ -2609,7 +2631,7 @@ async function executeAppointmentUpdate(
     .eq('id', payload.appointment_id)
     .eq('updated_at', current.updated_at)
     .select(
-      'id, appointment_date, start_time, end_time, assigned_staff_user_id, status, updated_at',
+      'id, appointment_date, start_time, end_time, assigned_staff_user_id, status, expects_gift_card, updated_at',
     )
     .single()
   if (updateError) throw updateError

@@ -337,6 +337,15 @@ export async function PATCH(
     const body = jobTimes
       ? { status: 'completed', skip_customer_communications: true }
       : submitted
+    if (
+      body.expects_gift_card !== undefined &&
+      typeof body.expects_gift_card !== 'boolean'
+    ) {
+      return NextResponse.json(
+        { error: 'Gift card intent must be true or false' },
+        { status: 400 },
+      )
+    }
     const allowConflict = body.allow_conflict === true
     if (allowConflict && !['admin', 'owner'].includes(String(access.role))) {
       return NextResponse.json(
@@ -644,6 +653,9 @@ export async function PATCH(
       end_time: nextEndDb,
       status: nextStatus,
       payment_status: nextPaymentStatus,
+      ...(body.expects_gift_card === undefined
+        ? {}
+        : { expects_gift_card: body.expects_gift_card }),
       // Giving a parked job a date puts it back on the schedule.
       ...(body.appointment_date || nextStatus === 'booked'
         ? { parked_at: null }

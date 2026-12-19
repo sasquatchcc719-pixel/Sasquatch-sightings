@@ -648,6 +648,7 @@ export default function BookPage() {
     notes: '',
   })
 
+  const [expectsGiftCard, setExpectsGiftCard] = useState(false)
   const [couponTextChoice, setCouponTextChoice] =
     useState<BookingCouponTextChoice | null>(null)
 
@@ -856,6 +857,7 @@ export default function BookPage() {
         start_time: selectedSlot!.start_time,
         lead_source_key: form.lead_source.trim(),
         lead_source_detail: form.lead_source_detail.trim() || undefined,
+        ...(expectsGiftCard ? { expects_gift_card: true } : {}),
       },
       line_items: lineItems,
       promo_code: promoCode.trim() || undefined,
@@ -1486,6 +1488,21 @@ export default function BookPage() {
                   </div>
                 </div>
 
+                <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-sm text-gray-800 shadow-sm">
+                  <input
+                    type="checkbox"
+                    checked={expectsGiftCard}
+                    onChange={(event) => setExpectsGiftCard(event.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 accent-green-700"
+                  />
+                  <span>
+                    <span className="block font-semibold">Paying with a gift card</span>
+                    <span className="mt-1 block text-xs text-gray-600">
+                      Have your gift card ready when you pay after the cleaning.
+                    </span>
+                  </span>
+                </label>
+
                 {/* Promo code */}
                 <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                   <p className="mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase">
@@ -1529,8 +1546,8 @@ export default function BookPage() {
                   </svg>
                   <p className="text-xs leading-relaxed text-amber-800">
                     Payment is collected on the day of service. We accept cash,
-                    card, Venmo, or CashApp. No payment is required to confirm
-                    your booking.
+                    card, Sasquatch gift cards, Venmo, or CashApp. No payment is
+                    required to confirm your booking.
                   </p>
                 </div>
 

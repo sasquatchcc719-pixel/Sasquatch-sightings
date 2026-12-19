@@ -397,6 +397,7 @@ export function NewJobWorkspace() {
     start_time: '09:00',
     assigned_staff_user_id: '',
     internal_notes: '',
+    expects_gift_card: false,
   })
 
   const [discount, setDiscount] = useState('0')
@@ -2291,6 +2292,20 @@ export function NewJobWorkspace() {
                     />
                   </div>
                 ) : null}
+                <label className="flex cursor-pointer items-center gap-2 text-sm md:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={appointmentForm.expects_gift_card}
+                    onChange={(event) =>
+                      setAppointmentForm((current) => ({
+                        ...current,
+                        expects_gift_card: event.target.checked,
+                      }))
+                    }
+                    className="size-4 accent-emerald-700"
+                  />
+                  Paying with a gift card
+                </label>
                 <div className="md:col-span-2">
                   <Label htmlFor="internal-notes">Internal Notes</Label>
                   <Textarea

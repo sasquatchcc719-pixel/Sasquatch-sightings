@@ -592,6 +592,9 @@ export async function POST(request: NextRequest) {
           body.appointment?.assigned_staff_user_id || null,
         booking_channel: bookingChannel,
         source: body.appointment?.source || 'internal',
+        ...(body.appointment?.expects_gift_card === true
+          ? { expects_gift_card: true }
+          : {}),
         ...leadSourcePayload,
         partner_id: attributedPartnerId,
         status: 'booked',

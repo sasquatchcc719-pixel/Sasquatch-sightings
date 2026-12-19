@@ -104,6 +104,7 @@ export const appointmentDetailSchema = appointmentSummarySchema.extend({
   visit_type: nullableString,
   pending_reschedule: pendingRescheduleSchema.nullable(),
   payment_status: nullableString,
+  expects_gift_card: z.boolean().optional(),
 })
 
 export const estimateSummarySchema = z

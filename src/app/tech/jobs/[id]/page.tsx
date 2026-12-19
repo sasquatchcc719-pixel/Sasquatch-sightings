@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Gift } from 'lucide-react'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { getTechAppointmentForAccess } from '@/lib/tech/appointments'
@@ -33,6 +33,12 @@ export default async function TechJobPage({
         <ArrowLeft className="h-4 w-4" />
         Back to today
       </Link>
+      {appointment.expectsGiftCard && appointment.paymentStatus !== 'paid' ? (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-950 px-4 py-3 text-sm font-semibold text-emerald-100">
+          <Gift aria-hidden="true" className="size-5 shrink-0" />
+          Gift card expected at checkout
+        </div>
+      ) : null}
       {/*
         A water loss gets the water-loss screen, not the carpet invoice.
 

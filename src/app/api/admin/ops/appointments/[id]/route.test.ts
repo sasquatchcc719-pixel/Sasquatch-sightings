@@ -117,6 +117,29 @@ function save(body: Record<string, unknown>) {
   )
 }
 
+describe('gift card intent on appointments', () => {
+  it.each([true, false])(
+    'sets the gift card checkbox to %s without changing payment status',
+    async (value) => {
+      const response = await save({ expects_gift_card: value })
+      expect(response.status).toBe(200)
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expects_gift_card: value,
+          payment_status: 'unpaid',
+        }),
+      )
+    },
+  )
+
+  it('preserves the checkbox when an edit omits it', async () => {
+    expect((await save({ internal_notes: 'Updated note' })).status).toBe(200)
+    expect(mocks.update.mock.calls[0][0]).not.toHaveProperty(
+      'expects_gift_card',
+    )
+  })
+})
+
 describe('appointment technician assignment and admin override', () => {
   it('includes calendar technicians and retains an inactive current assignee', async () => {
     const response = await GET(new NextRequest('https://example.test'), params)

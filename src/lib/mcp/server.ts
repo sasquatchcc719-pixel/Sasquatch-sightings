@@ -522,6 +522,10 @@ const previewAppointmentUpdateInput = z
       .optional(),
     assigned_staff_user_id: z.string().uuid().nullable().optional(),
     internal_notes: z.string().max(8000).nullable().optional(),
+    expects_gift_card: z
+      .boolean()
+      .optional()
+      .describe('Whether the customer plans to use a gift card at checkout.'),
     cancel: z.boolean().default(false),
     park_on_cancel: z.boolean().default(true),
     notify_customer: z.boolean().default(false),
@@ -534,8 +538,12 @@ const previewAppointmentUpdateInput = z
       value.appointment_date !== undefined ||
       value.start_time !== undefined ||
       value.assigned_staff_user_id !== undefined ||
-      value.internal_notes !== undefined,
-    { message: 'Provide a schedule, assignment, note, or cancellation change' },
+      value.internal_notes !== undefined ||
+      value.expects_gift_card !== undefined,
+    {
+      message:
+        'Provide a schedule, assignment, note, gift card plan, or cancellation change',
+    },
   )
 const previewAppointmentCreateInput = z
   .object({
@@ -581,6 +589,12 @@ const previewAppointmentCreateInput = z
     notify_customer: z.boolean().default(false),
     notify_internal: z.boolean().default(true),
     sync_quickbooks: z.boolean().default(true),
+    expects_gift_card: z
+      .boolean()
+      .optional()
+      .describe(
+        'Set true when the customer plans to use a gift card at checkout. The quoted total and payment status stay the same.',
+      ),
     idempotency_key: idempotencyKey,
   })
   .strict()
@@ -933,7 +947,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'get_appointment',
     title: 'Get appointment',
     description:
-      'Get one existing appointment by UUID, including customer, service address, line items, price, technician, America/Denver time window, status, internal notes, visit type, payment status, and any pending reschedule with the exact offer and its state. Read-only.',
+      'Get one existing appointment by UUID, including customer, service address, line items, price, technician, America/Denver time window, status, internal notes, visit type, payment status, whether a gift card is expected, and any pending reschedule with the exact offer and its state. Read-only.',
     inputSchema: getByIdInput,
     outputSchema: appointmentDetailOutputSchema,
     async handler({ id }, extra) {
@@ -1336,7 +1350,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'preview_appointment_create',
     title: 'Preview appointment booking',
     description:
-      'Validate and price a service booking with the existing catalog, service-area, minimum-charge, technician-priority, duration, buffer, and availability rules. Returns the exact appointment, draft-invoice, customer-contact, staff-notification, and QuickBooks effects. Writes nothing.',
+      'Validate and price a service booking with the existing catalog, service-area, minimum-charge, technician-priority, duration, buffer, and availability rules. Returns the exact appointment, draft-invoice, customer-contact, staff-notification, and QuickBooks effects. Include whether the customer plans to use a gift card if they mention it. Writes nothing.',
     inputSchema: previewAppointmentCreateInput,
     outputSchema: actionPreviewOutputSchema,
     annotations: financialActionAnnotations,
@@ -1509,7 +1523,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'preview_appointment_update',
     title: 'Preview appointment change',
     description:
-      'Prepare an exact, expiring preview for a single appointment reschedule, technician reassignment, note edit, or cancellation. Shows before/after values and whether the existing customer communication workflow was requested. Does not change the appointment.',
+      'Prepare an exact, expiring preview for a single appointment reschedule, technician reassignment, note edit, gift card plan, or cancellation. Shows before/after values and whether the existing customer communication workflow was requested. Does not change the appointment.',
     inputSchema: previewAppointmentUpdateInput,
     outputSchema: actionPreviewOutputSchema,
     annotations: stateChangeAnnotations,
@@ -1526,7 +1540,7 @@ const toolDefinitions: ToolDefinition[] = [
     name: 'execute_appointment_update',
     title: 'Execute confirmed appointment change',
     description:
-      'Execute one authorized appointment preview with stale-record protection and live staff-calendar revalidation. A matching direct owner instruction, or the customer’s explicit acceptance of the exact schedule change, is sufficient; do not ask the same question again. Can reschedule, reassign, edit notes, or cancel/park one job. Customer notification sending remains blocked until its route-local senders are extracted into the shared confirmed-action service.',
+      'Execute one authorized appointment preview with stale-record protection and live staff-calendar revalidation. A matching direct owner instruction, or the customer’s explicit acceptance of the exact schedule change, is sufficient; do not ask the same question again. Can reschedule, reassign, edit notes or the gift card plan, or cancel/park one job. Customer notification sending remains blocked until its route-local senders are extracted into the shared confirmed-action service.',
     inputSchema: executeConfirmedActionInput,
     outputSchema: actionExecutionOutputSchema,
     annotations: cancellationAnnotations,
