@@ -1,3 +1,5 @@
+import { invoiceNumberFromSquareGiftNote } from './square-gift-note'
+
 export function formatSquareAmount(
   amount: number | string | null | undefined,
 ): string | null {
@@ -12,7 +14,11 @@ function squareApiBaseUrl(): string {
     : 'https://connect.squareup.com'
 }
 
-type SquareOrderLike = {
+export type SquareOrderLike = {
+  id?: string
+  state?: string
+  location_id?: string
+  tenders?: { id?: string; payment_id?: string }[]
   customer_note?: unknown
   line_items?: unknown
   reference_id?: unknown
@@ -37,6 +43,7 @@ function invoiceNumberFromText(value: unknown): number | null {
 export function extractSquareOrderInvoiceNumber(order: unknown): number | null {
   if (!order || typeof order !== 'object') return null
   const record = order as SquareOrderLike
+  if (isSquareGiftCardPurchase(record)) return null
   const direct =
     invoiceNumberFromText(record.reference_id) ||
     invoiceNumberFromText(record.customer_note)
@@ -53,33 +60,139 @@ export function extractSquareOrderInvoiceNumber(order: unknown): number | null {
   return null
 }
 
-export async function retrieveSquareOrderInvoiceNumber(
-  orderId: string,
-): Promise<number | null> {
+async function squareRead(path: string, body?: object) {
   const accessToken = process.env.SQUARE_ACCESS_TOKEN
-  if (!accessToken) {
-    throw new Error('Square API access is not configured.')
-  }
+  if (!accessToken) throw new Error('Square API access is not configured.')
 
-  const response = await fetch(
-    `${squareApiBaseUrl()}/v2/orders/${encodeURIComponent(orderId)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Square-Version': '2025-04-16',
-      },
+  const response = await fetch(`${squareApiBaseUrl()}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Square-Version': '2025-04-16',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
-  )
-  const result = await response.json().catch(() => null)
-  if (!response.ok) {
-    const detail =
-      result?.errors?.[0]?.detail ||
-      result?.errors?.[0]?.code ||
-      'Square could not retrieve the payment order.'
-    throw new Error(detail)
-  }
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+  })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error('Square could not verify the request.')
+  return response.json()
+}
 
-  return extractSquareOrderInvoiceNumber(result?.order)
+export function isSquareGiftCardPurchase(order: SquareOrderLike): boolean {
+  return (
+    Array.isArray(order.line_items) &&
+    order.line_items.some((item) => item?.item_type === 'GIFT_CARD')
+  )
+}
+
+export function extractSquareGiftInvoiceNumber(
+  order: SquareOrderLike,
+): number | null {
+  const notes = [order.customer_note, order.reference_id]
+  if (Array.isArray(order.line_items)) {
+    notes.push(...order.line_items.map((item) => item?.note))
+  }
+  for (const note of notes) {
+    const invoiceNumber = invoiceNumberFromSquareGiftNote(note)
+    if (invoiceNumber) return invoiceNumber
+  }
+  return null
+}
+
+export async function retrieveSquareOrder(
+  orderId: string,
+): Promise<SquareOrderLike | null> {
+  const result = await squareRead(`/v2/orders/${encodeURIComponent(orderId)}`)
+  return result?.order ?? null
+}
+
+export async function lookupSquareGiftCard(number: string) {
+  const result = await squareRead('/v2/gift-cards/from-gan', { gan: number })
+  const card = result?.gift_card
+  if (!card) return null
+  const balanceCents = card.balance_money?.amount
+  if (
+    !Number.isSafeInteger(balanceCents) ||
+    balanceCents < 0 ||
+    card.balance_money.currency !== 'USD' ||
+    typeof card.state !== 'string'
+  ) {
+    throw new Error('Square did not return a usable gift card balance.')
+  }
+  return {
+    balanceCents,
+    state: card.state as string,
+    lastFour: number.slice(-4),
+  }
+}
+
+export async function verifySquareGiftCardOrder(
+  order: SquareOrderLike,
+  reportedPaymentId: string,
+  invoiceCents: number,
+) {
+  const locationId = process.env.SQUARE_LOCATION_ID
+  if (
+    !locationId ||
+    order.location_id !== locationId ||
+    isSquareGiftCardPurchase(order) ||
+    !order.id
+  )
+    return null
+
+  // Square's payment webhook can arrive before the split order closes.
+  if (order.state === 'OPEN') throw new Error('The Square order is still open.')
+  if (order.state !== 'COMPLETED' || !Array.isArray(order.tenders)) return null
+
+  const paymentIds = order.tenders
+    .map((tender) => tender.payment_id || tender.id || '')
+    .sort()
+  if (
+    paymentIds.length > 10 ||
+    !paymentIds.includes(reportedPaymentId) ||
+    paymentIds.includes('') ||
+    new Set(paymentIds).size !== paymentIds.length
+  )
+    return null
+
+  const payments = await Promise.all(
+    paymentIds.map(async (id) => {
+      const result = await squareRead(`/v2/payments/${encodeURIComponent(id)}`)
+      const payment = result?.payment
+      if (!payment || payment.status === 'APPROVED') {
+        throw new Error('A Square payment is still being confirmed.')
+      }
+      if (
+        payment.id !== id ||
+        payment.order_id !== order.id ||
+        payment.location_id !== locationId ||
+        payment.status !== 'COMPLETED' ||
+        !['CARD', 'CASH'].includes(payment.source_type) ||
+        payment.amount_money?.currency !== 'USD' ||
+        !Number.isSafeInteger(payment.amount_money.amount) ||
+        payment.amount_money.amount <= 0 ||
+        Number(payment.refunded_money?.amount ?? 0) !== 0
+      )
+        return null
+
+      return {
+        id,
+        amount: payment.amount_money.amount as number,
+        gift: payment.card_details?.card?.card_brand === 'SQUARE_GIFT_CARD',
+      }
+    }),
+  )
+
+  if (payments.some((payment) => !payment)) return null
+  const firstGift = payments.find((payment) => payment?.gift)
+  const amountCents = payments.reduce(
+    (total, payment) => total + (payment?.amount ?? 0),
+    0,
+  )
+  if (!firstGift || amountCents !== invoiceCents) return null
+  return { paymentId: firstGift.id, amountCents }
 }
 
 export type SquarePaymentLink = {

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import {
   CalendarDays,
   FilePlus2,
+  Gift,
   Menu,
   Receipt,
   Settings,
@@ -120,6 +121,13 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Invoices',
     description: 'Draft invoices and payment status',
     icon: Receipt,
+  },
+  {
+    href: '/admin/operations/gift-cards',
+    label: 'Gift Cards',
+    description:
+      'Share the checkout page, check balances, and redeem in Square',
+    icon: Gift,
   },
   {
     href: '/admin/operations/communications',

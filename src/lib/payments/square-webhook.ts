@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { invoiceNumberFromSquareGiftNote } from './square-gift-note'
 
 export type CompletedSquarePayment = {
   amountCents: number
@@ -7,6 +8,7 @@ export type CompletedSquarePayment = {
   orderId: string
   paidAt: string
   paymentId: string
+  giftInvoiceNumber?: number
 }
 
 type UnknownRecord = Record<string, unknown>
@@ -69,8 +71,10 @@ export function parseCompletedSquarePayment(
     return null
   }
 
+  const giftInvoiceNumber = invoiceNumberFromSquareGiftNote(payment.note)
   return {
     amountCents,
+    ...(giftInvoiceNumber ? { giftInvoiceNumber } : {}),
     currency: currency.toUpperCase(),
     eventId,
     orderId,

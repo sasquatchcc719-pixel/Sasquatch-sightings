@@ -3,12 +3,13 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 export async function proxy(request: NextRequest) {
   // Machine endpoints authenticate with Authorization bearer credentials.
-  // Keep cookie/session refresh completely outside these namespaces.
+  // Keep cookie/session refresh out of these endpoints and the public gift card page.
   if (
     request.nextUrl.pathname.startsWith('/api/v1/') ||
     request.nextUrl.pathname.startsWith('/api/phone-assistant/') ||
     request.nextUrl.pathname === '/api/twilio/harry-voice' ||
     request.nextUrl.pathname === '/api/integrations/outreach/measurements' ||
+    request.nextUrl.pathname === '/gift-cards' ||
     request.nextUrl.pathname === '/mcp' ||
     request.nextUrl.pathname.startsWith('/mcp/') ||
     request.nextUrl.pathname.startsWith('/.well-known/')

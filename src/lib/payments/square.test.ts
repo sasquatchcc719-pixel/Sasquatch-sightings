@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createSquarePaymentLink,
   extractSquareOrderInvoiceNumber,
-  retrieveSquareOrderInvoiceNumber,
+  lookupSquareGiftCard,
+  retrieveSquareOrder,
+  verifySquareGiftCardOrder,
 } from './square'
 
 describe('Square order invoice correlation', () => {
@@ -32,7 +34,16 @@ describe('Square order invoice correlation', () => {
     ).toBeNull()
   })
 
-  it('retrieves a Square order and returns its invoice number', async () => {
+  it('ignores an invoice number on a gift card purchase', () => {
+    expect(
+      extractSquareOrderInvoiceNumber({
+        customer_note: 'Invoice #18826',
+        line_items: [{ item_type: 'GIFT_CARD' }],
+      }),
+    ).toBeNull()
+  })
+
+  it('retrieves a Square order by its encoded ID', async () => {
     vi.stubEnv('SQUARE_ACCESS_TOKEN', 'test-token')
     vi.stubGlobal(
       'fetch',
@@ -46,9 +57,9 @@ describe('Square order invoice correlation', () => {
       ),
     )
 
-    await expect(retrieveSquareOrderInvoiceNumber('order/id')).resolves.toBe(
-      18826,
-    )
+    await expect(retrieveSquareOrder('order/id')).resolves.toEqual({
+      line_items: [{ note: 'Invoice #18826' }],
+    })
     expect(vi.mocked(fetch).mock.calls[0][0]).toContain('/orders/order%2Fid')
   })
 })
@@ -99,5 +110,95 @@ describe('createSquarePaymentLink', () => {
       orderId: 'square-order-id',
       url: 'https://square.link/u/example',
     })
+  })
+})
+
+describe('Square gift cards', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('returns only the masked card and balance to the caller', async () => {
+    vi.stubEnv('SQUARE_ACCESS_TOKEN', 'test-token')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          gift_card: {
+            gan: '7783320002000000',
+            id: 'gift-id',
+            state: 'ACTIVE',
+            balance_money: { currency: 'USD', amount: 2500 },
+          },
+        }),
+      ),
+    )
+
+    await expect(lookupSquareGiftCard('7783320002000000')).resolves.toEqual({
+      lastFour: '0000',
+      state: 'ACTIVE',
+      balanceCents: 2500,
+    })
+  })
+
+  it('verifies both completed tenders for an invoice and gives every event the same payment ID', async () => {
+    vi.stubEnv('SQUARE_ACCESS_TOKEN', 'test-token')
+    vi.stubEnv('SQUARE_LOCATION_ID', 'location')
+    const order = {
+      id: 'order',
+      state: 'COMPLETED',
+      location_id: 'location',
+      tenders: [{ payment_id: 'visa' }, { payment_id: 'gift' }],
+    }
+
+    let refunded = 0
+    const fetchSquare = vi.fn(async (url: string) => {
+      const id = url.split('/').at(-1)
+      return Response.json({
+        payment: {
+          id,
+          order_id: order.id,
+          location_id: 'location',
+          status: 'COMPLETED',
+          source_type: 'CARD',
+          amount_money: {
+            currency: 'USD',
+            amount: id === 'gift' ? 20000 : 4000,
+          },
+          refunded_money: { amount: refunded },
+          card_details: {
+            card: { card_brand: id === 'gift' ? 'SQUARE_GIFT_CARD' : 'VISA' },
+          },
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchSquare)
+
+    await expect(
+      verifySquareGiftCardOrder(order, 'visa', 24000),
+    ).resolves.toEqual({
+      paymentId: 'gift',
+      amountCents: 24000,
+    })
+    await expect(
+      verifySquareGiftCardOrder(order, 'gift', 24000),
+    ).resolves.toEqual({
+      paymentId: 'gift',
+      amountCents: 24000,
+    })
+    await expect(
+      verifySquareGiftCardOrder(order, 'unrelated', 24000),
+    ).resolves.toBeNull()
+    await expect(
+      verifySquareGiftCardOrder(order, 'gift', 25000),
+    ).resolves.toBeNull()
+    await expect(
+      verifySquareGiftCardOrder({ ...order, state: 'OPEN' }, 'gift', 24000),
+    ).rejects.toThrow('still open')
+    refunded = 10
+    await expect(
+      verifySquareGiftCardOrder(order, 'gift', 24000),
+    ).resolves.toBeNull()
   })
 })

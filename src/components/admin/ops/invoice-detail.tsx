@@ -51,6 +51,7 @@ import { invoiceJobEvidence } from '@/lib/invoice-job-evidence.mjs'
 import { getCurrentLocation, type GpsCoordinates } from '@/lib/image-utils'
 import { dispatchLocation } from '@/lib/ops/daily-dispatch'
 import { formatSquareAmount } from '@/lib/payments/square'
+import { squareGiftCardInvoiceNote } from '@/lib/payments/square-gift-note'
 import {
   CANONICAL_LEAD_SOURCE_OPTIONS,
   PublicLeadSourceOption,
@@ -231,6 +232,7 @@ type OpsAppointment = {
 
 type InvoiceDetail = {
   id: string
+  invoice_number: number | null
   status: string
   payment_status: string
   payment_method: string | null
@@ -2621,6 +2623,31 @@ export function InvoiceDetail({
                     : 'Pending'}
           </span>
         </div>
+
+        {status !== 'paid' &&
+        invoice.payment_status !== 'paid' &&
+        status !== 'void' &&
+        invoice.invoice_number &&
+        Number(invoice.total) > 0 ? (
+          <details className="border-border mb-5 space-y-2 rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+              Redeem a gift card
+            </summary>
+            <p className="text-muted-foreground">
+              After the cleaning, open Square Point of Sale. Ring up the saved
+              invoice total of ${Number(invoice.total).toFixed(2)} as a custom
+              amount and add this note to that line item.
+            </p>
+            <code className="bg-muted block rounded p-2 select-all">
+              {squareGiftCardInvoiceNote(invoice.invoice_number)}
+            </code>
+            <p className="text-muted-foreground">
+              Choose Gift Card and scan the customer’s QR code or enter the card
+              number. If a balance is due, collect it in the same Square sale.
+              Wait for the paid status before closing out the job.
+            </p>
+          </details>
+        ) : null}
 
         {/* Mark as Paid */}
         {status !== 'paid' ? (

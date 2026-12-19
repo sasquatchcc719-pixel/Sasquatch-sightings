@@ -7,7 +7,14 @@ import {
   verifySquareWebhookSignature,
 } from '@/lib/payments/square-webhook'
 import { handleRestorationFinalPayment } from '@/lib/payments/restoration-webhook'
-import { retrieveSquareOrderInvoiceNumber } from '@/lib/payments/square'
+import {
+  extractSquareGiftInvoiceNumber,
+  extractSquareOrderInvoiceNumber,
+  isSquareGiftCardPurchase,
+  retrieveSquareOrder,
+  verifySquareGiftCardOrder,
+  type SquareOrderLike,
+} from '@/lib/payments/square'
 import { sendOneSignalToExternalIds } from '@/lib/onesignal'
 import { sendTelegramNotification } from '@/lib/telegram'
 import { createAdminClient } from '@/supabase/server'
@@ -29,6 +36,8 @@ type InvoiceRow = {
   invoice_number: number | null
   total: number | string | null
   square_payment_id: string | null
+  status: string
+  payment_status: string | null
   square_payment_link_cents: number | null
   ops_appointments?: AppointmentRow | AppointmentRow[] | null
 }
@@ -38,6 +47,8 @@ const INVOICE_SELECT = `
   invoice_number,
   total,
   square_payment_id,
+  status,
+  payment_status,
   square_payment_link_cents,
   ops_appointments (
     id,
@@ -147,7 +158,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
-  const payment = parseCompletedSquarePayment(payload)
+  let payment = parseCompletedSquarePayment(payload)
   if (!payment) {
     return NextResponse.json({ ok: true, ignored: true })
   }
@@ -162,6 +173,8 @@ export async function POST(request: NextRequest) {
 
     if (invoiceError) throw invoiceError
     let data = orderMatchedInvoice
+    let order: SquareOrderLike | null = null
+    let giftInvoiceNumber = payment.giftInvoiceNumber ?? null
     if (!data) {
       const restoration = await handleRestorationFinalPayment(supabase, payment)
       if (restoration.outcome !== 'unmatched') {
@@ -177,9 +190,13 @@ export async function POST(request: NextRequest) {
       // so Sightings cannot store the order id ahead of time. The POS request
       // does include the human invoice number in the order's line-item note;
       // retrieve that server-side and use it as the durable correlation.
-      const invoiceNumber = await retrieveSquareOrderInvoiceNumber(
-        payment.orderId,
-      )
+      order = await retrieveSquareOrder(payment.orderId)
+      if (order && isSquareGiftCardPurchase(order)) {
+        return NextResponse.json({ ok: true, ignored: 'gift_card_purchase' })
+      }
+      const invoiceNumber =
+        extractSquareOrderInvoiceNumber(order) ?? giftInvoiceNumber
+      giftInvoiceNumber ??= order ? extractSquareGiftInvoiceNumber(order) : null
       if (!invoiceNumber) {
         return NextResponse.json({ ok: true, ignored: 'unmatched_order' })
       }
@@ -198,6 +215,31 @@ export async function POST(request: NextRequest) {
     }
 
     const invoice = data as InvoiceRow
+    const invoiceCents = Math.round(Number(invoice.total || 0) * 100)
+    if (giftInvoiceNumber) {
+      if (
+        giftInvoiceNumber !== invoice.invoice_number ||
+        invoice.status === 'void' ||
+        (invoice.payment_status === 'paid' && !invoice.square_payment_id)
+      ) {
+        return NextResponse.json({ ok: true, ignored: 'invoice_unavailable' })
+      }
+      order ??= await retrieveSquareOrder(payment.orderId)
+      if (!order) throw new Error('Square order is not available yet.')
+      const settled = await verifySquareGiftCardOrder(
+        order,
+        payment.paymentId,
+        invoiceCents,
+      )
+      if (!settled) {
+        return NextResponse.json({
+          ok: true,
+          ignored: 'gift_card_payment_unconfirmed',
+        })
+      }
+      payment = { ...payment, ...settled }
+    }
+
     if (
       invoice.square_payment_id &&
       invoice.square_payment_id !== payment.paymentId
@@ -208,8 +250,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: 'already_paid' })
     }
 
-    const invoiceCents = Math.round(Number(invoice.total || 0) * 100)
-    const linkCents = Number(invoice.square_payment_link_cents || 0)
+    const linkCents = giftInvoiceNumber
+      ? 0
+      : Number(invoice.square_payment_link_cents || 0)
     const expectedCents = Math.max(invoiceCents, linkCents)
     if (
       payment.currency !== 'USD' ||
@@ -238,10 +281,23 @@ export async function POST(request: NextRequest) {
       .from('ops_invoices')
       .update(paymentUpdate)
       .eq('id', invoice.id)
-    const { error: updateError } = invoice.square_payment_id
-      ? await updateQuery.eq('square_payment_id', payment.paymentId)
-      : await updateQuery.is('square_payment_id', null)
+      .eq('total', invoice.total ?? 0)
+    if (giftInvoiceNumber) {
+      updateQuery.eq('status', invoice.status)
+      if (invoice.payment_status) {
+        updateQuery.eq('payment_status', invoice.payment_status)
+      } else {
+        updateQuery.is('payment_status', null)
+      }
+    }
+    const guardedUpdate = invoice.square_payment_id
+      ? updateQuery.eq('square_payment_id', payment.paymentId)
+      : updateQuery.is('square_payment_id', null)
+    const { data: saved, error: updateError } = await guardedUpdate
+      .select('id')
+      .maybeSingle()
     if (updateError) throw updateError
+    if (!saved) throw new Error('Invoice changed during payment confirmation.')
 
     const appointment = unwrapRelation(invoice.ops_appointments)
     if (appointment?.id) {
@@ -325,7 +381,9 @@ export async function POST(request: NextRequest) {
           invoice_id: invoice.id,
           payment_id: payment.paymentId,
         },
-        idempotencyKey: squarePaymentPushIdempotencyKey(payment.eventId),
+        idempotencyKey: squarePaymentPushIdempotencyKey(
+          giftInvoiceNumber ? payment.orderId : payment.eventId,
+        ),
         url: `${appOrigin()}/tech`,
       })
       if (!pushResult) {
