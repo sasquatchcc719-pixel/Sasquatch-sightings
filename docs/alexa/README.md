@@ -233,3 +233,11 @@ Compass, direction arrow, anemometer, rain, humidity and sunlight illustrations
 fill their cards as backgrounds; foreground text remains legible. The history
 SVG uses the actual card dimensions and redraws on resize, with larger axes and
 controls, instead of centering a small fixed-aspect plot in a wide card.
+
+### Greenhouse space reserved
+
+Rain, humidity and sunlight share one card with three compact animated icons and
+the existing live readings. Wind keeps its large background animation. A wider
+card labeled **Greenhouse** is intentionally empty until that project is defined;
+it has no sensor integration or sample readings. This is a shared web layout
+change: refresh the browser once, with no Alexa widget reinstall.

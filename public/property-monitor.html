@@ -111,25 +111,31 @@
         <div class="sensor-footer"><span id="windDirection">Direction —</span></div>
       </article>
 
-      <article class="card sensor rain-card">
-        <div class="card-heading"><h2>Rain</h2><span class="sensor-tag blue" id="rainState">—</span></div>
-        <div class="sensor-visual rain-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><ellipse cx="90" cy="106" rx="44" ry="6" fill="#e8f0ef"/><g class="rain-cloud"><path d="M53 64a17 17 0 0 1 1-34 25 25 0 0 1 48-1 19 19 0 1 1 16 35Z" fill="#d5e3df"/><path d="M64 64a16 16 0 0 1 2-31 24 24 0 0 1 41-1 16 16 0 1 1 10 32Z" fill="#e8eeea"/></g><g class="rain-drops" fill="#65989e"><path class="drop drop-1" d="m64 72 3 8a4 4 0 1 1-7 0Z"/><path class="drop drop-2" d="m88 77 3 8a4 4 0 1 1-7 0Z"/><path class="drop drop-3" d="m112 69 3 8a4 4 0 1 1-7 0Z"/></g><ellipse class="rain-ripple" cx="88" cy="105" rx="10" ry="2" fill="none" stroke="#8bafb1"/></svg></div>
-        <p class="metric"><strong id="rainValue">—</strong><span id="rainUnit">in today</span></p>
-        <div class="sensor-footer"><span id="rainRate">Rate —</span><span>Hour <strong id="hourRain">—</strong></span></div>
+      <article class="card conditions-card" aria-label="Rain, humidity and sunlight">
+        <section class="sensor rain-card">
+          <div class="card-heading"><h2>Rain</h2><span class="sensor-tag blue" id="rainState">—</span></div>
+          <div class="sensor-visual rain-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><ellipse cx="90" cy="106" rx="44" ry="6" fill="#e8f0ef"/><g class="rain-cloud"><path d="M53 64a17 17 0 0 1 1-34 25 25 0 0 1 48-1 19 19 0 1 1 16 35Z" fill="#d5e3df"/><path d="M64 64a16 16 0 0 1 2-31 24 24 0 0 1 41-1 16 16 0 1 1 10 32Z" fill="#e8eeea"/></g><g class="rain-drops" fill="#65989e"><path class="drop drop-1" d="m64 72 3 8a4 4 0 1 1-7 0Z"/><path class="drop drop-2" d="m88 77 3 8a4 4 0 1 1-7 0Z"/><path class="drop drop-3" d="m112 69 3 8a4 4 0 1 1-7 0Z"/></g><ellipse class="rain-ripple" cx="88" cy="105" rx="10" ry="2" fill="none" stroke="#8bafb1"/></svg></div>
+          <p class="metric"><strong id="rainValue">—</strong><span id="rainUnit">in today</span></p>
+          <div class="sensor-footer"><span id="rainRate">Rate —</span><span>Hour <strong id="hourRain">—</strong></span></div>
+        </section>
+
+        <section class="sensor humidity-card">
+          <div class="card-heading"><h2>Humidity</h2><span class="sensor-tag">Relative</span></div>
+          <div class="sensor-visual humidity-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><defs><clipPath id="humidityClip"><path d="M90 8C81 29 52 53 52 78a38 38 0 0 0 76 0C128 53 99 29 90 8Z"/></clipPath><linearGradient id="waterFill" x2="0" y2="1"><stop stop-color="#7ea6a0"/><stop offset="1" stop-color="#a8c5b3"/></linearGradient></defs><path d="M90 8C81 29 52 53 52 78a38 38 0 0 0 76 0C128 53 99 29 90 8Z" fill="#edf1e9" stroke="#d5e0d5" stroke-width="1.3"/><g clip-path="url(#humidityClip)"><g id="humidityWater"><path class="water-wave back-wave" d="M5 0Q25-7 45 0T85 0T125 0T165 0T205 0V130H5Z" fill="#c2d4bd"/><path class="water-wave" d="M5 3Q25-4 45 3T85 3T125 3T165 3T205 3V130H5Z" fill="url(#waterFill)"/></g></g><path d="M72 48q-12 13-12 28" stroke="white" stroke-width="4" opacity=".65" fill="none" stroke-linecap="round"/></svg></div>
+          <p class="metric"><strong id="humidityValue">—</strong><span>%</span></p>
+          <div class="sensor-footer"><span>Outdoor sensor</span><span id="humidityNote">Waiting for a reading</span></div>
+        </section>
+
+        <section class="sensor solar-card">
+          <div class="card-heading"><h2>Sunlight</h2><span class="sensor-tag gold" id="solarState">—</span></div>
+          <div class="sensor-visual solar-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><defs><radialGradient id="sunHalo"><stop stop-color="#f0d18a" stop-opacity=".35"/><stop offset="1" stop-color="#f0d18a" stop-opacity="0"/></radialGradient></defs><circle cx="90" cy="64" r="56" fill="url(#sunHalo)" class="sun-halo"/><ellipse cx="90" cy="64" rx="63" ry="21" transform="rotate(-22 90 64)" fill="none" stroke="#e9e3cb"/><g class="sun-rays" stroke="#caab69" stroke-width="2" stroke-linecap="round"><path d="M90 22v8m0 68v8M48 64h8m68 0h8M60 34l6 6m48 48 6 6M60 94l6-6m48-48 6-6"/></g><circle cx="90" cy="64" r="23" fill="#e6cb8f"/><circle cx="84" cy="58" r="17" fill="#eedba9" opacity=".7"/><g class="solar-orbit"><circle cx="31" cy="64" r="3.5" fill="#c7ae72"/></g></svg></div>
+          <p class="metric"><strong id="solarValue">—</strong><span>W/m²</span></p>
+          <div class="sensor-footer"><span>Solar irradiance</span><span>UV index <strong id="uvValue">—</strong></span></div>
+        </section>
       </article>
 
-      <article class="card sensor humidity-card">
-        <div class="card-heading"><h2>Humidity</h2><span class="sensor-tag">Relative</span></div>
-        <div class="sensor-visual humidity-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><defs><clipPath id="humidityClip"><path d="M90 8C81 29 52 53 52 78a38 38 0 0 0 76 0C128 53 99 29 90 8Z"/></clipPath><linearGradient id="waterFill" x2="0" y2="1"><stop stop-color="#7ea6a0"/><stop offset="1" stop-color="#a8c5b3"/></linearGradient></defs><path d="M90 8C81 29 52 53 52 78a38 38 0 0 0 76 0C128 53 99 29 90 8Z" fill="#edf1e9" stroke="#d5e0d5" stroke-width="1.3"/><g clip-path="url(#humidityClip)"><g id="humidityWater"><path class="water-wave back-wave" d="M5 0Q25-7 45 0T85 0T125 0T165 0T205 0V130H5Z" fill="#c2d4bd"/><path class="water-wave" d="M5 3Q25-4 45 3T85 3T125 3T165 3T205 3V130H5Z" fill="url(#waterFill)"/></g></g><path d="M72 48q-12 13-12 28" stroke="white" stroke-width="4" opacity=".65" fill="none" stroke-linecap="round"/></svg></div>
-        <p class="metric"><strong id="humidityValue">—</strong><span>%</span></p>
-        <div class="sensor-footer"><span>Outdoor sensor</span><span id="humidityNote">Waiting for a reading</span></div>
-      </article>
-
-      <article class="card sensor solar-card">
-        <div class="card-heading"><h2>Sunlight</h2><span class="sensor-tag gold" id="solarState">—</span></div>
-        <div class="sensor-visual solar-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><defs><radialGradient id="sunHalo"><stop stop-color="#f0d18a" stop-opacity=".35"/><stop offset="1" stop-color="#f0d18a" stop-opacity="0"/></radialGradient></defs><circle cx="90" cy="64" r="56" fill="url(#sunHalo)" class="sun-halo"/><ellipse cx="90" cy="64" rx="63" ry="21" transform="rotate(-22 90 64)" fill="none" stroke="#e9e3cb"/><g class="sun-rays" stroke="#caab69" stroke-width="2" stroke-linecap="round"><path d="M90 22v8m0 68v8M48 64h8m68 0h8M60 34l6 6m48 48 6 6M60 94l6-6m48-48 6-6"/></g><circle cx="90" cy="64" r="23" fill="#e6cb8f"/><circle cx="84" cy="58" r="17" fill="#eedba9" opacity=".7"/><g class="solar-orbit"><circle cx="31" cy="64" r="3.5" fill="#c7ae72"/></g></svg></div>
-        <p class="metric"><strong id="solarValue">—</strong><span>W/m²</span></p>
-        <div class="sensor-footer"><span>Solar irradiance</span><span>UV index <strong id="uvValue">—</strong></span></div>
+      <article class="card greenhouse-card" aria-labelledby="greenhouseTitle">
+        <div class="card-heading"><h2 id="greenhouseTitle">Greenhouse</h2></div>
       </article>
     </section>
 
