@@ -5,6 +5,7 @@ import { Suspense } from 'react'
 import { ArrowUpRight, Phone } from 'lucide-react'
 import { readGiftCardOrderUrl } from '@/lib/payments/gift-card-settings'
 import { createAdminClient } from '@/supabase/server'
+import giftCardDesign from '../../../public/gift-card-design.png'
 
 export const metadata: Metadata = {
   title: 'Carpet Cleaning Gift Cards | Sasquatch Carpet Cleaning',
@@ -14,9 +15,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Give the gift of clean carpets',
     description: 'A digital gift card from Sasquatch Carpet Cleaning.',
-    images: [
-      { url: '/gift-card-design.png?v=wrapped', width: 640, height: 400 },
-    ],
+    images: [{ url: giftCardDesign.src, width: 640, height: 400 }],
   },
 }
 
@@ -85,7 +84,7 @@ export default function GiftCardsPage() {
           </div>
           <div className="order-1 overflow-hidden rounded-3xl border border-white/15 shadow-2xl lg:order-2">
             <Image
-              src="/gift-card-design.png?v=wrapped"
+              src={giftCardDesign}
               alt="Sasquatch Carpet Cleaning digital gift card"
               width={640}
               height={400}
