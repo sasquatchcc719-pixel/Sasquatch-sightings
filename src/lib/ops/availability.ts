@@ -1,3 +1,4 @@
+import { schedulingSubtotal, type PricedLine } from './service-pricing'
 import { calendarEventWindowForDate } from './calendar-event-range'
 
 export type AvailabilityTemplate = {
@@ -152,7 +153,7 @@ export function calendarEventsToAppointmentWindows(
 }
 
 /**
- * Calculate appointment duration based on total dollar amount.
+ * Use the pre-increase service values for calendar blocks.
  * Simple tier-based system:
  *   $0-$300     → 2 hours (120 min)
  *   $301-$600   → 3 hours (180 min)
@@ -160,9 +161,11 @@ export function calendarEventsToAppointmentWindows(
  */
 export function calculateAppointmentDurationFromTotal(
   totalDollars: number,
+  lines: readonly PricedLine[] = [],
 ): number {
-  const total = Number.isFinite(totalDollars) ? totalDollars : 0
-  // Force redeploy - dollar-based tiers
+  const total = Number.isFinite(totalDollars)
+    ? schedulingSubtotal(totalDollars, lines)
+    : 0
   if (total <= 300) return 120
   if (total <= 600) return 180
   return 240

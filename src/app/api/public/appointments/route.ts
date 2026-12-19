@@ -4,6 +4,7 @@
  * Secured by BOOKING_API_SECRET header.
  */
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { after, NextRequest, NextResponse } from 'next/server'
 import {
   isNextdoorCode,
@@ -229,7 +230,7 @@ export async function POST(request: NextRequest) {
             item.name_snapshot,
           ),
       )
-      .reduce((sum, item) => sum + item.unit_price * item.quantity, 0)
+      .reduce((sum, item) => sum + serviceLineTotal(item), 0)
     if (serviceAreaCheck.travelCharge > 0) {
       lineItems.push({
         name_snapshot: 'Mileage/ Travel',
@@ -254,7 +255,7 @@ export async function POST(request: NextRequest) {
     if (catalogIds.length > 0) {
       const { data: catalogRows } = await supabase
         .from('service_catalog_items')
-        .select('id, name, slug, pricing_unit, category')
+        .select('id, name, slug, pricing_unit, category, base_price')
         .in('id', catalogIds)
       if (catalogRows) {
         for (const row of catalogRows) nextdoorCatalog.set(row.id, row)
@@ -269,12 +270,28 @@ export async function POST(request: NextRequest) {
         const catalogMap = new Map(
           catalogRows.map((r) => [
             r.id,
-            { pricing_unit: r.pricing_unit, category: r.category },
+            {
+              pricing_unit: r.pricing_unit,
+              category: r.category,
+              base_price: r.base_price,
+            },
           ]),
         )
         for (const item of lineItems) {
           if (item.service_catalog_item_id) {
             const catalogItem = catalogMap.get(item.service_catalog_item_id)
+            if (
+              catalogItem?.base_price != null &&
+              Number(catalogItem.base_price) !== Number(item.unit_price)
+            ) {
+              return NextResponse.json(
+                {
+                  error:
+                    'Pricing has changed. Refresh the page and review the updated quote before booking.',
+                },
+                { status: 409, headers: CORS },
+              )
+            }
             if (!item.pricing_unit) {
               item.pricing_unit = catalogItem?.pricing_unit ?? 'fixed'
             }
@@ -394,7 +411,7 @@ export async function POST(request: NextRequest) {
         }
 
         const subtotal = lineItems.reduce(
-          (sum, item) => sum + item.unit_price * item.quantity,
+          (sum, item) => sum + serviceLineTotal(item),
           0,
         )
         if (isNextdoorCode(promoCode)) {
@@ -575,7 +592,7 @@ export async function POST(request: NextRequest) {
     }, 0)
     const rugDiscountEligible = requestedPercentageDiscount && rugUnitCount >= 2
     const percentageDiscountScopeSubtotal = rugLineItems.reduce(
-      (sum, item) => sum + item.unit_price * item.quantity,
+      (sum, item) => sum + serviceLineTotal(item),
       0,
     )
     const percentageDiscountAmount = rugDiscountEligible
@@ -590,7 +607,7 @@ export async function POST(request: NextRequest) {
 
     // --- Calculate totals ---
     const subtotal = lineItems.reduce(
-      (sum, item) => sum + item.unit_price * item.quantity,
+      (sum, item) => sum + serviceLineTotal(item),
       0,
     )
     if (tomorrowFillOffer)
@@ -623,8 +640,10 @@ export async function POST(request: NextRequest) {
 
     // --- Calculate end time based on dollar amount ---
     // Simple tier system: $0-300 = 2hr, $301-600 = 3hr, $601+ = 4hr
-    const appointmentDuration =
-      calculateAppointmentDurationFromTotal(serviceOnlySubtotal)
+    const appointmentDuration = calculateAppointmentDurationFromTotal(
+      serviceOnlySubtotal,
+      lineItems,
+    )
     const buffered = applyAppointmentBuffer(appointmentDuration)
     const [sh, sm] = startTime.split(':').map(Number)
     if (!Number.isFinite(sh) || !Number.isFinite(sm)) {
@@ -835,7 +854,7 @@ export async function POST(request: NextRequest) {
       service_catalog_item_id: item.service_catalog_item_id ?? null,
       quantity: item.quantity,
       unit_price: item.unit_price,
-      line_total: item.unit_price * item.quantity,
+      line_total: serviceLineTotal(item),
     }))
 
     await supabase.from('ops_invoice_line_items').insert(invoiceLines)
@@ -844,11 +863,12 @@ export async function POST(request: NextRequest) {
     const appointmentLines = lineItems.map((item, sortOrder) => ({
       sort_order: sortOrder,
       appointment_id: appointment.id,
+      service_catalog_item_id: item.service_catalog_item_id ?? null,
       name_snapshot: item.name_snapshot,
       quantity: item.quantity,
       unit_price: item.unit_price,
       duration_minutes: item.duration_minutes || 0,
-      line_total: item.unit_price * item.quantity,
+      line_total: serviceLineTotal(item),
     }))
 
     await supabase.from('ops_appointment_line_items').insert(appointmentLines)

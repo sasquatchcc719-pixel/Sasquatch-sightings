@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { createHash, randomUUID } from 'node:crypto'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import {
@@ -579,14 +580,21 @@ async function buildQBInvoiceBody(
           itemRefCache,
         )
 
+    // Preserve a whole-dollar measured charge without QuickBooks recomputing cents.
+    const roundedMeasurement =
+      item.unit_price === 0.29 &&
+      item.line_total === serviceLineTotal(item) &&
+      Math.round(item.quantity * 29) !== item.line_total * 100
     lines.push({
       Amount: item.line_total,
       DetailType: 'SalesItemLineDetail',
-      Description: item.description,
+      Description: roundedMeasurement
+        ? item.description + ' (' + item.quantity + ' sq ft at $0.29, rounded)'
+        : item.description,
       SalesItemLineDetail: {
         ...(itemRef ? { ItemRef: itemRef } : {}),
-        Qty: item.quantity,
-        UnitPrice: item.unit_price,
+        Qty: roundedMeasurement ? 1 : item.quantity,
+        UnitPrice: roundedMeasurement ? item.line_total : item.unit_price,
         ServiceDate: item.service_date || params.serviceDate,
       },
     })

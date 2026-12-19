@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar,
@@ -412,7 +413,7 @@ export function RecurringManager({
             const customer = unwrap(tpl.ops_customers)
             const rules = tpl.ops_recurrence_rules || []
             const subtotal = (tpl.line_items || []).reduce(
-              (s, l) => s + l.unit_price * l.quantity,
+              (s, l) => s + serviceLineTotal(l),
               0,
             )
 
@@ -867,8 +868,7 @@ export function MonthEndBillingSection() {
         ;(line as Record<string, unknown>)[field] = Number(raw) || 0
       }
 
-      line.line_total =
-        Math.round(Number(line.quantity) * Number(line.unit_price) * 100) / 100
+      line.line_total = Math.round(serviceLineTotal(line) * 100) / 100
       next[index] = line
       return next
     })
@@ -1893,11 +1893,14 @@ export function CreateTemplateForm({
   )
 
   const subtotal = lineItems.reduce(
-    (s, l) => s + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0),
+    (s, l) =>
+      s +
+      serviceLineTotal(l, Number(l.quantity) || 0, Number(l.unit_price) || 0),
     0,
   )
   const scheduledDuration =
-    manualDuration ?? String(calculateAppointmentDurationFromTotal(subtotal))
+    manualDuration ??
+    String(calculateAppointmentDurationFromTotal(subtotal, lineItems))
 
   const [rules, setRules] = useState<RuleForm[]>(
     initialData?.ops_recurrence_rules?.length
@@ -2058,10 +2061,10 @@ export function CreateTemplateForm({
                   ),
                   calculateAppointmentDurationFromTotal(
                     appointment.ops_appointment_line_items.reduce(
-                      (sum, line) =>
-                        sum + Number(line.quantity) * Number(line.unit_price),
+                      (sum, line) => sum + serviceLineTotal(line),
                       0,
                     ),
+                    appointment.ops_appointment_line_items,
                   ),
                 ),
               ),
@@ -3569,7 +3572,9 @@ function RecurringVisitPanel({
   }, [])
 
   const subtotal = lineItems.reduce(
-    (s, l) => s + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0),
+    (s, l) =>
+      s +
+      serviceLineTotal(l, Number(l.quantity) || 0, Number(l.unit_price) || 0),
     0,
   )
 
@@ -4079,7 +4084,7 @@ function TemplateDetailView({
   const rules = template.ops_recurrence_rules || []
 
   const subtotal = (template.line_items || []).reduce(
-    (s, l) => s + l.unit_price * l.quantity,
+    (s, l) => s + serviceLineTotal(l),
     0,
   )
 

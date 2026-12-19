@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal, copiedServicePrice } from '@/lib/ops/service-pricing'
 import { useLineItemReorder } from '@/components/ops/line-item-reorder'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -819,7 +820,7 @@ export function NewJobWorkspace() {
     const unitPrice = Number(item.unit_price || service?.base_price || 0)
     if (!Number.isFinite(quantity) || quantity <= 0) return sum
     if (!Number.isFinite(unitPrice) || unitPrice <= 0) return sum
-    return sum + quantity * unitPrice
+    return sum + serviceLineTotal(item, quantity, unitPrice)
   }, 0)
   const totalSelectedUnits = lineItems.reduce(
     (sum, item) => sum + Math.max(0, Number(item.quantity || 0)),
@@ -880,7 +881,7 @@ export function NewJobWorkspace() {
     : manualWarrantyMinutes != null
       ? manualWarrantyMinutes
       : totalSelectedUnits > 0
-        ? calculateAppointmentDurationFromTotal(subtotalQuote)
+        ? calculateAppointmentDurationFromTotal(subtotalQuote, pricedLineItems)
         : 0
   const bufferMinutesForCurrentSelection =
     serviceMinutesForCurrentSelection > 0
@@ -1114,10 +1115,7 @@ export function NewJobWorkspace() {
   }
 
   const handleUsePastJob = (job: PastJob) => {
-    // Copy the past job's line items into the editable form, keeping the price
-    // that was actually billed. When a line came from an invoice it has no
-    // catalog link, so match it back to a service by name to recover the
-    // catalog id + duration/buffer for scheduling (price stays the billed one).
+    // Refresh old standard rates for this new quote, preserving negotiated prices.
     setMinimumOverride(null)
     setLineItems(
       job.line_items
@@ -1132,7 +1130,10 @@ export function NewJobWorkspace() {
               li.service_catalog_item_id || matched?.id || '',
             name_snapshot: li.name_snapshot,
             quantity: String(li.quantity || 1),
-            unit_price: li.unit_price != null ? String(li.unit_price) : '',
+            unit_price:
+              li.unit_price != null
+                ? String(copiedServicePrice(li, matched?.base_price))
+                : '',
             duration_minutes:
               li.duration_minutes || matched?.default_duration_minutes || 0,
             buffer_minutes: li.buffer_minutes || matched?.buffer_minutes || 0,
@@ -1703,8 +1704,11 @@ export function NewJobWorkspace() {
                     const lineSubtotal = matchingLines.reduce(
                       (sum, item) =>
                         sum +
-                        Number(item.unit_price || 0) *
+                        serviceLineTotal(
+                          item,
                           Number(item.quantity || 0),
+                          Number(item.unit_price || 0),
+                        ),
                       0,
                     )
                     return (

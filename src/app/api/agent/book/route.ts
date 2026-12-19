@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/supabase/server'
 import { validateAgentRequest, checkRateLimit } from '@/lib/agent-auth'
+import { priceLineItems } from '@/lib/ops/scout-web-tools'
 import { createAiStyleBooking } from '@/lib/ops/create-ai-style-booking'
 import { checkServiceArea } from '@/lib/service-area'
 import { getStaffPrioritizedSlots } from '@/lib/ops/staff-availability'
@@ -128,6 +129,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const pricing = await priceLineItems(supabase, requestedItems)
+    if (!pricing.ok)
+      return NextResponse.json(
+        { error: pricing.error },
+        { status: 400, headers: CORS },
+      )
     // Find available tech via priority routing and validate the slot
     const normalizedStart =
       startTime.length === 5 ? `${startTime}:00` : startTime
@@ -137,7 +144,7 @@ export async function POST(request: NextRequest) {
     const staffResult = await getStaffPrioritizedSlots({
       supabase,
       date: appointmentDate,
-      requiredMinutes: 120, // default minimum window; exact duration computed inside createAiStyleBooking
+      requiredMinutes: pricing.requiredMinutes,
       minStartMinutes,
       maxResults: 8,
     })

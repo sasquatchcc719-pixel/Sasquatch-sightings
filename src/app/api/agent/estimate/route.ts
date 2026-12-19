@@ -3,8 +3,10 @@
  * Public endpoint — no auth required.
  */
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/supabase/server'
+import { calculateAppointmentDurationFromTotal } from '@/lib/ops/availability'
 import { isExcludedFromBooking } from '@/lib/ops/bookable-catalog'
 
 const CORS = {
@@ -63,7 +65,11 @@ export async function GET(request: NextRequest) {
           name: service.name,
           quantity: qty,
           unit_price: Number(service.base_price || 0),
-          line_total: Number(service.base_price || 0) * qty,
+          line_total: serviceLineTotal(
+            { service_id: service.id },
+            qty,
+            Number(service.base_price || 0),
+          ),
           duration_minutes: (service.default_duration_minutes || 60) * qty,
         }
       })
@@ -84,9 +90,9 @@ export async function GET(request: NextRequest) {
     }
 
     const subtotal = lineItems.reduce((sum, item) => sum + item.line_total, 0)
-    const totalDuration = lineItems.reduce(
-      (sum, item) => sum + item.duration_minutes,
-      0,
+    const totalDuration = calculateAppointmentDurationFromTotal(
+      subtotal,
+      lineItems,
     )
 
     return NextResponse.json(

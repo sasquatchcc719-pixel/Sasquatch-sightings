@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { mountainDateKey } from '@/lib/ops/calendar-dates'
 import {
   planRecurringSchedule,
@@ -613,8 +614,7 @@ export async function generateRecurringAppointments(
   const quotedSubtotalPreCalc = (
     template.line_items as TemplateLineItem[]
   ).reduce(
-    (sum: number, item: TemplateLineItem) =>
-      sum + item.unit_price * item.quantity,
+    (sum: number, item: TemplateLineItem) => sum + serviceLineTotal(item),
     0,
   )
   const discountPreCalc = Math.max(0, Number(template.discount_amount || 0))
@@ -651,8 +651,7 @@ export async function generateRecurringAppointments(
     'monthly_consolidated'
 
   const quotedSubtotal = lineItems.reduce(
-    (sum: number, item: TemplateLineItem) =>
-      sum + item.unit_price * item.quantity,
+    (sum: number, item: TemplateLineItem) => sum + serviceLineTotal(item),
     0,
   )
 
@@ -661,7 +660,7 @@ export async function generateRecurringAppointments(
   const scheduledMinutes =
     template.scheduled_duration_minutes > 0
       ? template.scheduled_duration_minutes
-      : calculateAppointmentDurationFromTotal(quotedSubtotal)
+      : calculateAppointmentDurationFromTotal(quotedSubtotal, lineItems)
 
   const bufferedMinutes = applyAppointmentBuffer(scheduledMinutes)
   const discountAmount = Math.max(0, Number(template.discount_amount || 0))
@@ -865,7 +864,7 @@ export async function generateRecurringAppointments(
         unit_price: item.unit_price,
         duration_minutes: item.duration_minutes,
         buffer_minutes: item.buffer_minutes || 0,
-        line_total: Number((item.unit_price * item.quantity).toFixed(2)),
+        line_total: Number(serviceLineTotal(item).toFixed(2)),
         notes: item.notes || null,
       }))
 

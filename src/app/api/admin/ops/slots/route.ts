@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -71,7 +72,18 @@ export async function GET(request: NextRequest) {
       // dollar tiers on the line subtotal.
       requiredMinutesWithBuffer = applyAppointmentBuffer(
         calculateAppointmentDurationFromTotal(
-          Number(service.base_price || 0) * Math.max(1, quantity),
+          serviceLineTotal(
+            { service_id: serviceId },
+            Math.max(1, quantity),
+            Number(service.base_price || 0),
+          ),
+          [
+            {
+              service_id: serviceId,
+              quantity: Math.max(1, quantity),
+              unit_price: service.base_price,
+            },
+          ],
         ),
       )
     }

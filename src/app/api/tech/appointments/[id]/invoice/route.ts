@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { validateReturningInvoiceEdit } from '@/lib/ops/gap-invoice-edit'
 import { captureAddOnBonusBaseline } from '@/lib/ops/add-on-bonuses'
 import { sortLineItems } from '@/lib/ops/line-item-order'
@@ -158,7 +159,16 @@ export async function PATCH(
           buffer_minutes: 0,
           line_total: isExcluded
             ? 0
-            : Number((quantity * unitPrice).toFixed(2)),
+            : Number(
+                serviceLineTotal(
+                  {
+                    service_catalog_item_id: existing?.service_catalog_item_id,
+                    name: line.name,
+                  },
+                  quantity,
+                  unitPrice,
+                ).toFixed(2),
+              ),
           notes: line.notes ? String(line.notes).trim() || null : null,
         },
       }

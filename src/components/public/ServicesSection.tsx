@@ -8,29 +8,29 @@ function scrollToContact() {
 
 const STANDARD_PRICING = [
   { label: 'Urine Eliminator Treatment', price: '$30' },
-  { label: 'Step / Landing', price: '$4', unit: 'per step' },
+  { label: 'Step / Landing', price: '$5', unit: 'per step' },
   {
     label: 'Small Area / Walk-in Closet',
     sublabel: 'up to 100 sqft',
-    price: '$30',
+    price: '$35',
   },
-  { label: 'Regular Room', sublabel: '100–200 sqft', price: '$46' },
-  { label: 'Sasquatch Size Room', sublabel: '200–400 sqft', price: '$90' },
-  { label: 'Monster Size Room', sublabel: '400–600 sqft', price: '$138' },
-  { label: 'Jumbo Humongous Room', sublabel: '600–800 sqft', price: '$175' },
+  { label: 'Regular Room', sublabel: '100–200 sqft', price: '$50' },
+  { label: 'Sasquatch Size Room', sublabel: '200–400 sqft', price: '$100' },
+  { label: 'Monster Size Room', sublabel: '400–600 sqft', price: '$155' },
+  { label: 'Jumbo Humongous Room', sublabel: '600–800 sqft', price: '$200' },
 ]
 
 const LEGENDARY_PRICING = [
-  { label: 'Step / Landing', price: '$6', unit: 'per step' },
+  { label: 'Step / Landing', price: '$7', unit: 'per step' },
   {
     label: 'Small Area / Walk-in Closet',
     sublabel: 'up to 100 sqft',
-    price: '$50',
+    price: '$55',
   },
-  { label: 'Regular Room', sublabel: '100–200 sqft', price: '$75' },
-  { label: 'Sasquatch Size Room', sublabel: '200–400 sqft', price: '$145' },
-  { label: 'Monster Size Room', sublabel: '400–600 sqft', price: '$210' },
-  { label: 'Jumbo Humongous Room', sublabel: '600–800 sqft', price: '$265' },
+  { label: 'Regular Room', sublabel: '100–200 sqft', price: '$85' },
+  { label: 'Sasquatch Size Room', sublabel: '200–400 sqft', price: '$165' },
+  { label: 'Monster Size Room', sublabel: '400–600 sqft', price: '$240' },
+  { label: 'Jumbo Humongous Room', sublabel: '600–800 sqft', price: '$305' },
 ]
 
 const ADD_ONS = [

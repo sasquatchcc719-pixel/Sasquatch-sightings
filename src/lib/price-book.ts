@@ -1,6 +1,6 @@
 /**
  * Sasquatch Carpet Cleaning Price Book
- * Last updated: Jul 23, 2026 — synced against service_catalog_items (the DB
+ * Last updated: Dec 19, 2026 — synced against service_catalog_items (the DB
  * is the source of truth; this file is reference data for the Analyst AI).
  * Note: These are ballpark prices - actual quotes may vary
  */
@@ -12,44 +12,44 @@ export const PRICE_BOOK = {
     services: [
       {
         name: 'Step/Landing',
-        price: 4,
+        price: 5,
         unit: 'per step',
         description: 'Stairway steps and landings',
       },
       {
         name: 'Small Area / Walk-in Closet (up to 100 sqft)',
-        price: 30,
+        price: 35,
         unit: 'per area',
         description:
           'Small hallways, closets, or bathrooms under 100 sqft only',
       },
       {
         name: 'Regular Room (100-200 sqft)',
-        price: 46,
+        price: 50,
         unit: 'per room',
         description: 'Standard bedroom or living room',
       },
       {
         name: 'Sasquatch Size Room (200-400 sqft)',
-        price: 90,
+        price: 100,
         unit: 'per room',
         description: 'Medium-large room cleaning',
       },
       {
         name: 'Monster Size Room (400-600 sqft)',
-        price: 138,
+        price: 155,
         unit: 'per room',
         description: 'Large room cleaning',
       },
       {
         name: 'Jumbo Humongous Room (600-800 sqft)',
-        price: 175,
+        price: 200,
         unit: 'per room',
         description: 'Extra-large room cleaning',
       },
       {
         name: 'Oversized Room Carpet Cleaning (800+ sqft)',
-        price: 0.25,
+        price: 0.29,
         unit: 'per sqft',
         description:
           'Residential rooms over 800 sqft (great rooms, open basements). Billed per measured sqft.',
@@ -59,12 +59,6 @@ export const PRICE_BOOK = {
         price: 0.35,
         unit: 'per sqft',
         description: 'Commercial spaces',
-      },
-      {
-        name: 'Carpet Cleaning (general)',
-        price: 0.8,
-        unit: 'per sqft',
-        description: 'Per foot pricing',
       },
       {
         name: 'VLM/Encapsulation Cleaning',
@@ -87,38 +81,38 @@ export const PRICE_BOOK = {
     services: [
       {
         name: 'Step/Landing',
-        price: 6,
+        price: 7,
         unit: 'per step',
         description: 'Stairway steps and landings',
       },
       {
         name: 'Small Area / Walk-in Closet (up to 100 sqft)',
-        price: 50,
+        price: 55,
         unit: 'per area',
         description:
           'Deep restoration for small hallways, closets, or bathrooms under 100 sqft only',
       },
       {
         name: 'Regular Room (100-200 sqft)',
-        price: 75,
+        price: 85,
         unit: 'per room',
         description: 'Deep restoration for standard bedroom or living room',
       },
       {
         name: 'Sasquatch Size Room (200-400 sqft)',
-        price: 145,
+        price: 165,
         unit: 'per room',
         description: 'Deep restoration for medium-large room',
       },
       {
         name: 'Monster Size Room (400-600 sqft)',
-        price: 210,
+        price: 240,
         unit: 'per room',
         description: 'Deep restoration for large room',
       },
       {
         name: 'Jumbo Humongous Room (600-800 sqft)',
-        price: 265,
+        price: 305,
         unit: 'per room',
         description: 'Deep restoration for extra-large room',
       },
@@ -314,16 +308,16 @@ export const PRICE_BOOK = {
         description: '3 coats of sealant',
       },
       {
-        name: 'Scrub and Wax',
-        price: 1.5,
+        name: 'Scrub and Wax VCT',
+        price: 2,
         unit: 'per sqft',
-        description: 'Auto scrub + 3 wax coats',
+        description: 'Scrub and recoat suitable existing finish. Quote only.',
       },
       {
         name: 'Strip and Wax VCT',
-        price: 2.0,
+        price: 3,
         unit: 'per sqft',
-        description: 'Full strip and wax',
+        description: 'Full strip and wax. Quote only.',
       },
       {
         name: 'Stairway Vinyl',

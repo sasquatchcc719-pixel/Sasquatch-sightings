@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { useEffect, useId, useMemo, useState } from 'react'
 import Image from 'next/image'
 import { isNextdoorCode, nextdoorServiceSubtotal } from '@/lib/nextdoor-promo'
@@ -142,7 +143,16 @@ function StepBar({ current }: { current: number }) {
 //  Helpers
 // ─────────────────────────────────────────────
 function cartTotal(cart: CartItem[]): number {
-  return cart.reduce((sum, ci) => sum + ci.service.base_price * ci.quantity, 0)
+  return cart.reduce(
+    (sum, ci) =>
+      sum +
+      serviceLineTotal(
+        { service_id: ci.service.id },
+        ci.quantity,
+        ci.service.base_price,
+      ),
+    0,
+  )
 }
 
 function formatPrice(n: number) {
@@ -165,7 +175,14 @@ function formatDateDisplay(iso: string) {
 // shows slots the server then rejects with "no longer available" (or hides real
 // openings). Mirrors the NFC business-card widget; keep both on the shared fn.
 function calculateRequiredMinutes(cart: CartItem[]): number {
-  return calculateAppointmentDurationFromTotal(cartTotal(cart))
+  return calculateAppointmentDurationFromTotal(
+    cartTotal(cart),
+    cart.map((ci) => ({
+      service_id: ci.service.id,
+      unit_price: ci.service.base_price,
+      quantity: ci.quantity,
+    })),
+  )
 }
 
 /** Returns YYYY-MM-DD for a Date in local time */
@@ -1377,7 +1394,13 @@ export default function BookPage() {
                           )}
                         </span>
                         <span className="font-medium text-gray-900">
-                          {formatPrice(ci.service.base_price * ci.quantity)}
+                          {formatPrice(
+                            serviceLineTotal(
+                              { service_id: ci.service.id },
+                              ci.quantity,
+                              ci.service.base_price,
+                            ),
+                          )}
                         </span>
                       </div>
                     ))}

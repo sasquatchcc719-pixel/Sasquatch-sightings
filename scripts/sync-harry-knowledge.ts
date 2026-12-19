@@ -16,19 +16,20 @@ const HARRY_KNOWLEDGE_DEFAULTS = [
     content: `Pricing model (per room/area — NEVER combine sqft across rooms):
 
 Standard carpet tiers:
-- Small area under 100 sq ft: $30 each (hallways, closets, half baths only).
-- Standard room (100-200 sq ft): $46 each.
-- Sasquatch size (200-400 sq ft): $90 each.
-- Monster size (400-600 sq ft): $138 each (single large space only).
-- Jumbo (600-800 sq ft): $175 each (single large space only).
-- Over 800 sq ft (single large area): $0.25/sq ft, measured on-site.
-- Stairs: $4/step.
+- Small area under 100 sq ft: $35 each (hallways, closets, half baths only).
+- Standard room (100-200 sq ft): $50 each.
+- Sasquatch size (200-400 sq ft): $100 each.
+- Monster size (400-600 sq ft): $155 each (single large space only).
+- Jumbo (600-800 sq ft): $200 each (single large space only).
+- Over 800 sq ft (single large area): $0.29/sq ft, measured on-site.
+- Stairs: $5/step.
 
 Deep restoration (pre-spray, rotary extraction, sanitize, grooming):
-- 100-200 sq ft: $75.
-- 201-400 sq ft: $150.
-- 401-600 sq ft: $225.
-- 601-800 sq ft: $300.
+- Up to 100 sq ft: $55. Steps and landings: $7 each.
+- 100-200 sq ft: $85.
+- 201-400 sq ft: $165.
+- 401-600 sq ft: $240.
+- 601-800 sq ft: $305.
 - Use ONLY when customer explicitly requests deep cleaning or reports heavily soiled carpet. Default to standard.
 
 Upholstery:
@@ -44,6 +45,7 @@ Leather furniture (Leather Master 3-step process):
 - Leather sofa: $199.
 
 Hard surfaces and rugs:
+- VCT strip and wax $3/sq ft, VCT scrub and wax $2/sq ft. Both are quote-only.
 - Tile and grout: $0.80/sq ft (average kitchen ~$200-250).
 - Area rugs: $0.80/sq ft (cleaned in-home).
 

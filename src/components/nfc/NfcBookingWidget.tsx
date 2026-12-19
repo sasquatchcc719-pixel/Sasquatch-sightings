@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import {
   isNextdoorCode,
   nextdoorServiceSubtotal,
@@ -8,6 +9,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './booking-forest.module.css'
+import { calculateAppointmentDurationFromTotal } from '@/lib/ops/availability'
 import { MINIMUM_JOB_TOTAL } from '@/lib/ops/booking-pricing'
 import { BookingCouponTextPreference } from '@/components/ops/booking-coupon-text-choice'
 import {
@@ -108,13 +110,16 @@ const CATEGORY_DISPLAY_NAMES: Record<string, string> = {
 }
 
 function cartTotal(cart: CartItem[]) {
-  return cart.reduce((sum, ci) => sum + ci.service.base_price * ci.quantity, 0)
-}
-
-function appointmentMinutesFromSubtotal(totalDollars: number) {
-  if (totalDollars > 600) return 240
-  if (totalDollars > 300) return 180
-  return 120
+  return cart.reduce(
+    (sum, ci) =>
+      sum +
+      serviceLineTotal(
+        { service_id: ci.service.id },
+        ci.quantity,
+        ci.service.base_price,
+      ),
+    0,
+  )
 }
 
 function formatPrice(n: number) {
@@ -159,7 +164,14 @@ function rugUnitCount(cart: CartItem[]) {
 function rugSubtotal(cart: CartItem[]) {
   return cart.reduce((sum, ci) => {
     if (!isRugService(ci.service)) return sum
-    return sum + ci.service.base_price * ci.quantity
+    return (
+      sum +
+      serviceLineTotal(
+        { service_id: ci.service.id },
+        ci.quantity,
+        ci.service.base_price,
+      )
+    )
   }, 0)
 }
 
@@ -826,8 +838,13 @@ export function NfcBookingWidget({
     setMobileSubtotalHost(document.body)
   }, [])
 
-  const requiredAppointmentMinutes = appointmentMinutesFromSubtotal(
+  const requiredAppointmentMinutes = calculateAppointmentDurationFromTotal(
     cartTotal(cart),
+    cart.map((ci) => ({
+      service_id: ci.service.id,
+      unit_price: ci.service.base_price,
+      quantity: ci.quantity,
+    })),
   )
 
   // Load services on mount
@@ -1611,7 +1628,13 @@ export function NfcBookingWidget({
                       )}
                     </span>
                     <span className="shrink-0 font-medium text-white">
-                      {formatPrice(ci.service.base_price * ci.quantity)}
+                      {formatPrice(
+                        serviceLineTotal(
+                          { service_id: ci.service.id },
+                          ci.quantity,
+                          ci.service.base_price,
+                        ),
+                      )}
                     </span>
                   </div>
                 ))}
@@ -1942,7 +1965,13 @@ export function NfcBookingWidget({
                         </span>
                       </span>
                       <span className="text-sm font-bold text-green-400">
-                        {formatPrice(item.service.base_price * item.quantity)}
+                        {formatPrice(
+                          serviceLineTotal(
+                            { service_id: item.service.id },
+                            item.quantity,
+                            item.service.base_price,
+                          ),
+                        )}
                       </span>
                     </button>
                   ))}

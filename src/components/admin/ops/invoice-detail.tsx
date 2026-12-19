@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { useLineItemReorder } from '@/components/ops/line-item-reorder'
 import { InvoiceVehicleHistory } from './invoice-vehicle-history'
 
@@ -938,7 +939,9 @@ export function InvoiceDetail({
 
     const controller = new AbortController()
     const subtotal = lineItems.reduce(
-      (sum, item) => sum + item.quantity * Number(item.unit_price || 0),
+      (sum, item) =>
+        sum +
+        serviceLineTotal(item, item.quantity, Number(item.unit_price || 0)),
       0,
     )
     setPromoPreviewLoading(true)
@@ -1908,7 +1911,8 @@ export function InvoiceDetail({
   const customer = unwrapRelation(appointment?.ops_customers)
   const address = unwrapRelation(appointment?.ops_service_addresses)
   const subtotalCalc = lineItems.reduce(
-    (sum, item) => sum + item.quantity * Number(item.unit_price || 0),
+    (sum, item) =>
+      sum + serviceLineTotal(item, item.quantity, Number(item.unit_price || 0)),
     0,
   )
   const discountAmount = Math.max(0, Number(discount || 0))

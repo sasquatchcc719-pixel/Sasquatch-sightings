@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { validateReturningInvoiceEdit } from '@/lib/ops/gap-invoice-edit'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import {
@@ -582,7 +583,9 @@ export async function PATCH(
         const description = String(item.description || '').trim()
         const unitPrice = Number(item.unit_price || 0)
         const quantity = Number(item.quantity || 1)
-        const lineTotal = Number((unitPrice * quantity).toFixed(2))
+        const lineTotal = Number(
+          serviceLineTotal(item, quantity, unitPrice).toFixed(2),
+        )
         const serviceCatalogItemId = String(
           item.service_catalog_item_id || '',
         ).trim()

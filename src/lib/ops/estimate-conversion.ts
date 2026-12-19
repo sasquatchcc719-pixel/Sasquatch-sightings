@@ -169,6 +169,9 @@ export async function prepareEstimateConversion(params: {
     .reduce((sum, line) => sum + Number(line.line_total || 0), 0)
   const serviceMinutes = calculateAppointmentDurationFromTotal(
     params.gapOfferId ? serviceSubtotal : subtotal,
+    params.gapOfferId
+      ? sourceLines.filter((line) => line.service_catalog_item_id)
+      : sourceLines,
   )
   const totalMinutesWithBuffer = applyAppointmentBuffer(serviceMinutes)
   const startTime = normalizedTime(params.startTime)

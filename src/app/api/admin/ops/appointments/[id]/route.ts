@@ -1,3 +1,4 @@
+import { type PricedLine, serviceLineTotal } from '@/lib/ops/service-pricing'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -350,6 +351,7 @@ export async function PATCH(
         `
           *,
           ops_appointment_line_items (
+            service_catalog_item_id,
             name_snapshot,
             duration_minutes,
             buffer_minutes,
@@ -413,18 +415,13 @@ export async function PATCH(
 
     // Size the window the same way every booking path does: dollar tiers on
     // the line-item subtotal (see calculateAppointmentDurationFromTotal).
-    const lineItemSubtotal = (current.ops_appointment_line_items || []).reduce(
-      (
-        sum: number,
-        item: {
-          quantity: number
-          unit_price: number
-        },
-      ) => sum + Number(item.unit_price) * Number(item.quantity),
+    const scheduleLines = current.ops_appointment_line_items ?? []
+    const lineItemSubtotal = scheduleLines.reduce(
+      (sum: number, line: PricedLine) => sum + serviceLineTotal(line),
       0,
     )
     const totalMinutesWithBuffer = applyAppointmentBuffer(
-      calculateAppointmentDurationFromTotal(lineItemSubtotal),
+      calculateAppointmentDurationFromTotal(lineItemSubtotal, scheduleLines),
     )
 
     const explicitEndInput =
@@ -807,7 +804,7 @@ export async function PATCH(
             unit_price: price,
             duration_minutes: Math.max(1, Number(item.duration_minutes) || 60),
             buffer_minutes: 0,
-            line_total: qty * price,
+            line_total: serviceLineTotal(item, qty, price),
             notes: item.notes ? String(item.notes).trim() || null : null,
           }
         })
@@ -823,14 +820,8 @@ export async function PATCH(
         insertedApptLines = sortLineItems(apptLines || [])
       }
 
-      const newTotal = (
-        body.line_items as Array<{
-          quantity?: number | string
-          unit_price?: number | string
-        }>
-      ).reduce(
-        (sum, l) =>
-          sum + (Number(l.quantity) || 1) * (Number(l.unit_price) || 0),
+      const newTotal = insertedApptLines.reduce(
+        (sum, line) => sum + Number(line.line_total),
         0,
       )
 

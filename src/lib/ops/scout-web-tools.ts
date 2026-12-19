@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type OpenAI from 'openai'
@@ -133,16 +134,20 @@ export async function priceLineItems(
   const priceById = new Map(
     catalogRows.map((row) => [row.id as string, Number(row.base_price || 0)]),
   )
-  const serviceTotal = lineItems.reduce((sum, item) => {
-    const price = priceById.get(item.service_id)
-    return price === undefined ? sum : sum + price * item.quantity
-  }, 0)
+  const pricedLines = lineItems.map((item) => ({
+    ...item,
+    unit_price: priceById.get(item.service_id) ?? 0,
+  }))
+  const serviceTotal = pricedLines.reduce(
+    (sum, item) => sum + serviceLineTotal(item),
+    0,
+  )
 
   return {
     ok: true,
     serviceTotal,
     requiredMinutes: applyAppointmentBuffer(
-      calculateAppointmentDurationFromTotal(serviceTotal),
+      calculateAppointmentDurationFromTotal(serviceTotal, pricedLines),
     ),
   }
 }

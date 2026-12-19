@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { createHash } from 'node:crypto'
 import { commitPlannedBooking } from '@/lib/ops/commit-planned-booking'
 import { isDeliverableCustomerEmail } from '@/lib/ops/email'
@@ -436,10 +437,7 @@ async function quote(
       unit_price: item.base_price,
     }
   })
-  const services = lines.reduce(
-    (sum, item) => sum + item.unit_price * item.quantity,
-    0,
-  )
+  const services = lines.reduce((sum, item) => sum + serviceLineTotal(item), 0)
   const leadFee = lsa ? GOOGLE_LSA_LEAD_RECOVERY_AMOUNT : 0
   const subtotalBeforeMinimum = services + leadFee + area.travelCharge
   const subtotal = Math.max(MINIMUM_JOB_TOTAL, subtotalBeforeMinimum)
@@ -451,6 +449,7 @@ async function quote(
   const duration = applyAppointmentBuffer(
     calculateAppointmentDurationFromTotal(
       services + subtotal - subtotalBeforeMinimum,
+      lines,
     ),
   )
   return {

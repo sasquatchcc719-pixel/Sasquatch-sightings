@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { dispatchLocation } from '@/lib/ops/daily-dispatch'
 import { queueGeocodeForAddress } from '@/lib/ops/forward-geocode'
 import { sortLineItems } from '@/lib/ops/line-item-order'
@@ -213,7 +214,9 @@ export async function POST(request: NextRequest) {
       const bufferMinutes = Number(
         item.buffer_minutes ?? service?.buffer_minutes ?? 0,
       )
-      const lineTotal = Number((unitPrice * quantity).toFixed(2))
+      const lineTotal = Number(
+        serviceLineTotal(item, quantity, unitPrice).toFixed(2),
+      )
 
       return {
         service_catalog_item_id: item.service_catalog_item_id
@@ -341,7 +344,10 @@ export async function POST(request: NextRequest) {
       }) ?? 60
     const appointmentDuration = isWarrantyWork
       ? manualWarrantyDuration
-      : calculateAppointmentDurationFromTotal(quotedSubtotal)
+      : calculateAppointmentDurationFromTotal(
+          quotedSubtotal,
+          normalizedLineItems,
+        )
     const totalMinutesWithBuffer = applyAppointmentBuffer(appointmentDuration)
 
     const appointmentDate = String(
@@ -668,6 +674,7 @@ export async function POST(request: NextRequest) {
           sort_order: sortOrder,
           invoice_id: invoice!.id,
           appointment_line_item_id: item.id,
+          service_catalog_item_id: item.service_catalog_item_id ?? null,
           description: item.name_snapshot,
           quantity: item.quantity,
           unit_price: item.unit_price,

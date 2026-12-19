@@ -27,6 +27,7 @@ export const BOOKING_EXCLUDED_SLUGS = [
   'mileage-travel',
   'warranty-re-clean',
   'strip-and-wax-vct',
+  'scrub-and-wax-vct',
   'commercial-carpet-cleaning',
   'low-moisture-encapsulation-cleaning-lvmbonnet',
 ]
@@ -43,6 +44,7 @@ export const BOOKING_EXCLUDED_NAMES = [
   'Mileage/ Travel',
   'Warranty Re-Clean',
   'Strip and Wax VCT',
+  'Scrub and Wax VCT',
   'Commercial carpet cleaning',
   'Low Moisture Encapsulation Cleaning LVM/Bonnet',
   'Commercial Deodorizer (Per Sqft)',

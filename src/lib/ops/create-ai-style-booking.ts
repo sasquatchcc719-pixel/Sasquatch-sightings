@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { calculateGapOffer, loadGapOffer } from './gap-offer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -438,7 +439,7 @@ export async function createAiStyleBooking(
   }
 
   let serviceSubtotal = lineItems.reduce(
-    (sum, item) => sum + item.unit_price * item.quantity,
+    (sum, item) => sum + serviceLineTotal(item),
     0,
   )
   const travelCharge = serviceAreaCheck.travelCharge
@@ -508,8 +509,10 @@ export async function createAiStyleBooking(
 
   // Calculate duration based on dollar amount (simple tier system)
   // $0-300 = 2hr, $301-600 = 3hr, $601+ = 4hr
-  const appointmentDuration =
-    calculateAppointmentDurationFromTotal(serviceSubtotal)
+  const appointmentDuration = calculateAppointmentDurationFromTotal(
+    serviceSubtotal,
+    lineItems,
+  )
   const buffered = applyAppointmentBuffer(appointmentDuration)
   const [sh, sm] = startTime.split(':').map(Number)
   if (!Number.isFinite(sh) || !Number.isFinite(sm)) {
@@ -616,7 +619,7 @@ export async function createAiStyleBooking(
         name_snapshot: item.name_snapshot,
         quantity: item.quantity,
         unit_price: item.unit_price,
-        line_total: item.unit_price * item.quantity,
+        line_total: serviceLineTotal(item),
         duration_minutes: item.duration_minutes,
         pricing_unit: item.pricing_unit,
       })),
@@ -713,9 +716,10 @@ export async function createAiStyleBooking(
     sort_order: sortOrder,
     invoice_id: invoice.id,
     description: item.name_snapshot,
+    service_catalog_item_id: item.service_catalog_item_id,
     quantity: item.quantity,
     unit_price: item.unit_price,
-    line_total: item.unit_price * item.quantity,
+    line_total: serviceLineTotal(item),
   }))
 
   await supabase.from('ops_invoice_line_items').insert(invoiceLines)
@@ -728,7 +732,7 @@ export async function createAiStyleBooking(
     quantity: item.quantity,
     unit_price: item.unit_price,
     duration_minutes: item.duration_minutes,
-    line_total: item.unit_price * item.quantity,
+    line_total: serviceLineTotal(item),
     pricing_unit_snapshot: item.pricing_unit,
   }))
 

@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
@@ -398,7 +399,9 @@ export async function PATCH(
           ? 0
           : Number(item.duration_minutes ?? 0)
         const bufferMinutes = Number(item.buffer_minutes ?? 0)
-        const lineTotal = Number((unitPrice * quantity).toFixed(2))
+        const lineTotal = Number(
+          serviceLineTotal(item, quantity, unitPrice).toFixed(2),
+        )
 
         const row = {
           sort_order: sortOrder,

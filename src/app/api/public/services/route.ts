@@ -1,3 +1,4 @@
+import { schedulingUnitValue } from '@/lib/ops/service-pricing'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/supabase/server'
 import {
@@ -36,9 +37,15 @@ export async function GET() {
 
     const filtered = (data || []).filter((item) => !isExcludedFromBooking(item))
 
-    const services = filtered.filter(
-      (item) => item.category !== CHECKOUT_UPSELL_CATEGORY,
-    )
+    const services = filtered
+      .filter((item) => item.category !== CHECKOUT_UPSELL_CATEGORY)
+      .map((item) => ({
+        ...item,
+        scheduling_unit_value: schedulingUnitValue(
+          item.id,
+          Number(item.base_price),
+        ),
+      }))
     const checkoutUpsells = filtered.filter(
       (item) => item.category === CHECKOUT_UPSELL_CATEGORY,
     )
@@ -48,7 +55,7 @@ export async function GET() {
       {
         headers: {
           ...CORS,
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': 'public, max-age=0, s-maxage=60, must-revalidate',
         },
       },
     )

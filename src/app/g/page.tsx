@@ -27,19 +27,23 @@ const SMS_BODY = encodeURIComponent(
 const REVIEWS_HUB_URL = 'https://www.sasquatchcarpet.com/reviews'
 
 const STANDARD_PRICING = [
-  { label: 'Small Area / Walk-in Closet (up to 100 sqft)', price: '$30' },
-  { label: 'Regular Room (100–200 sqft)', price: '$46' },
-  { label: 'Sasquatch Size (200–400 sqft)', price: '$90' },
-  { label: 'Monster Size (400–600 sqft)', price: '$138' },
-  { label: 'Stairs', price: '$4/step' },
+  { label: 'Small Area / Walk-in Closet (up to 100 sqft)', price: '$35' },
+  { label: 'Regular Room (100–200 sqft)', price: '$50' },
+  { label: 'Sasquatch Size (200–400 sqft)', price: '$100' },
+  { label: 'Monster Size (400–600 sqft)', price: '$155' },
+  { label: 'Jumbo (600–800 sqft)', price: '$200' },
+  { label: 'Over 800 sqft', price: '$0.29/sq ft' },
+  { label: 'Stairs', price: '$5/step' },
   { label: 'Pet Treatment', price: '+$30/room' },
 ]
 
 const DEEP_PRICING = [
-  { label: '100–200 sqft', price: '$75' },
-  { label: '201–400 sqft', price: '$150' },
-  { label: '401–600 sqft', price: '$225' },
-  { label: '601–800 sqft', price: '$300' },
+  { label: 'Step / landing', price: '$7/step' },
+  { label: 'Small area (up to 100 sqft)', price: '$55' },
+  { label: '100–200 sqft', price: '$85' },
+  { label: '201–400 sqft', price: '$165' },
+  { label: '401–600 sqft', price: '$240' },
+  { label: '601–800 sqft', price: '$305' },
 ]
 
 const UPHOLSTERY_PRICING = [

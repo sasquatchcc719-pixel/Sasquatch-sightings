@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { useLineItemReorder } from '@/components/ops/line-item-reorder'
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
@@ -673,20 +674,27 @@ export function EstimateDetail({
     }
   }, [catalogCategories, linePickerCategory])
 
-  const subtotal = useMemo(() => {
-    return lineItems.reduce((sum, line) => {
-      const unit = line.pricing_unit_snapshot
-      const qty = supportsDimensions(unit)
-        ? derivedQuantityFromSegments(line.area_segments, unit)
-        : toNumber(line.quantity, 1)
-      const price = toNumber(line.unit_price, 0)
-      return sum + qty * price
-    }, 0)
-  }, [lineItems])
-
-  const convertServiceMinutes = useMemo(
-    () => calculateAppointmentDurationFromTotal(subtotal),
-    [subtotal],
+  const pricedLines = useMemo(
+    () =>
+      lineItems.map((line) => ({
+        ...line,
+        quantity: supportsDimensions(line.pricing_unit_snapshot)
+          ? derivedQuantityFromSegments(
+              line.area_segments,
+              line.pricing_unit_snapshot,
+            )
+          : toNumber(line.quantity, 1),
+        unit_price: toNumber(line.unit_price, 0),
+      })),
+    [lineItems],
+  )
+  const subtotal = pricedLines.reduce(
+    (sum, line) => sum + serviceLineTotal(line),
+    0,
+  )
+  const convertServiceMinutes = calculateAppointmentDurationFromTotal(
+    subtotal,
+    pricedLines,
   )
   const convertRequiredMinutes = useMemo(
     () => applyAppointmentBuffer(convertServiceMinutes),
@@ -2127,7 +2135,11 @@ export function EstimateDetail({
                         <p className="text-xs font-semibold tabular-nums">
                           Line total:{' '}
                           {formatCurrency(
-                            lineQty * toNumber(line.unit_price, 0),
+                            serviceLineTotal(
+                              line,
+                              lineQty,
+                              toNumber(line.unit_price, 0),
+                            ),
                           )}
                           {showDimensions ? (
                             <span className="text-muted-foreground ml-2 font-normal">
@@ -2522,7 +2534,11 @@ export function EstimateDetail({
                             {lineQty.toFixed(2)}
                           </span>{' '}
                           × ${toNumber(line.unit_price, 0).toFixed(2)} = $
-                          {(lineQty * toNumber(line.unit_price, 0)).toFixed(2)}
+                          {serviceLineTotal(
+                            line,
+                            lineQty,
+                            toNumber(line.unit_price, 0),
+                          ).toFixed(2)}
                         </p>
                       </div>
                     </div>

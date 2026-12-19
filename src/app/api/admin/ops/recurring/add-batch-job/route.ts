@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -78,10 +79,7 @@ export async function POST(request: NextRequest) {
     const endTotal = Math.min(startTotal + bufferedMinutes, 23 * 60 + 59)
     const endTime = `${String(Math.floor(endTotal / 60)).padStart(2, '0')}:${String(endTotal % 60).padStart(2, '0')}:00`
 
-    const subtotal = lineItems.reduce(
-      (s, l) => s + l.unit_price * l.quantity,
-      0,
-    )
+    const subtotal = lineItems.reduce((s, l) => s + serviceLineTotal(l), 0)
     const quotedTotal = Math.max(0, subtotal)
 
     // Create the appointment tagged for batch billing
@@ -139,7 +137,7 @@ export async function POST(request: NextRequest) {
       unit_price: l.unit_price,
       duration_minutes: l.duration_minutes,
       buffer_minutes: 0,
-      line_total: Number((l.unit_price * l.quantity).toFixed(2)),
+      line_total: Number(serviceLineTotal(l).toFixed(2)),
       notes: l.notes || null,
     }))
 

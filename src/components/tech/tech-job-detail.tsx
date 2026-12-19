@@ -1,5 +1,6 @@
 'use client'
 
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
@@ -697,9 +698,11 @@ export function TechJobDetail({
                                       item.unitPrice == null
                                         ? null
                                         : Number(
-                                            (quantity * item.unitPrice).toFixed(
-                                              2,
-                                            ),
+                                            serviceLineTotal(
+                                              item,
+                                              quantity,
+                                              item.unitPrice,
+                                            ).toFixed(2),
                                           ),
                                   }
                                 },
@@ -726,7 +729,11 @@ export function TechJobDetail({
                                     ...item,
                                     unitPrice,
                                     lineTotal: Number(
-                                      (unitPrice * item.quantity).toFixed(2),
+                                      serviceLineTotal(
+                                        item,
+                                        item.quantity,
+                                        unitPrice,
+                                      ).toFixed(2),
                                     ),
                                   }
                                 },

@@ -1,3 +1,4 @@
+import { serviceLineTotal } from '@/lib/ops/service-pricing'
 import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
@@ -214,7 +215,9 @@ export async function POST(request: NextRequest) {
         name,
         quantity,
         unit_price: unitPrice,
-        line_total: Number((quantity * unitPrice).toFixed(2)),
+        line_total: Number(
+          serviceLineTotal(line, quantity, unitPrice).toFixed(2),
+        ),
         pricing_unit: service?.pricing_unit || null,
       }
     })
