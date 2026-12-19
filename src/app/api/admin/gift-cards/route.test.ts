@@ -34,22 +34,25 @@ describe('gift card operations', () => {
     mocks.upsert.mockResolvedValue({ error: null })
   })
 
-  it('lets the owner save and remove the hosted Square order link', async () => {
-    const url = 'https://squareup.com/gift/ABC-123/order'
-    expect((await PUT(request('PUT', { url }))).status).toBe(200)
-    expect(mocks.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        key: 'square_gift_card_order_url',
-        value: { url },
-      }),
-    )
-    expect((await PUT(request('PUT', { url: '' }))).status).toBe(200)
-    expect(mocks.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        value: { url: null },
-      }),
-    )
-  })
+  it.each(['squareup.com', 'app.squareup.com'])(
+    'lets the owner save and remove a hosted order link on %s',
+    async (host) => {
+      const url = `https://${host}/gift/ABC-123/order`
+      expect((await PUT(request('PUT', { url }))).status).toBe(200)
+      expect(mocks.upsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          key: 'square_gift_card_order_url',
+          value: { url },
+        }),
+      )
+      expect((await PUT(request('PUT', { url: '' }))).status).toBe(200)
+      expect(mocks.upsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          value: { url: null },
+        }),
+      )
+    },
+  )
 
   it('rejects non-checkout URLs and blocks dispatcher writes to settings', async () => {
     expect(

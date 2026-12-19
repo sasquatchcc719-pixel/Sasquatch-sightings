@@ -23,8 +23,7 @@ export async function PUT(request: NextRequest) {
   if (!url && entry !== '') {
     return NextResponse.json(
       {
-        error:
-          'Enter the Square eGift card order link (squareup.com/gift/…/order).',
+        error: 'Enter the eGift card order link shown in Square Dashboard.',
       },
       { status: 400 },
     )

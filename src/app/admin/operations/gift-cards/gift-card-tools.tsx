@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 
-const DASHBOARD = 'https://app.squareup.com/dashboard/items/gift-cards'
+const DASHBOARD =
+  'https://app.squareup.com/dashboard/gift-cards/electronic/configure'
 const CURRENCY = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -109,7 +110,7 @@ export function GiftCardTools({
               id="gift-order-url"
               type="url"
               maxLength={512}
-              placeholder="https://squareup.com/gift/…/order"
+              placeholder="https://app.squareup.com/gift/…/order"
               value={orderUrl}
               onChange={(event) => setOrderUrl(event.target.value)}
             />

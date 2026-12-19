@@ -7,7 +7,8 @@ export function parseSquareGiftCardOrderUrl(value: unknown): string | null {
   try {
     const url = new URL(value.trim())
     if (
-      url.origin !== 'https://squareup.com' ||
+      (url.origin !== 'https://squareup.com' &&
+        url.origin !== 'https://app.squareup.com') ||
       url.username ||
       url.password ||
       !/^\/gift\/[a-z0-9-]+\/order\/?$/i.test(url.pathname)
