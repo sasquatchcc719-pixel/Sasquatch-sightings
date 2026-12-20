@@ -272,3 +272,21 @@ the clearly labeled inverter SOC estimate, never verified BMS charge. Manual
 charge/discharge previews remain explicit and return to current live flow after
 twelve seconds.
 No Alexa package rebuild or reinstallation is needed for this HTML change.
+
+### Long-term UV history
+
+The UV index in the combined conditions card opens a separate chart with Week,
+Month, Year and All history ranges. The existing scoped display credential reads
+`view=uv-history&range=week|month|year|all`; ordinary two-second dashboard polling
+is unchanged. Week and Month show actual hourly peaks, Year actual daily peaks,
+and All history actual monthly peaks. Day/month grouping uses Mountain Time.
+Bars and tooltips retain the winning reading's actual timestamp; empty periods
+are not interpolated or filled with zero.
+
+`property_uv_hourly` permanently retains real hourly peaks, independently of the
+weather history's thirty-day pruning. An AFTER INSERT/UPDATE trigger on accepted,
+ordered `property_weather_latest` writes records the peak in the same transaction.
+Only valid numeric UV values from existing weather history/latest observations
+are backfilled; zero is a valid measurement. Earlier unrecorded years have no
+invented data. The archive table and read function remain service-only behind the
+existing display endpoint. No Alexa widget reinstall is required.

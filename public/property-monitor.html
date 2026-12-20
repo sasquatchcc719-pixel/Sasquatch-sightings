@@ -130,7 +130,7 @@
           <div class="card-heading"><h2>Sunlight</h2><span class="sensor-tag gold" id="solarState">—</span></div>
           <div class="sensor-visual solar-visual"><svg viewBox="0 0 180 125" aria-hidden="true"><defs><radialGradient id="sunHalo"><stop stop-color="#f0d18a" stop-opacity=".35"/><stop offset="1" stop-color="#f0d18a" stop-opacity="0"/></radialGradient></defs><circle cx="90" cy="64" r="56" fill="url(#sunHalo)" class="sun-halo"/><ellipse cx="90" cy="64" rx="63" ry="21" transform="rotate(-22 90 64)" fill="none" stroke="#e9e3cb"/><g class="sun-rays" stroke="#caab69" stroke-width="2" stroke-linecap="round"><path d="M90 22v8m0 68v8M48 64h8m68 0h8M60 34l6 6m48 48 6 6M60 94l6-6m48-48 6-6"/></g><circle cx="90" cy="64" r="23" fill="#e6cb8f"/><circle cx="84" cy="58" r="17" fill="#eedba9" opacity=".7"/><g class="solar-orbit"><circle cx="31" cy="64" r="3.5" fill="#c7ae72"/></g></svg></div>
           <p class="metric"><strong id="solarValue">—</strong><span>W/m²</span></p>
-          <div class="sensor-footer"><span>Solar irradiance</span><span>UV index <strong id="uvValue">—</strong></span></div>
+          <div class="sensor-footer"><span>Solar irradiance</span><button type="button" class="uv-history-open" id="openUvHistory" aria-haspopup="dialog">UV index <strong id="uvValue">—</strong> <span aria-hidden="true">↗</span></button></div>
         </section>
       </article>
 
@@ -182,5 +182,13 @@
   </main>
   <footer class="page-footer"><span><i class="footer-mark"></i>Sasquatch property monitor</span><span id="lastUpdate">Waiting for the first reading</span><span>Weather · Vehicles · Property</span></footer>
 </div>
+<dialog class="uv-history-dialog" id="uvHistoryDialog" aria-labelledby="uvHistoryTitle">
+  <div class="uv-dialog-heading"><div><p class="eyebrow">Property weather station</p><h2 id="uvHistoryTitle">UV history</h2></div><button type="button" class="uv-close" id="closeUvHistory" aria-label="Close UV history">×</button></div>
+  <div class="uv-dialog-controls"><div class="range-switch" role="group" aria-label="UV history window"><button type="button" data-uv-range="week" class="selected" aria-pressed="true">Week</button><button type="button" data-uv-range="month" aria-pressed="false">Month</button><button type="button" data-uv-range="year" aria-pressed="false">Year</button><button type="button" data-uv-range="all" aria-pressed="false">All history</button></div><span id="uvHistoryResolution">Hourly peaks</span></div>
+  <p class="uv-history-status" id="uvHistoryStatus" role="status">Loading recorded UV observations…</p>
+  <div class="uv-chart-wrap" id="uvChartWrap"><svg id="uvHistoryChart" role="img" aria-label="UV history is loading" tabindex="0"></svg><div class="chart-tooltip" id="uvChartTooltip" hidden></div></div>
+  <p class="uv-history-note" id="uvArchiveNote">Only actual recorded readings are shown. Empty periods have no observations.</p>
+</dialog>
 <script src="/property-monitor/app.js"></script>
+<script src="/property-monitor/uv-history.js"></script>
 </body></html>

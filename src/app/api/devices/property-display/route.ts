@@ -2,6 +2,10 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { loadEchoShowPropertyContent } from '@/lib/echo-show-temperature'
 import { loadPropertyDashboard } from '@/lib/property-dashboard'
+import {
+  loadPropertyUvHistory,
+  propertyUvRangeSchema,
+} from '@/lib/property-uv-history'
 
 export async function GET(request: Request) {
   const token = request.headers
@@ -20,6 +24,19 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
     const params = new URL(request.url).searchParams
+    if (params.get('view') === 'uv-history') {
+      const range = propertyUvRangeSchema.safeParse(
+        params.get('range') ?? 'week',
+      )
+      if (!range.success)
+        return NextResponse.json(
+          { error: 'Invalid UV history range' },
+          { status: 400 },
+        )
+      return NextResponse.json(await loadPropertyUvHistory(range.data), {
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
     if (params.get('view') === 'dashboard') {
       const hours = Number(params.get('hours') ?? 24)
       if (hours !== 24 && hours !== 168 && hours !== 720)

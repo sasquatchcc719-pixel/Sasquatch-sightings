@@ -192,3 +192,14 @@ body{background:#102a2b;isolation:isolate}
 @media(max-width:480px){.equipment-card .inverter-voltage,.equipment-card .battery-flow-label{font-size:16px}}
 
 .equipment-card .inverter-voltage strong{font-weight:500;color:#42694f}
+
+/* UV history opens independently of the live weather and inverter display. */
+.uv-history-open{padding:0;background:none;display:inline-flex;align-items:center;gap:7px;color:inherit;text-decoration:underline;text-underline-offset:4px}
+.uv-history-dialog{width:min(1200px,94vw);max-height:92vh;overflow:auto;border:1px solid #cad9be;border-radius:20px;padding:28px 32px;background:#f7f8f2;color:#38523c;box-shadow:0 25px 100px #082c3266}
+.uv-history-dialog::backdrop{background:#082c32b3;backdrop-filter:blur(5px)}
+.uv-dialog-heading,.uv-dialog-controls{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.uv-dialog-heading h2{font:38px Georgia,serif;margin:0}.uv-dialog-heading .eyebrow{font-size:15px;margin-bottom:8px}.uv-close{font-size:36px;background:#e7eddf;border-radius:50%;width:46px;height:46px;line-height:1}
+.uv-dialog-controls{margin-top:23px}.uv-dialog-controls .range-switch button{font-size:20px;padding:8px 15px}.uv-dialog-controls>span{font-size:20px;white-space:nowrap;color:#62735b}
+.uv-history-status{font-size:20px;line-height:1.4;margin:17px 0 8px}.uv-chart-wrap{height:min(46vh,430px);min-height:240px;position:relative}.uv-chart-wrap svg{width:100%;height:100%;outline-offset:4px}.uv-chart-wrap .chart-tooltip{font-size:18px;max-width:90%;pointer-events:none;white-space:normal}
+.uv-history-note{font-size:18px;line-height:1.5;color:#62735b;margin:12px 0 0}
+@media(max-width:650px){.uv-history-dialog{padding:22px 16px}.uv-dialog-heading h2{font-size:30px}.uv-dialog-controls{align-items:flex-start;flex-direction:column;gap:9px}.uv-dialog-controls .range-switch button{font-size:16px;padding:8px 10px}.uv-history-status,.uv-history-note{font-size:16px}.uv-chart-wrap{min-height:230px;height:36vh}}

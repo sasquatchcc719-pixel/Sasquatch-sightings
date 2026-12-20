@@ -1,7 +1,15 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ load: vi.fn(), dashboard: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  load: vi.fn(),
+  dashboard: vi.fn(),
+  uv: vi.fn(),
+}))
+vi.mock('@/lib/property-uv-history', async (original) => ({
+  ...(await original<typeof import('@/lib/property-uv-history')>()),
+  loadPropertyUvHistory: mocks.uv,
+}))
 vi.mock('@/lib/property-dashboard', () => ({
   loadPropertyDashboard: mocks.dashboard,
 }))
@@ -11,6 +19,7 @@ vi.mock('@/lib/echo-show-temperature', () => ({
 import { GET } from './route'
 const token = 'a'.repeat(64)
 beforeEach(() => {
+  mocks.uv.mockReset().mockResolvedValue({ points: [] })
   vi.stubEnv(
     'PROPERTY_DISPLAY_READ_TOKEN_SHA256',
     createHash('sha256').update(token).digest('hex'),
@@ -93,4 +102,28 @@ describe('scoped property display read', () => {
       expect(mocks.dashboard).not.toHaveBeenCalled()
     },
   )
+})
+
+it('requires display authorization and validates the UV history range before loading', async () => {
+  const url = 'https://example.com/?view=uv-history&range=all'
+  expect((await GET(new Request(url))).status).toBe(401)
+  expect(mocks.uv).not.toHaveBeenCalled()
+  for (const range of ['week', 'month', 'year', 'all']) {
+    const response = await GET(
+      new Request('https://example.com/?view=uv-history&range=' + range, {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(mocks.uv).toHaveBeenLastCalledWith(range)
+  }
+  mocks.uv.mockClear()
+  const bad = await GET(
+    new Request('https://example.com/?view=uv-history&range=century', {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  )
+  expect(bad.status).toBe(400)
+  expect(mocks.uv).not.toHaveBeenCalled()
 })
