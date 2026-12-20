@@ -195,6 +195,15 @@ the existing ingest function, with thirty-day retention and one stored real
 observation per minute. The original Mac minute observations were carried over;
 readings are never interpolated or manufactured.
 
+History offers 1h, 6h, 24h, Week (7 days) and Month (30 days). Dashboard requests
+may specify `hours=24|168|720`; other values are rejected. The existing `history`
+stays at minute resolution for daily high/low. Separate `chart_history` uses the
+latest actual observation in each 15-minute bucket for Week, or hourly bucket for
+Month, through the service-only `read_property_weather_chart` function. Those
+bounded results stay below the Data API row limit. Longer views show dates and
+sample spacing; their unrecorded periods remain empty. Range changes refetch
+immediately and ignore chart results for a range that is no longer selected.
+
 The private hosted `property-web-dashboard.js` launches that HTTPS page through
 APL RenderDocument plus normal-mode ExecuteCommands/OpenURL with matching tokens.
 Both the existing card's `openDashboard` action and display voice launch use it;

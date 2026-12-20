@@ -62,7 +62,35 @@ describe('scoped property display read', () => {
       new Request(url, { headers: { authorization: `Bearer ${token}` } }),
     )
     expect(response.status).toBe(200)
-    expect(mocks.dashboard).toHaveBeenCalledWith(expect.any(Number), false)
+    expect(mocks.dashboard).toHaveBeenCalledWith(expect.any(Number), false, 24)
     expect(mocks.load).not.toHaveBeenCalled()
   })
+  it.each([168, 720])(
+    'loads the requested %i-hour history with the scoped credential',
+    async (hours) => {
+      const response = await GET(
+        new Request(`https://example.com/?view=dashboard&hours=${hours}`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      )
+      expect(response.status).toBe(200)
+      expect(mocks.dashboard).toHaveBeenCalledWith(
+        expect.any(Number),
+        true,
+        hours,
+      )
+    },
+  )
+  it.each(['-1', '999999', 'NaN', ''])(
+    'rejects an unsupported history window %s',
+    async (hours) => {
+      const response = await GET(
+        new Request(`https://example.com/?view=dashboard&hours=${hours}`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      )
+      expect(response.status).toBe(400)
+      expect(mocks.dashboard).not.toHaveBeenCalled()
+    },
+  )
 })

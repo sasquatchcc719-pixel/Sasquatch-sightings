@@ -18,10 +18,21 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   let fail = false
   let refresh: (() => Promise<void>) | undefined
   const now = Date.now()
+  const requests: string[] = []
+  let deferredHours = 0
+  let finishRequest: (() => void) | undefined
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('fetch', async (url: string) => {
+    requests.push(url)
     if (fail) throw Error('network unavailable')
+    const hours = Number(
+      new URL(url, 'https://example.com').searchParams.get('hours') || 24,
+    )
+    if (hours === deferredHours)
+      await new Promise<void>((resolve) => {
+        finishRequest = resolve
+      })
     return {
       ok: true,
       json: async () => ({
@@ -38,6 +49,18 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
               { at: (now - 3600000) / 1000, outdoor_temperature_c: 0 },
               { at: (now - 10000) / 1000, outdoor_temperature_c: 1 },
             ],
+        history_hours: hours,
+        chart_history:
+          hours > 24
+            ? [
+                {
+                  at: (now - (hours === 168 ? 5 : 20) * 86400_000) / 1000,
+                  outdoor_temperature_c: -5,
+                },
+                { at: (now - 2 * 86400_000) / 1000, outdoor_temperature_c: 5 },
+                { at: (now - 10000) / 1000, outdoor_temperature_c: 1 },
+              ]
+            : [],
         vehicles: {
           boxTruck: {
             temperatureF: 0,
@@ -92,6 +115,58 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     expect(
       chart.querySelector('path[fill="none"]')?.getAttribute('d'),
     ).toContain('L')
+
+    const clickRange = (hours: number) =>
+      (
+        document.querySelector(`[data-range="${hours}"]`) as HTMLButtonElement
+      ).click()
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+    clickRange(168)
+    await settled()
+    expect(requests.at(-1)).toContain('history=1&hours=168')
+    expect(chart.getAttribute('aria-label')).toContain('3 samples')
+    expect(document.querySelector('#historyResolution')?.textContent).toBe(
+      '15-minute samples',
+    )
+    expect(document.querySelector('#historyNote')?.textContent).toContain(
+      new Date(now - 5 * 86400_000).toLocaleDateString([], {
+        month: 'short',
+        day: 'numeric',
+      }),
+    )
+    expect(document.querySelector('#lowTemp')?.textContent).toBe('32°')
+    clickRange(720)
+    await settled()
+    expect(requests.at(-1)).toContain('history=1&hours=720')
+    expect(document.querySelector('#historyResolution')?.textContent).toBe(
+      'Hourly samples',
+    )
+    const monthNote = document.querySelector('#historyNote')?.textContent
+    expect(monthNote).toContain(
+      new Date(now - 20 * 86400_000).toLocaleDateString([], {
+        month: 'short',
+        day: 'numeric',
+      }),
+    )
+
+    // A delayed Week response must not overwrite the selected Month chart.
+    deferredHours = 168
+    clickRange(168)
+    expect(document.querySelector('#chartEmpty')?.textContent).toContain(
+      'Loading history',
+    )
+    clickRange(720)
+    finishRequest?.()
+    await settled()
+    expect(
+      document
+        .querySelector('[data-range="720"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(document.querySelector('#historyNote')?.textContent).toBe(monthNote)
+    deferredHours = 0
+    await refresh?.()
+    expect(requests.at(-1)).toContain('history=1&hours=720')
 
     fail = true
     await refresh?.()

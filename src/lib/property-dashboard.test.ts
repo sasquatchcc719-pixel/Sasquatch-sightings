@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   station: vi.fn(),
   fleet: vi.fn(),
   db: vi.fn(),
+  rpc: vi.fn(),
 }))
 vi.mock('@/supabase/server', () => ({ createAdminClient: mocks.db }))
 vi.mock('@/lib/property-weather', async (importOriginal) => ({
@@ -61,7 +62,12 @@ beforeEach(() => {
     ],
     error: null,
   })
-  mocks.db.mockReset().mockReturnValue({ from: vi.fn().mockReturnValue(chain) })
+  mocks.rpc.mockReset().mockReturnValue({
+    abortSignal: vi.fn().mockResolvedValue({ data: [], error: null }),
+  })
+  mocks.db
+    .mockReset()
+    .mockReturnValue({ from: vi.fn().mockReturnValue(chain), rpc: mocks.rpc })
 })
 it('loads the entire day beyond the database 1000-row cap, including the newest readings', async () => {
   const rows = Array.from({ length: 1442 }, (_, minute) => ({
@@ -133,4 +139,63 @@ it('does not query history for frequent current-value polls and never invents mi
   expect(result.current.weather).toEqual({})
   expect(result.current.transport_ok).toBe(false)
   expect(result.current.upload_age_s).toBeNull()
+})
+it.each([168, 720] as const)(
+  'keeps daily extremes separate from the %i-hour chart and validates every sample',
+  async (hours) => {
+    const sampleAt = now - 48 * 3600_000
+    mocks.rpc.mockReturnValue({
+      abortSignal: vi.fn().mockResolvedValue({
+        data: [
+          {
+            observed_at: new Date(sampleAt).toISOString(),
+            weather: { outdoor_temperature_c: -10 },
+          },
+          {
+            observed_at: new Date(now).toISOString(),
+            weather: { outdoor_temperature_c: 0 },
+          },
+          {
+            observed_at: new Date(now).toISOString(),
+            weather: { privateGPS: 'exclude' },
+          },
+          {
+            observed_at: new Date(now - 31 * 86400_000).toISOString(),
+            weather: { outdoor_temperature_c: 5 },
+          },
+        ],
+        error: null,
+      }),
+    })
+    const result = await loadPropertyDashboard(now, true, hours)
+    expect(result.history).toEqual([
+      {
+        at: Date.parse('2026-12-18T22:59:00Z') / 1000,
+        outdoor_temperature_c: 0,
+      },
+    ])
+    expect(result.chart_history).toEqual([
+      { at: sampleAt / 1000, outdoor_temperature_c: -10 },
+      { at: now / 1000, outdoor_temperature_c: 0 },
+    ])
+    expect(result.history_hours).toBe(hours)
+    expect(result.history_sample_minutes).toBe(hours === 168 ? 15 : 60)
+    expect(mocks.rpc).toHaveBeenCalledWith('read_property_weather_chart', {
+      p_hours: hours,
+      p_now: new Date(now).toISOString(),
+    })
+    mocks.db.mockClear()
+    await loadPropertyDashboard(now, false, hours)
+    expect(mocks.db).not.toHaveBeenCalled()
+  },
+)
+it('reports a failed long-history query instead of replacing it with an empty chart', async () => {
+  mocks.rpc.mockReturnValue({
+    abortSignal: vi
+      .fn()
+      .mockResolvedValue({ data: null, error: { message: 'timeout' } }),
+  })
+  await expect(loadPropertyDashboard(now, true, 720)).rejects.toThrow(
+    'Weather history unavailable',
+  )
 })

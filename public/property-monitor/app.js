@@ -27,6 +27,8 @@
     fitTimer = setTimeout(fitDisplay, 100)
   })
   let historyFetched = 0
+  let chartHours = 24,
+    chartHistory = []
   let screenLock = null
   async function keepOpen(expand = false) {
     if (expand && document.documentElement.requestFullscreen) {
@@ -95,6 +97,13 @@
       hour: 'numeric',
       minute: '2-digit',
     })
+  const dateLabel = (epoch) =>
+    new Date(epoch * 1000).toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+    })
+  const historyLabel = (epoch) =>
+    (range > 24 ? dateLabel(epoch) + ' ' : '') + timeLabel(epoch)
   const temp = (c) => (number(c) ? (unit === 'us' ? c * 1.8 + 32 : c) : null)
   const speed = (mps) =>
     number(mps) ? mps * (unit === 'us' ? 2.236936 : 3.6) : null
@@ -455,7 +464,10 @@
   function renderChart() {
     const info = chartInfo(),
       now = Date.now() / 1000
-    const points = (payload?.history || []).filter(
+    const loading = range > 24 && chartHours !== range
+    const points = (
+      range > 24 ? (loading ? [] : chartHistory) : payload?.history || []
+    ).filter(
       (point) => point.at >= now - range * 3600 && number(point[info.key]),
     )
     const width = Math.max(320, $('chartWrap').clientWidth || 760)
@@ -465,15 +477,18 @@
       unit,
       chartMetric,
       range,
+      loading,
+      fetchFailed,
       width,
       height,
     ])
     if (signature === chartSignature) return
     chartSignature = signature
     const svg = $('historyChart')
-    const from = points.length
-      ? Math.max(now - range * 3600, Math.min(points[0].at - 60, now - 900))
-      : now - range * 3600
+    const from =
+      range <= 24 && points.length
+        ? Math.max(now - range * 3600, Math.min(points[0].at - 60, now - 900))
+        : now - range * 3600
     chartWidth = width
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
     const left = 84,
@@ -503,7 +518,7 @@
     }
     for (let i = 0; i < 4; i++) {
       const at = from + ((now - from) * i) / 3
-      markup += `<text x="${x(at)}" y="${height - 7}" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="#61715b" font-size="22" font-family="system-ui">${timeLabel(at)}</text>`
+      markup += `<text x="${x(at)}" y="${height - 7}" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="#61715b" font-size="22" font-family="system-ui">${range > 24 ? dateLabel(at) : timeLabel(at)}</text>`
     }
     chartPoints = points.map((point) => ({
       at: point.at,
@@ -526,13 +541,25 @@
     svg.innerHTML = markup
     svg.setAttribute(
       'aria-label',
-      `${info.label} history: ${points.length} actual observations${points.length ? '; latest ' + format(vals.at(-1), info.decimals) + ' ' + info.unit : ''}`,
+      `${info.label} history: ${points.length} ${range > 24 ? 'samples' : 'actual observations'}${points.length ? '; latest ' + format(vals.at(-1), info.decimals) + ' ' + info.unit : ''}`,
     )
     svg.tabIndex = points.length ? 0 : -1
     text('chartUnit', info.unit)
     text('tableMeasurement', info.label + ' (' + info.unit + ')')
+    text(
+      'historyResolution',
+      range === 720
+        ? 'Hourly samples'
+        : range === 168
+          ? '15-minute samples'
+          : 'Actual observations',
+    )
     $('chartEmpty').hidden = points.length >= 2
-    if (points.length === 1)
+    if (loading)
+      $('chartEmpty').innerHTML = fetchFailed
+        ? 'History unavailable<small>Retrying automatically.</small>'
+        : 'Loading history<small>Fetching saved readings.</small>'
+    else if (points.length === 1)
       $('chartEmpty').innerHTML =
         'Collecting history<small>1 recorded reading. Waiting for the next upload.</small>'
     else if (!points.length)
@@ -542,11 +569,13 @@
       'historyNote',
       points.length
         ? points.length +
-            ' observation' +
+            (range > 24 ? ' sample' : ' observation') +
             (points.length === 1 ? '' : 's') +
             ' · since ' +
-            timeLabel(points[0].at)
-        : 'No recorded readings yet.',
+            historyLabel(points[0].at)
+        : loading
+          ? 'Loading saved history…'
+          : 'No recorded readings yet.',
     )
     $('observationRows').replaceChildren(
       ...points
@@ -555,7 +584,7 @@
         .map((point) => {
           const row = document.createElement('tr')
           for (const value of [
-            timeLabel(point.at),
+            historyLabel(point.at),
             format(info.convert(point[info.key]), info.decimals) +
               ' ' +
               info.unit,
@@ -578,7 +607,7 @@
       info = chartInfo()
     const tooltip = $('chartTooltip')
     tooltip.textContent =
-      timeLabel(point.at) +
+      historyLabel(point.at) +
       ' · ' +
       format(point.value, info.decimals) +
       ' ' +
@@ -650,6 +679,7 @@
         b.setAttribute('aria-pressed', String(b === button))
       })
       renderChart()
+      refresh()
     }),
   )
   document.querySelectorAll('[data-chart]').forEach((button) =>
@@ -724,10 +754,14 @@
       timeout = setTimeout(() => abort.abort(), 7000)
     try {
       if (!access) throw Error('Open from Property Monitor')
-      const includeHistory = Date.now() - historyFetched > 60000
+      const requestedHours = range > 24 ? range : 24
+      const includeHistory =
+        Date.now() - historyFetched > 60000 || requestedHours !== chartHours
       const response = await fetch(
         '/api/devices/property-display?view=dashboard&history=' +
-          (includeHistory ? '1' : '0'),
+          (includeHistory ? '1' : '0') +
+          '&hours=' +
+          requestedHours,
         {
           cache: 'no-store',
           signal: abort.signal,
@@ -738,8 +772,20 @@
       const next = await response.json()
       if (!next.current || !Array.isArray(next.history))
         throw Error('Invalid station response')
-      if (includeHistory) historyFetched = Date.now()
-      else next.history = payload?.history || []
+      if (
+        includeHistory &&
+        requestedHours > 24 &&
+        (!Array.isArray(next.chart_history) ||
+          next.history_hours !== requestedHours)
+      )
+        throw Error('Invalid history response')
+      if (includeHistory) {
+        if (requestedHours === (range > 24 ? range : 24)) {
+          chartHistory = next.chart_history || next.history
+          chartHours = requestedHours
+          historyFetched = Date.now()
+        } else historyFetched = 0
+      } else next.history = payload?.history || []
       payload = next
       fetchFailed = false
     } catch {

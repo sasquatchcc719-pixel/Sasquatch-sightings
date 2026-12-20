@@ -19,16 +19,25 @@ export async function GET(request: Request) {
   )
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
-    if (new URL(request.url).searchParams.get('view') === 'dashboard')
+    const params = new URL(request.url).searchParams
+    if (params.get('view') === 'dashboard') {
+      const hours = Number(params.get('hours') ?? 24)
+      if (hours !== 24 && hours !== 168 && hours !== 720)
+        return NextResponse.json(
+          { error: 'Invalid history window' },
+          { status: 400 },
+        )
       return NextResponse.json(
         await loadPropertyDashboard(
           Date.now(),
-          new URL(request.url).searchParams.get('history') !== '0',
+          params.get('history') !== '0',
+          hours,
         ),
         {
           headers: { 'Cache-Control': 'no-store' },
         },
       )
+    }
     const { boxTruck, van, weather } = await loadEchoShowPropertyContent()
     return NextResponse.json(
       { boxTruck, van, weather },

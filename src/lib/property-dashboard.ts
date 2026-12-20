@@ -33,23 +33,43 @@ async function loadDashboardHistory(now: number) {
 export async function loadPropertyDashboard(
   now = Date.now(),
   includeHistory = true,
+  historyHours: 24 | 168 | 720 = 24,
 ) {
-  const [station, fleet, result] = await Promise.all([
+  const [station, fleet, result, chartResult] = await Promise.all([
     loadPropertyWeather(now),
     loadEchoShowPropertyContent(),
     includeHistory ? loadDashboardHistory(now) : { data: [], error: null },
+    includeHistory && historyHours > 24
+      ? createAdminClient()
+          .rpc('read_property_weather_chart', {
+            p_hours: historyHours,
+            p_now: new Date(now).toISOString(),
+          })
+          .abortSignal(AbortSignal.timeout(3500))
+      : null,
   ])
-  const history = (result.error ? [] : (result.data ?? [])).flatMap((row) => {
-    const parsed = propertyWeatherPayloadSchema.safeParse({
-      stationId: 'shed-weather',
-      observedAt: row.observed_at,
-      weather: row.weather,
+  if (chartResult?.error) throw new Error('Weather history unavailable')
+  const parseHistory = (
+    rows: { observed_at: string; weather: unknown }[],
+    hours: number,
+  ) =>
+    rows.flatMap((row) => {
+      const parsed = propertyWeatherPayloadSchema.safeParse({
+        stationId: 'shed-weather',
+        observedAt: row.observed_at,
+        weather: row.weather,
+      })
+      const at = Date.parse(row.observed_at)
+      return parsed.success &&
+        at >= now - hours * 3600_000 &&
+        at <= now + 60_000
+        ? [{ at: at / 1000, ...parsed.data.weather }]
+        : []
     })
-    const at = Date.parse(row.observed_at)
-    return parsed.success && at >= now - 86400_000 && at <= now + 60_000
-      ? [{ at: at / 1000, ...parsed.data.weather }]
-      : []
-  })
+  const history = parseHistory(result.error ? [] : (result.data ?? []), 24)
+  const chartHistory = chartResult
+    ? parseHistory(chartResult.data ?? [], historyHours)
+    : []
   const fresh = station?.fresh === true
   return {
     server_time: now / 1000,
@@ -70,6 +90,10 @@ export async function loadPropertyDashboard(
     house_link_connected: fresh,
     battery_connected: false,
     history,
+    chart_history: chartHistory,
+    history_hours: historyHours,
+    history_sample_minutes:
+      historyHours === 720 ? 60 : historyHours === 168 ? 15 : 1,
     history_started_at: history[0]?.at ?? null,
     vehicles: { boxTruck: fleet.boxTruck, van: fleet.van },
   }
