@@ -260,15 +260,18 @@ The equipment card reads a separate `inverter` object from the existing scoped
 Inverter timestamps advance only for new sensor observations, independently of
 weather uploads. Readings older than sixty seconds display **Last known**.
 
-Charge percentage is the primary equipment value, explicitly
-labeled **Inverter estimate · unverified**, with battery voltage secondary: the user's battery display disagreed
-with the initial inverter value. `battery_connected` remains false because direct
+The primary charge value displays **—% · BMS percentage unavailable**, with
+battery voltage secondary. Charles checked all four battery displays on December
+20: **46%, 46%, 49%, 60%**, while the inverter reported **100%**. Do not use the
+inverter SOC as a battery percentage or fill level, and do not turn this manual
+snapshot into live telemetry. The raw inverter estimate remains in the scoped API
+for diagnosis. `battery_connected` remains false because direct
 BMS charge and battery temperatures have not been verified. Inverter and DC-DC
 temperatures refer to electronics, not battery cells. When optional signed `battery_power_w` is available and fresh, the selected
 inverter map treats negative power as charging, positive as discharging and zero
 as idle. Only fresh power drives the live flow animation, labeled inverter
-reported; cached or absent power stops flow. The fill and large percentage show
-the clearly labeled inverter SOC estimate, never verified BMS charge. Manual
+reported; cached or absent power stops flow. The live battery graphic shows a
+question mark without a level fill until direct BMS charge is available. Manual
 charge/discharge previews remain explicit and return to current live flow after
 twelve seconds.
 No Alexa package rebuild or reinstallation is needed for this HTML change.

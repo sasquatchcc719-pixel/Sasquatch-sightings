@@ -222,24 +222,16 @@
     text('inverterStatus', fresh ? 'Live' : inv ? 'Last known' : 'Waiting')
     text('inverterTemp', temperatureText(inv?.inverter_temperature_c))
     text('dcDcTemp', temperatureText(inv?.dc_dc_temperature_c))
-    text('batteryPercent', format(inv?.inverter_soc_pct, 0))
+    // The inverter SOC disagrees with the battery displays; direct BMS data is unavailable.
+    text('batteryPercent', '—')
     text(
       'inverterVoltage',
       number(inv?.battery_voltage_v)
         ? format(inv.battery_voltage_v, 1) + ' V'
         : '—',
     )
-    text(
-      'batteryGraphicPercent',
-      number(inv?.inverter_soc_pct)
-        ? format(inv.inverter_soc_pct, 0) + '%'
-        : '—',
-    )
+    text('batteryGraphicPercent', '?')
     const readout = $('batteryReadout')
-    readout.style.setProperty(
-      '--battery-estimate',
-      number(inv?.inverter_soc_pct) ? String(inv.inverter_soc_pct / 100) : '0',
-    )
     readout.classList.toggle('is-stale', !fresh)
     if (batteryPreviewMode !== 'live') return
     const power = inv?.battery_power_w

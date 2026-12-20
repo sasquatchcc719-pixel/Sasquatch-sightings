@@ -193,12 +193,21 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     weatherStale = true
     await refresh?.()
     expect(document.querySelector('#inverterStatus')?.textContent).toBe('Live')
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('100')
+    // The inverter reported 100% while the four battery displays read 46/46/49/60.
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
+    expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
+      '?',
+    )
+    expect(
+      (
+        document.querySelector('#batteryReadout') as HTMLElement
+      ).style.getPropertyValue('--battery-estimate'),
+    ).toBe('')
     expect(document.querySelector('#inverterVoltage')?.textContent).toBe(
       '52.6 V',
     )
     expect(document.querySelector('#inverterEstimate')?.textContent).toBe(
-      'Inverter estimate · unverified',
+      'BMS percentage unavailable',
     )
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
       'Waiting for battery power',

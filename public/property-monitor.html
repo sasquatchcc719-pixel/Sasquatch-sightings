@@ -151,7 +151,7 @@
       <article class="card equipment-card">
         <div class="equipment-title battery-title"><h2>Growatt inverter</h2><span class="waiting-badge" id="inverterStatus">Waiting</span></div>
         <div class="battery-readout" id="batteryReadout" data-flow="idle" data-preview="live">
-          <div class="battery-percentage"><span id="batteryPercent">—</span><span class="percentage-unit">%</span><span class="percentage-label" id="inverterEstimate">Inverter estimate · unverified</span></div>
+          <div class="battery-percentage"><span id="batteryPercent">—</span><span class="percentage-unit">%</span><span class="percentage-label" id="inverterEstimate">BMS percentage unavailable</span></div>
           <svg class="battery-graphic" viewBox="0 0 260 130" aria-hidden="true">
             <defs><clipPath id="batteryCellClip"><rect x="82" y="36" width="96" height="65" rx="8"/></clipPath><linearGradient id="batteryCellGradient" x2="0" y2="1"><stop stop-color="#a8cda9"/><stop offset="1" stop-color="#628f75"/></linearGradient></defs>
             <ellipse cx="130" cy="113" rx="66" ry="7" fill="#e6ecdf"/>
@@ -161,7 +161,7 @@
             <path class="battery-bolt" d="m137 44-23 29h17l-8 23 26-35h-18Z" fill="#9bb39a"/>
             <g class="battery-route battery-route-in" fill="none" stroke="#79a68a" stroke-width="2" stroke-linecap="round"><path d="M9 68h49" opacity=".3"/><path class="battery-flow-dashes" d="M9 68h49" stroke-dasharray="3 12" stroke-width="3"/><path d="m47 61 9 7-9 7" stroke-linejoin="round"/></g>
             <g class="battery-route battery-route-out" fill="none" stroke="#b39b65" stroke-width="2" stroke-linecap="round"><path d="M201 68h49" opacity=".3"/><path class="battery-flow-dashes" d="M201 68h49" stroke-dasharray="3 12" stroke-width="3"/><path d="m238 61 9 7-9 7" stroke-linejoin="round"/></g>
-            <text id="batteryGraphicPercent" x="130" y="84" text-anchor="middle" fill="#31563c" font-size="30" font-weight="600">—</text>
+            <text id="batteryGraphicPercent" x="130" y="84" text-anchor="middle" fill="#31563c" font-size="30" font-weight="600">?</text>
             <circle class="battery-status-light" cx="168" cy="39" r="3" fill="#b7c5ae"/>
           </svg>
         </div>
@@ -172,11 +172,11 @@
           <button data-battery-preview="charging" aria-pressed="false">Charge preview</button>
           <button data-battery-preview="discharging" aria-pressed="false">Discharge preview</button>
         </div>
-        <p class="equipment-description">Inverter readings over LoRa. Battery BMS charge is not verified.</p>
+        <p class="equipment-description">Inverter readings over LoRa. Battery charge needs a direct BMS connection.</p>
         <div class="equipment-line inverter-temperatures"><span>Inverter <strong id="inverterTemp">—</strong></span><span>DC-DC <strong id="dcDcTemp">—</strong></span></div>
         <div class="equipment-line"><span><i class="green-dot"></i>Board-side air</span><strong id="boardTemp">—</strong></div>
         <div class="equipment-line"><span>House radio link</span><span class="subtle" id="houseLinkStatus">Not connected</span></div>
-        <p class="equipment-footnote">Electronics temperatures · battery BMS not verified.</p>
+        <p class="equipment-footnote">Electronics temperatures · battery charge unavailable.</p>
       </article>
     </section>
   </main>
