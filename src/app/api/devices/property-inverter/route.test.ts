@@ -114,3 +114,22 @@ describe('scoped property weather ingestion', () => {
     expect((await POST(request())).status).toBe(503)
   })
 })
+
+it('stores optional signed power while retaining old four-field payload support', async () => {
+  expect(
+    (await POST(request({ ...payload, battery_power_w: -123.4 }))).status,
+  ).toBe(200)
+  expect(rpc).toHaveBeenLastCalledWith('ingest_property_inverter', {
+    p_observed_at: payload.observedAt,
+    p_readings: {
+      battery_voltage_v: 52.6,
+      inverter_soc_pct: 100,
+      inverter_temperature_c: 31.4,
+      dc_dc_temperature_c: 32.6,
+      battery_power_w: -123.4,
+    },
+  })
+  expect(
+    (await POST(request({ ...payload, battery_power_w: 20001 }))).status,
+  ).toBe(400)
+})

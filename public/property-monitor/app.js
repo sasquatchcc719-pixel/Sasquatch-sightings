@@ -222,17 +222,51 @@
     text('inverterStatus', fresh ? 'Live' : inv ? 'Last known' : 'Waiting')
     text('inverterTemp', temperatureText(inv?.inverter_temperature_c))
     text('dcDcTemp', temperatureText(inv?.dc_dc_temperature_c))
-    if ($('batteryReadout').dataset.flow !== 'live') return
-    text('batteryPercent', format(inv?.battery_voltage_v, 1))
+    text('batteryPercent', format(inv?.inverter_soc_pct, 0))
+    text(
+      'inverterVoltage',
+      number(inv?.battery_voltage_v)
+        ? format(inv.battery_voltage_v, 1) + ' V'
+        : '—',
+    )
+    text(
+      'batteryGraphicPercent',
+      number(inv?.inverter_soc_pct)
+        ? format(inv.inverter_soc_pct, 0) + '%'
+        : '—',
+    )
+    const readout = $('batteryReadout')
+    readout.style.setProperty(
+      '--battery-estimate',
+      number(inv?.inverter_soc_pct) ? String(inv.inverter_soc_pct / 100) : '0',
+    )
+    readout.classList.toggle('is-stale', !fresh)
+    if (batteryPreviewMode !== 'live') return
+    const power = inv?.battery_power_w
+    const powered = fresh && number(power)
+    const direction = powered
+      ? power < 0
+        ? 'charging'
+        : power > 0
+          ? 'discharging'
+          : 'idle'
+      : 'idle'
+    readout.dataset.flow = direction
     text(
       'batteryFlowLabel',
-      number(inv?.inverter_soc_pct)
-        ? 'Growatt estimate: ' +
-            format(inv.inverter_soc_pct, 0) +
-            '% · unverified'
-        : 'Waiting for inverter data',
+      powered
+        ? (direction === 'charging'
+            ? 'Charging'
+            : direction === 'discharging'
+              ? 'Discharging'
+              : 'Idle') +
+            ' · ' +
+            format(Math.abs(power), 0) +
+            ' W · inverter reported'
+        : !fresh && number(power)
+          ? 'Last known · ' + format(Math.abs(power), 0) + ' W'
+          : 'Waiting for battery power',
     )
-    $('batteryReadout').classList.toggle('is-stale', !fresh)
     $('batteryFlowLabel').classList.remove('is-preview')
   }
 
@@ -722,9 +756,12 @@
     setMotion()
   })
   let batteryPreviewTimer
+  let batteryPreviewMode = 'live'
   function setBatteryPreview(mode) {
     clearTimeout(batteryPreviewTimer)
-    $('batteryReadout').dataset.flow = mode
+    batteryPreviewMode = mode
+    $('batteryReadout').dataset.preview = mode
+    $('batteryReadout').dataset.flow = mode === 'live' ? 'idle' : mode
     text(
       'batteryFlowLabel',
       mode === 'live'

@@ -15,6 +15,16 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   const chartWrap = document.querySelector('#chartWrap')!
   Object.defineProperty(chartWrap, 'clientWidth', { get: () => chartWidth })
   Object.defineProperty(chartWrap, 'clientHeight', { value: 180 })
+  let batteryPower: number | undefined = undefined
+  let finishBatteryPreview: (() => void) | undefined
+  const originalTimeout = globalThis.setTimeout
+  vi.stubGlobal('setTimeout', (fn: () => void, delay: number) => {
+    if (delay === 12000) {
+      finishBatteryPreview = fn
+      return 0
+    }
+    return originalTimeout(fn, delay)
+  })
   let inverterStale = false
   let weatherStale = false
   let fail = false
@@ -50,6 +60,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
           fresh: !inverterStale,
           battery_voltage_v: 52.6,
           inverter_soc_pct: 100,
+          battery_power_w: batteryPower,
           inverter_temperature_c: 31.4,
           dc_dc_temperature_c: 32.6,
           soc_verified: false,
@@ -182,11 +193,33 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     weatherStale = true
     await refresh?.()
     expect(document.querySelector('#inverterStatus')?.textContent).toBe('Live')
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('52.6')
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('100')
+    expect(document.querySelector('#inverterVoltage')?.textContent).toBe(
+      '52.6 V',
+    )
+    expect(document.querySelector('#inverterEstimate')?.textContent).toBe(
+      'Inverter estimate · unverified',
+    )
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-      'Growatt estimate: 100% · unverified',
+      'Waiting for battery power',
     )
     expect(document.querySelector('#inverterTemp')?.textContent).toBe('88.5°F')
+    for (const [power, direction, phrase] of [
+      [175, 'discharging', 'Discharging'],
+      [-125, 'charging', 'Charging'],
+      [0, 'idle', 'Idle'],
+    ] as const) {
+      batteryPower = power
+      await refresh?.()
+      expect(
+        (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+      ).toBe(direction)
+      expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+        phrase + ' · ' + Math.abs(power) + ' W · inverter reported',
+      )
+    }
+    batteryPower = -125
+    await refresh?.()
     ;(
       document.querySelector(
         '[data-battery-preview="charging"]',
@@ -200,8 +233,27 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
         '[data-battery-preview="live"]',
       ) as HTMLButtonElement
     ).click()
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Charging · 125 W · inverter reported',
+    )
+    ;(
+      document.querySelector(
+        '[data-battery-preview="discharging"]',
+      ) as HTMLButtonElement
+    ).click()
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('discharging')
+    await refresh?.()
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toContain(
-      'unverified',
+      'preview only',
+    )
+    finishBatteryPreview?.()
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('charging')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Charging · 125 W · inverter reported',
     )
     inverterStale = true
     weatherStale = false
@@ -212,6 +264,12 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     expect(
       document.querySelector('#batteryReadout')?.classList.contains('is-stale'),
     ).toBe(true)
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('idle')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Last known · 125 W',
+    )
     inverterStale = false
     fail = true
     await refresh?.()

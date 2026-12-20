@@ -184,3 +184,11 @@ body{background:#102a2b;isolation:isolate}
 .equipment-card .equipment-line .subtle{font-size:19px}
 .equipment-card .equipment-footnote{font-size:15px;line-height:1.25;margin:0}
 @media(max-width:480px){.equipment-card .battery-title h2{font-size:23px}.equipment-card .battery-readout{grid-template-columns:minmax(0,1fr) 100px}.equipment-card .battery-graphic{width:100px}.equipment-card .battery-flow-label{font-size:16px}.equipment-card .equipment-line{font-size:17px}.equipment-card .equipment-line strong{font-size:20px}}
+
+/* Live fill is the labeled inverter estimate; flow comes only from fresh signed power. */
+.battery-readout[data-preview=live] .battery-cell{animation:none;transform:scaleY(var(--battery-estimate,0))}
+.equipment-card .inverter-voltage{font-size:18px;line-height:1.25;margin:0;color:#62735b}
+.equipment-card .battery-flow-label{font-size:18px;line-height:1.25}
+@media(max-width:480px){.equipment-card .inverter-voltage,.equipment-card .battery-flow-label{font-size:16px}}
+
+.equipment-card .inverter-voltage strong{font-weight:500;color:#42694f}

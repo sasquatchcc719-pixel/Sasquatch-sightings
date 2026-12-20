@@ -7,6 +7,7 @@ export const propertyInverterPayloadSchema = z
     stationId: z.literal('shed-inverter'),
     observedAt: z.string().datetime({ offset: true }),
     battery_voltage_v: z.number().finite().min(0).max(80),
+    battery_power_w: z.number().finite().min(-20000).max(20000).optional(),
     inverter_soc_pct: z.number().finite().min(0).max(100),
     inverter_temperature_c: z.number().finite().min(-40).max(150),
     dc_dc_temperature_c: z.number().finite().min(-40).max(150),

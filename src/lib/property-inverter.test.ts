@@ -99,3 +99,38 @@ it('uses the sample clock for independent freshness and never verifies disputed 
   read.mockResolvedValue({ data: null, error: { message: 'offline' } })
   expect(await loadPropertyInverter(now)).toBeNull()
 })
+
+it('accepts optional signed battery power without requiring it from older firmware', () => {
+  expect(
+    propertyInverterPayloadSchema.parse(payload).battery_power_w,
+  ).toBeUndefined()
+  for (const battery_power_w of [-20000, -125.5, 0, 125.5, 20000]) {
+    expect(
+      propertyInverterPayloadSchema.parse({ ...payload, battery_power_w })
+        .battery_power_w,
+    ).toBe(battery_power_w)
+  }
+  for (const battery_power_w of [NaN, Infinity, -20001, 20001, null, '100']) {
+    expect(
+      propertyInverterPayloadSchema.safeParse({ ...payload, battery_power_w })
+        .success,
+    ).toBe(false)
+  }
+})
+
+it('retains optional power from stored readings', async () => {
+  const { stationId, observedAt, ...readings } = payload
+  read.mockResolvedValue({
+    data: {
+      station_id: stationId,
+      observed_at: observedAt,
+      received_at: observedAt,
+      readings: { ...readings, battery_power_w: -123.4 },
+    },
+    error: null,
+  })
+  expect(await loadPropertyInverter(now)).toMatchObject({
+    battery_power_w: -123.4,
+    fresh: true,
+  })
+})
