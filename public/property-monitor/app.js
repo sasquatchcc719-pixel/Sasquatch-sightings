@@ -213,10 +213,34 @@
     return fresh
   }
 
+  function renderInverter() {
+    const inv = payload?.inverter
+    const age = Date.now() - Date.parse(inv?.observedAt || '')
+    const fresh = Boolean(
+      inv?.fresh && !fetchFailed && age >= -60000 && age <= 60000,
+    )
+    text('inverterStatus', fresh ? 'Live' : inv ? 'Last known' : 'Waiting')
+    text('inverterTemp', temperatureText(inv?.inverter_temperature_c))
+    text('dcDcTemp', temperatureText(inv?.dc_dc_temperature_c))
+    if ($('batteryReadout').dataset.flow !== 'live') return
+    text('batteryPercent', format(inv?.battery_voltage_v, 1))
+    text(
+      'batteryFlowLabel',
+      number(inv?.inverter_soc_pct)
+        ? 'Growatt estimate: ' +
+            format(inv.inverter_soc_pct, 0) +
+            '% · unverified'
+        : 'Waiting for inverter data',
+    )
+    $('batteryReadout').classList.toggle('is-stale', !fresh)
+    $('batteryFlowLabel').classList.remove('is-preview')
+  }
+
   function render() {
     const c = payload?.current || {},
       w = c.weather || {}
     const fresh = updateClock()
+    renderInverter()
     for (const [key, prefix] of [
       ['boxTruck', 'boxTruck'],
       ['van', 'van'],
@@ -701,11 +725,10 @@
   function setBatteryPreview(mode) {
     clearTimeout(batteryPreviewTimer)
     $('batteryReadout').dataset.flow = mode
-    text('batteryPercent', '—')
     text(
       'batteryFlowLabel',
       mode === 'live'
-        ? 'Waiting for battery data'
+        ? 'Waiting for inverter data'
         : (mode === 'charging'
             ? 'Charging animation'
             : 'Discharging animation') + ' · preview only',
@@ -716,6 +739,7 @@
       button.classList.toggle('selected', selected)
       button.setAttribute('aria-pressed', String(selected))
     })
+    if (mode === 'live') renderInverter()
     if (mode !== 'live')
       batteryPreviewTimer = setTimeout(() => setBatteryPreview('live'), 12000)
   }
@@ -800,5 +824,8 @@
   render()
   refresh()
   setInterval(refresh, 2000)
-  setInterval(updateClock, 1000)
+  setInterval(() => {
+    updateClock()
+    renderInverter()
+  }, 1000)
 })()

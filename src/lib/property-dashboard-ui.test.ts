@@ -15,6 +15,8 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   const chartWrap = document.querySelector('#chartWrap')!
   Object.defineProperty(chartWrap, 'clientWidth', { get: () => chartWidth })
   Object.defineProperty(chartWrap, 'clientHeight', { value: 180 })
+  let inverterStale = false
+  let weatherStale = false
   let fail = false
   let refresh: (() => Promise<void>) | undefined
   const now = Date.now()
@@ -38,10 +40,19 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       json: async () => ({
         server_time: now / 1000,
         current: {
-          upload_age_s: 0,
+          upload_age_s: weatherStale ? 300 : 0,
           transport_ok: true,
           weather_uploads: 1,
           weather: { outdoor_temperature_c: 0 },
+        },
+        inverter: {
+          observedAt: new Date(now - (inverterStale ? 61000 : 0)).toISOString(),
+          fresh: !inverterStale,
+          battery_voltage_v: 52.6,
+          inverter_soc_pct: 100,
+          inverter_temperature_c: 31.4,
+          dc_dc_temperature_c: 32.6,
+          soc_verified: false,
         },
         history: url.includes('history=0')
           ? []
@@ -168,8 +179,45 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     await refresh?.()
     expect(requests.at(-1)).toContain('history=1&hours=720')
 
+    weatherStale = true
+    await refresh?.()
+    expect(document.querySelector('#inverterStatus')?.textContent).toBe('Live')
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('52.6')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Growatt estimate: 100% · unverified',
+    )
+    expect(document.querySelector('#inverterTemp')?.textContent).toBe('88.5°F')
+    ;(
+      document.querySelector(
+        '[data-battery-preview="charging"]',
+      ) as HTMLButtonElement
+    ).click()
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toContain(
+      'preview only',
+    )
+    ;(
+      document.querySelector(
+        '[data-battery-preview="live"]',
+      ) as HTMLButtonElement
+    ).click()
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toContain(
+      'unverified',
+    )
+    inverterStale = true
+    weatherStale = false
+    await refresh?.()
+    expect(document.querySelector('#inverterStatus')?.textContent).toBe(
+      'Last known',
+    )
+    expect(
+      document.querySelector('#batteryReadout')?.classList.contains('is-stale'),
+    ).toBe(true)
+    inverterStale = false
     fail = true
     await refresh?.()
+    expect(document.querySelector('#inverterStatus')?.textContent).toBe(
+      'Last known',
+    )
     expect(w.document.querySelector('#boxTruckStatus')?.textContent).toBe(
       'Last known',
     )

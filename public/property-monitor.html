@@ -149,10 +149,9 @@
       </article>
 
       <article class="card equipment-card">
-        <h2>Equipment status</h2>
-        <div class="equipment-title battery-title"><h3>Battery</h3><span class="waiting-badge">Not connected</span></div>
+        <div class="equipment-title battery-title"><h2>Growatt inverter</h2><span class="waiting-badge" id="inverterStatus">Waiting</span></div>
         <div class="battery-readout" id="batteryReadout" data-flow="live">
-          <div class="battery-percentage"><span id="batteryPercent">—</span><span class="percentage-unit">%</span><span class="percentage-label">State of charge</span></div>
+          <div class="battery-percentage"><span id="batteryPercent">—</span><span class="percentage-unit">V</span><span class="percentage-label">Battery voltage</span></div>
           <svg class="battery-graphic" viewBox="0 0 260 130" aria-hidden="true">
             <defs><clipPath id="batteryCellClip"><rect x="82" y="36" width="96" height="65" rx="8"/></clipPath><linearGradient id="batteryCellGradient" x2="0" y2="1"><stop stop-color="#a8cda9"/><stop offset="1" stop-color="#628f75"/></linearGradient></defs>
             <ellipse cx="130" cy="113" rx="66" ry="7" fill="#e6ecdf"/>
@@ -165,16 +164,17 @@
             <circle class="battery-status-light" cx="168" cy="39" r="3" fill="#b7c5ae"/>
           </svg>
         </div>
-        <p class="battery-flow-label" id="batteryFlowLabel" role="status">Waiting for battery data</p>
+        <p class="battery-flow-label" id="batteryFlowLabel" role="status">Waiting for inverter data</p>
         <div class="battery-preview-controls" role="group" aria-label="Battery animation preview">
           <button data-battery-preview="live" class="selected" aria-pressed="true">Live</button>
           <button data-battery-preview="charging" aria-pressed="false">Charge preview</button>
           <button data-battery-preview="discharging" aria-pressed="false">Discharge preview</button>
         </div>
-        <p class="equipment-description">Charge percentage, temperature and power will appear when the battery connection is verified.</p>
+        <p class="equipment-description">Inverter readings over LoRa. Battery BMS charge is not verified.</p>
+        <div class="equipment-line inverter-temperatures"><span>Inverter <strong id="inverterTemp">—</strong></span><span>DC-DC <strong id="dcDcTemp">—</strong></span></div>
         <div class="equipment-line"><span><i class="green-dot"></i>Board-side air</span><strong id="boardTemp">—</strong></div>
         <div class="equipment-line"><span>House radio link</span><span class="subtle" id="houseLinkStatus">Not connected</span></div>
-        <p class="equipment-footnote">Board-side air can read warm near the electronics.</p>
+        <p class="equipment-footnote">Electronics temperatures · battery BMS not verified.</p>
       </article>
     </section>
   </main>

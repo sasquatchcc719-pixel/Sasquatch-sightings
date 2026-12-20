@@ -250,3 +250,20 @@ the existing live readings. Wind keeps its large background animation. A wider
 card labeled **Greenhouse** is intentionally empty until that project is defined;
 it has no sensor integration or sample readings. This is a shared web layout
 change: refresh the browser once, with no Alexa widget reinstall.
+
+### Inverter readings in the kitchen web dashboard
+
+The equipment card reads a separate `inverter` object from the existing scoped
+`view=dashboard` API. The Mac relay sends validated, atomic observations to
+`/api/devices/property-inverter` with the existing weather-ingest credential;
+`property_inverter_latest` has service-only reads and an ordered ingest function.
+Inverter timestamps advance only for new sensor observations, independently of
+weather uploads. Readings older than sixty seconds display **Last known**.
+
+Battery voltage is the primary equipment value. Charge percentage is explicitly
+labeled **Growatt estimate · unverified**: the user's battery display disagreed
+with the initial inverter value. `battery_connected` remains false because direct
+BMS charge and battery temperatures have not been verified. Inverter and DC-DC
+temperatures refer to electronics, not battery cells. The existing charge and
+discharge controls remain animation previews and do not assert real power flow.
+No Alexa package rebuild or reinstallation is needed for this HTML change.

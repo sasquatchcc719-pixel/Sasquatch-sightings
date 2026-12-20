@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/supabase/server'
+import { loadPropertyInverter } from '@/lib/property-inverter'
 import { loadEchoShowPropertyContent } from '@/lib/echo-show-temperature'
 import {
   loadPropertyWeather,
@@ -35,7 +36,7 @@ export async function loadPropertyDashboard(
   includeHistory = true,
   historyHours: 24 | 168 | 720 = 24,
 ) {
-  const [station, fleet, result, chartResult] = await Promise.all([
+  const [station, fleet, result, chartResult, inverter] = await Promise.all([
     loadPropertyWeather(now),
     loadEchoShowPropertyContent(),
     includeHistory ? loadDashboardHistory(now) : { data: [], error: null },
@@ -47,6 +48,7 @@ export async function loadPropertyDashboard(
           })
           .abortSignal(AbortSignal.timeout(3500))
       : null,
+    loadPropertyInverter(now),
   ])
   if (chartResult?.error) throw new Error('Weather history unavailable')
   const parseHistory = (
@@ -87,7 +89,9 @@ export async function loadPropertyDashboard(
       shed_temperature_c: station?.shed_temperature_c,
       shed_humidity_pct: station?.shed_humidity_pct,
     },
-    house_link_connected: fresh,
+    house_link_connected: fresh || inverter?.fresh === true,
+    inverter_connected: inverter?.fresh === true,
+    inverter,
     battery_connected: false,
     history,
     chart_history: chartHistory,

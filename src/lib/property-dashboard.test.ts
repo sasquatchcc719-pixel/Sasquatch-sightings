@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   station: vi.fn(),
+  inverter: vi.fn(),
   fleet: vi.fn(),
   db: vi.fn(),
   rpc: vi.fn(),
@@ -11,12 +12,16 @@ vi.mock('@/lib/property-weather', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/property-weather')>()),
   loadPropertyWeather: mocks.station,
 }))
+vi.mock('@/lib/property-inverter', () => ({
+  loadPropertyInverter: mocks.inverter,
+}))
 vi.mock('@/lib/echo-show-temperature', () => ({
   loadEchoShowPropertyContent: mocks.fleet,
 }))
 import { loadPropertyDashboard } from './property-dashboard'
 const now = Date.parse('2026-12-18T23:00:00Z')
 beforeEach(() => {
+  mocks.inverter.mockReset().mockResolvedValue(null)
   mocks.station.mockResolvedValue({
     weather: { outdoor_temperature_c: 0 },
     observedAt: '2026-12-18T22:59:50Z',
@@ -197,5 +202,27 @@ it('reports a failed long-history query instead of replacing it with an empty ch
   })
   await expect(loadPropertyDashboard(now, true, 720)).rejects.toThrow(
     'Weather history unavailable',
+  )
+})
+
+it('keeps live inverter readings independent from unavailable weather without claiming BMS connection', async () => {
+  mocks.station.mockResolvedValue(null)
+  const inverter = {
+    fresh: true,
+    observedAt: new Date(now).toISOString(),
+    battery_voltage_v: 52.6,
+    inverter_soc_pct: 100,
+    soc_verified: false,
+  }
+  mocks.inverter.mockResolvedValue(inverter)
+  const result = await loadPropertyDashboard(now, false)
+  expect(result.inverter).toEqual(inverter)
+  expect(result.inverter_connected).toBe(true)
+  expect(result.house_link_connected).toBe(true)
+  expect(result.current.weather_fresh).toBe(false)
+  expect(result.battery_connected).toBe(false)
+  mocks.inverter.mockResolvedValue({ ...inverter, fresh: false })
+  expect((await loadPropertyDashboard(now, false)).inverter_connected).toBe(
+    false,
   )
 })
