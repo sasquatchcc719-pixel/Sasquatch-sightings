@@ -29,11 +29,20 @@ beforeEach(() => {
   const chain = {
     select: vi.fn(),
     gte: vi.fn(),
+    lte: vi.fn(),
     order: vi.fn(),
     limit: vi.fn(),
+    range: vi.fn(),
     abortSignal: vi.fn(),
   }
-  for (const method of ['select', 'gte', 'order', 'limit'] as const)
+  for (const method of [
+    'select',
+    'gte',
+    'lte',
+    'order',
+    'limit',
+    'range',
+  ] as const)
     chain[method].mockReturnValue(chain)
   chain.abortSignal.mockResolvedValue({
     data: [
@@ -53,6 +62,59 @@ beforeEach(() => {
     error: null,
   })
   mocks.db.mockReset().mockReturnValue({ from: vi.fn().mockReturnValue(chain) })
+})
+it('loads the entire day beyond the database 1000-row cap, including the newest readings', async () => {
+  const rows = Array.from({ length: 1442 }, (_, minute) => ({
+    observed_at: new Date(now - 86400_000 + minute * 60_000).toISOString(),
+    weather: { outdoor_temperature_c: minute % 20 },
+  }))
+  const ranges: number[][] = []
+  const from = vi.fn(() => {
+    let start = 0
+    let end = 999
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      gte: vi.fn().mockReturnThis(),
+      lte: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      range: vi.fn((first: number, last: number) => {
+        start = first
+        end = last
+        ranges.push([first, last])
+        return query
+      }),
+      abortSignal: vi.fn(async () => ({
+        data: rows.slice(start, Math.min(end + 1, start + 1000)),
+        error: null,
+      })),
+    }
+    return query
+  })
+  mocks.db.mockReturnValue({ from })
+
+  const result = await loadPropertyDashboard(now)
+
+  expect(result.history).toHaveLength(rows.length)
+  expect(result.history[0].at).toBe((now - 86400_000) / 1000)
+  expect(result.history.at(-1)?.at).toBe((now + 60_000) / 1000)
+  expect(result.history.map((point) => point.at)).toEqual(
+    rows.map((row) => Date.parse(row.observed_at) / 1000),
+  )
+  expect(ranges).toEqual([
+    [0, 999],
+    [1000, 1999],
+  ])
+  for (const call of from.mock.results) {
+    expect(call.value.gte).toHaveBeenCalledWith(
+      'observed_at',
+      new Date(now - 86400_000).toISOString(),
+    )
+    expect(call.value.lte).toHaveBeenCalledWith(
+      'observed_at',
+      new Date(now + 60_000).toISOString(),
+    )
+  }
 })
 it('preserves zero and real timestamps and excludes invalid or out-of-range history', async () => {
   const result = await loadPropertyDashboard(now)

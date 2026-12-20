@@ -20,7 +20,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   const now = Date.now()
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('requestAnimationFrame', () => 1)
-  vi.stubGlobal('fetch', async () => {
+  vi.stubGlobal('fetch', async (url: string) => {
     if (fail) throw Error('network unavailable')
     return {
       ok: true,
@@ -32,10 +32,12 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
           weather_uploads: 1,
           weather: { outdoor_temperature_c: 0 },
         },
-        history: [
-          { at: (now - 3600000) / 1000, outdoor_temperature_c: 0 },
-          { at: (now - 10000) / 1000, outdoor_temperature_c: 1 },
-        ],
+        history: url.includes('history=0')
+          ? []
+          : [
+              { at: (now - 3600000) / 1000, outdoor_temperature_c: 0 },
+              { at: (now - 10000) / 1000, outdoor_temperature_c: 1 },
+            ],
         vehicles: {
           boxTruck: {
             temperatureF: 0,
@@ -81,6 +83,15 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     w.dispatchEvent(new Event('resize'))
     await new Promise((resolve) => setTimeout(resolve, 125))
     expect(chart.getAttribute('viewBox')).toBe('0 0 1500 180')
+
+    // Frequent current-value polls omit history; keep the loaded graph.
+    await refresh?.()
+    expect(chart.getAttribute('aria-label')).toContain(
+      'Temperature history: 2 actual observations',
+    )
+    expect(
+      chart.querySelector('path[fill="none"]')?.getAttribute('d'),
+    ).toContain('L')
 
     fail = true
     await refresh?.()

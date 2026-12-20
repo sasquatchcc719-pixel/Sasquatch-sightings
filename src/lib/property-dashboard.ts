@@ -5,6 +5,30 @@ import {
   propertyWeatherPayloadSchema,
 } from '@/lib/property-weather'
 
+async function loadDashboardHistory(now: number) {
+  const client = createAdminClient()
+  const signal = AbortSignal.timeout(3500)
+  const loadPage = (start: number) =>
+    client
+      .from('property_weather_history')
+      .select('observed_at,weather')
+      .gte('observed_at', new Date(now - 86400_000).toISOString())
+      .lte('observed_at', new Date(now + 60_000).toISOString())
+      .order('observed_at', { ascending: true })
+      .range(start, start + 999)
+      .abortSignal(signal)
+
+  const first = await loadPage(0)
+  if (first.error || (first.data?.length ?? 0) < 1000) return first
+
+  // Supabase caps each response at 1000 rows. One observation per minute
+  // means this fixed 24-hour window fits completely within two pages.
+  const second = await loadPage(1000)
+  return second.error
+    ? second
+    : { ...first, data: [...(first.data ?? []), ...(second.data ?? [])] }
+}
+
 /** Same numeric, scoped weather shape as the original Mac dashboard. */
 export async function loadPropertyDashboard(
   now = Date.now(),
@@ -13,15 +37,7 @@ export async function loadPropertyDashboard(
   const [station, fleet, result] = await Promise.all([
     loadPropertyWeather(now),
     loadEchoShowPropertyContent(),
-    includeHistory
-      ? createAdminClient()
-          .from('property_weather_history')
-          .select('observed_at,weather')
-          .gte('observed_at', new Date(now - 86400_000).toISOString())
-          .order('observed_at', { ascending: true })
-          .limit(1441)
-          .abortSignal(AbortSignal.timeout(3500))
-      : { data: [], error: null },
+    includeHistory ? loadDashboardHistory(now) : { data: [], error: null },
   ])
   const history = (result.error ? [] : (result.data ?? [])).flatMap((row) => {
     const parsed = propertyWeatherPayloadSchema.safeParse({
