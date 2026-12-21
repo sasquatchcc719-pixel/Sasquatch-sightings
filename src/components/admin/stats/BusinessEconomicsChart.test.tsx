@@ -40,10 +40,33 @@ describe('business economics chart ranges', () => {
       />,
     )
     expect(html).toContain('Payroll review')
-    expect(html).toContain('Pending payroll split')
+    expect(html).toContain('Pending payroll review')
     expect(html).not.toContain('$99')
     expect(html).not.toContain('16.9%')
     expect(html).not.toContain('83.1%')
+  })
+  it('shows the verified wage replacement and retained payroll components', () => {
+    const verified = {
+      ...snapshot('2026-12-16'),
+      replacedBookWages: 1800,
+      bookedWages: 2000,
+      retainedBookWages: 200,
+      verifiedPayrollCash: 2300,
+      retainedPaidWages: 200,
+      employerPayrollTaxes: 250,
+      payrollFees: 50,
+      payrollMarketingCost: 137.53,
+      unreconciledPayroll: 0,
+    }
+    const html = renderToStaticMarkup(
+      <BusinessEconomicsChart weeklySnapshots={[verified]} yearToDate={null} />,
+    )
+    expect(html).toContain('Verified SurePayroll funding')
+    expect(html).toContain('$1,800')
+    expect(html).toContain('$200')
+    expect(html).toContain('doorhanger distribution')
+    expect(html).toContain('intentionally')
+    expect(html).not.toContain('Pending payroll review')
   })
   const snapshots = [
     snapshot('2025-12-31'),

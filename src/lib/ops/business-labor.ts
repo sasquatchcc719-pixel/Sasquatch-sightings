@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadAddOnBonuses } from './add-on-bonuses'
+import type { PayrollFundingSummary } from './payroll-funding'
 
 export type RecordedLaborRow = {
   date: string
@@ -8,28 +9,36 @@ export type RecordedLaborRow = {
   extraPay: number
   entries: number
   issues: string[]
+  clockEntryIds?: string[]
 }
 
 export async function loadRecordedBusinessLabor(
   db: SupabaseClient,
   start: string,
   end: string,
+  staffUserId?: string,
 ): Promise<RecordedLaborRow[]> {
+  let timesheetQuery = db
+    .from('ops_timesheet_entries')
+    .select(
+      'id,work_date,started_at,ended_at,payable_minutes,gross_pay,clock_state,staff_users(display_name)',
+    )
+    .gte('work_date', start)
+    .lte('work_date', end)
+  let premiumQuery = db
+    .from('ops_after_hours_premiums')
+    .select('work_date,premium_pay')
+    .gte('work_date', start)
+    .lte('work_date', end)
+    .in('status', ['approved', 'paid'])
+  if (staffUserId) {
+    timesheetQuery = timesheetQuery.eq('staff_user_id', staffUserId)
+    premiumQuery = premiumQuery.eq('staff_user_id', staffUserId)
+  }
   const [timesheets, premiums, bonuses] = await Promise.all([
-    db
-      .from('ops_timesheet_entries')
-      .select(
-        'id,work_date,started_at,ended_at,payable_minutes,gross_pay,clock_state,staff_users(display_name)',
-      )
-      .gte('work_date', start)
-      .lte('work_date', end),
-    db
-      .from('ops_after_hours_premiums')
-      .select('work_date,premium_pay')
-      .gte('work_date', start)
-      .lte('work_date', end)
-      .in('status', ['approved', 'paid']),
-    loadAddOnBonuses(db, { startDate: start, endDate: end }),
+    timesheetQuery,
+    premiumQuery,
+    loadAddOnBonuses(db, { startDate: start, endDate: end, staffUserId }),
   ])
   if (timesheets.error) throw timesheets.error
   if (premiums.error) throw premiums.error
@@ -44,6 +53,7 @@ export async function loadRecordedBusinessLabor(
         extraPay: 0,
         entries: 0,
         issues: [],
+        clockEntryIds: [],
       }
       rows.set(date, row)
     }
@@ -75,6 +85,7 @@ export async function loadRecordedBusinessLabor(
       continue
     }
     row.entries++
+    row.clockEntryIds!.push(entry.id)
     row.paidHours += minutes / 60
     row.grossWages += Number(entry.gross_pay || 0)
     if (minutes > 16 * 60 || elapsed > 16) {
@@ -98,6 +109,12 @@ export type BusinessLaborSummary = {
   bookedWages: number
   retainedBookWages: number
   otherBookCosts: number
+  replacedBookWages: number
+  verifiedPayrollCash: number
+  retainedPaidWages: number
+  employerPayrollTaxes: number
+  payrollFees: number
+  payrollMarketingCost: number
   trackedCost: number
   trackedCostPerHour: number
   trackedCostPct: number
@@ -110,7 +127,7 @@ export type BusinessLaborSummary = {
 export function bookedWageAmount(breakdown: Record<string, number>): number {
   return Object.entries(breakdown)
     .filter(([label]) =>
-      /(^| \/ )(wages|salaries|salaries & wages)$/i.test(label),
+      /(^| \/ )(wages|salaries|salaries & wages)( \/ |$)/i.test(label),
     )
     .reduce((sum, [, amount]) => sum + amount, 0)
 }
@@ -123,7 +140,9 @@ export function businessLaborSummary(
     productiveHours: number
     quickbooksCost: number
     expenseBreakdown: Record<string, number>
-    retainedBookWages?: number
+    payrollFunding?: PayrollFundingSummary
+    payrollIssues?: string[]
+    unreconciledPayrollCash?: number
   },
   laborRows: RecordedLaborRow[],
 ): BusinessLaborSummary {
@@ -134,15 +153,26 @@ export function businessLaborSummary(
   const extras = rows.reduce((sum, r) => sum + r.extraPay, 0)
   const entries = rows.reduce((sum, r) => sum + r.entries, 0)
   const bookedWages = bookedWageAmount(params.expenseBreakdown)
-  // Parent-account funding may contain wages, taxes and service fees. It cannot
-  // be treated as non-wage cost alongside earned wages, or removed wholesale.
-  const unreconciledPayroll =
-    entries > 0 ? Number(params.expenseBreakdown['Payroll expenses'] || 0) : 0
-  const retained = entries > 0 ? params.retainedBookWages || 0 : bookedWages
-  // Wage payments are replaced by wages earned in the work window, never added
-  // twice. Payroll recruiting, taxes, insurance, and contract labor stay in QB.
+  const funding = params.payrollFunding
+  // Only employee/work-period evidence permits wage replacement. An account
+  // named Wages, or another worker's clock, is not coverage evidence.
+  const replaced = funding?.replacedWages || 0
+  const unverifiedFallback =
+    !funding && entries > 0
+      ? bookedWages + Number(params.expenseBreakdown['Payroll expenses'] || 0)
+      : 0
+  const unreconciledPayroll = Math.max(
+    Math.abs(unverifiedFallback),
+    params.unreconciledPayrollCash || 0,
+    funding?.unreconciledCashTotal || 0,
+  )
+  const retained = Math.max(
+    bookedWages - replaced,
+    funding?.retainedWages || 0,
+    0,
+  )
   const otherBookCosts = params.quickbooksCost - bookedWages
-  const trackedCost = otherBookCosts + retained + gross + extras
+  const trackedCost = params.quickbooksCost - replaced + gross + extras
   const pct = params.revenue > 0 ? (trackedCost / params.revenue) * 100 : 0
   const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
   return {
@@ -151,6 +181,12 @@ export function businessLaborSummary(
     bookedWages: round(bookedWages),
     retainedBookWages: round(retained),
     otherBookCosts: round(otherBookCosts),
+    replacedBookWages: round(replaced),
+    verifiedPayrollCash: round(funding?.matchedCashTotal || 0),
+    retainedPaidWages: round(funding?.retainedWages || 0),
+    employerPayrollTaxes: round(funding?.employerTaxes || 0),
+    payrollFees: round(funding?.fees || 0),
+    payrollMarketingCost: round(funding?.marketingCost || 0),
     trackedCost: round(trackedCost),
     trackedCostPerHour:
       params.productiveHours > 0
@@ -158,10 +194,12 @@ export function businessLaborSummary(
         : 0,
     trackedCostPct: round(pct),
     trackedMarginPct: round(100 - pct),
-    usesRecordedPayroll: entries > 0,
+    usesRecordedPayroll: entries > 0 || replaced > 0,
     unreconciledPayroll: round(unreconciledPayroll),
     laborIssues: [
       ...rows.flatMap((r) => r.issues),
+      ...(funding?.issues || []),
+      ...(params.payrollIssues || []),
       ...(unreconciledPayroll !== 0
         ? [
             `$${unreconciledPayroll.toFixed(2)} in payroll funding needs its wage, tax and fee breakdown. Cost/hour and margin are withheld to avoid counting wages twice.`,

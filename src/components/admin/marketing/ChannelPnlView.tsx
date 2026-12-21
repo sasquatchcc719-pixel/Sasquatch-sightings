@@ -265,7 +265,7 @@ export function ChannelPnlView() {
                 </div>
                 <div className="rounded-lg bg-black/15 px-3 py-2">
                   <p className="text-xs text-slate-400">
-                    Paid canvassing labor
+                    Estimated canvassing labor
                   </p>
                   <p className="font-semibold text-white">
                     {money(tally.marketingLaborCost, true)}
@@ -287,10 +287,10 @@ export function ChannelPnlView() {
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              ['Revenue', money(totals.revenue)],
+              ['Quoted job value', money(totals.revenue)],
               ['Marketing spend', money(totals.marketingCost)],
-              ['Job labor', money(totals.jobLabor)],
-              ['Kept', money(totals.kept)],
+              ['Estimated job labor', money(totals.jobLabor)],
+              ['Estimated remainder', money(totals.kept)],
             ].map(([label, value]) => (
               <div
                 key={label}
@@ -310,18 +310,20 @@ export function ChannelPnlView() {
                     Where they came from
                   </th>
                   <th className="px-2 py-2 text-right font-medium">Jobs</th>
-                  <th className="px-2 py-2 text-right font-medium">Money in</th>
+                  <th className="px-2 py-2 text-right font-medium">
+                    Quoted job value
+                  </th>
                   <th className="px-2 py-2 text-right font-medium">
                     Marketing cost
                   </th>
                   <th className="px-2 py-2 text-right font-medium">
-                    Job labor
+                    Estimated job labor
                   </th>
                   <th className="px-2 py-2 text-right font-medium">
                     Cost to win each job
                   </th>
                   <th className="py-2 pr-3 pl-2 text-right font-medium">
-                    Kept
+                    Estimated remainder
                   </th>
                 </tr>
               </thead>
@@ -347,13 +349,20 @@ export function ChannelPnlView() {
 
           <div className="space-y-1 text-xs text-slate-500">
             <p>
+              This channel estimate uses completed jobs’ quoted values and
+              current hourly rates. It is separate from reconciled invoice
+              revenue and payroll in the business economics chart. Untracked
+              costs are excluded from the estimated remainder.
+            </p>
+            <p>
               Marketing cost means ads, printing, and paid distribution work. A
               dash means the cost is not tracked — not that it was free.
             </p>
             <p>
-              Job labor is the paid time spent serving the customer, from
-              completion back to &ldquo;on my way&rdquo;, so drive time is
-              included. Your own hours are not billed as a cost.
+              Job labor estimates time from &ldquo;on my way&rdquo; through
+              completion at the current staff rate, including travel. It does
+              not include payroll taxes or all premiums. Your own hours are not
+              priced as a cost.
             </p>
             <p>
               The page refreshes automatically every five minutes and whenever

@@ -2,10 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadProfitAndLossCost } from '@/lib/quickbooks-profit-loss'
 import { loadUtilizationSupplementRows } from '@/lib/ops/utilization-supplement'
 import type { ReportCardInput } from '@/lib/reports/report-card'
+import { listExpenseLines } from '@/lib/quickbooks-expenses'
+import {
+  loadPayrollFundingReconciliations,
+  reconcilePayrollFunding,
+  type PayrollFundingRecord,
+} from './payroll-funding'
 import {
   loadRecordedBusinessLabor,
   businessLaborSummary,
-  bookedWageAmount,
   type BusinessLaborSummary,
 } from './business-labor'
 import {
@@ -353,6 +358,142 @@ export async function refreshBusinessCostSnapshots(
   return snapshots
 }
 
+/** A provider allocation cannot replace wages after its clock/bonus source changed. */
+export async function validatePayrollFundingCoverage(
+  supabase: SupabaseClient,
+  records: PayrollFundingRecord[],
+): Promise<Map<string, string>> {
+  const issues = new Map<string, string>()
+  const ranges = new Map<string, { start: string; end: string }>()
+  for (const row of records) {
+    if (
+      Number(row.replaced_wages) <= 0 &&
+      row.evidence.local_recorded_earned == null
+    )
+      continue
+    const key = `${row.qb_entity}:${row.qb_transaction_id}`
+    const staff = row.evidence.staff_user_id
+    if (
+      typeof staff !== 'string' ||
+      !row.period_start ||
+      !row.period_end ||
+      typeof row.evidence.local_recorded_earned !== 'number' ||
+      !Array.isArray(row.evidence.clock_entry_ids) ||
+      !row.evidence.clock_entry_ids.every((id) => typeof id === 'string')
+    ) {
+      issues.set(
+        key,
+        `${key}: payroll replacement lacks employee/work-period clock evidence.`,
+      )
+      continue
+    }
+    const range = ranges.get(staff)
+    ranges.set(staff, {
+      start:
+        range && range.start < row.period_start
+          ? range.start
+          : row.period_start,
+      end: range && range.end > row.period_end ? range.end : row.period_end,
+    })
+  }
+  const laborByStaff = new Map(
+    await Promise.all(
+      [...ranges].map(
+        async ([staff, range]) =>
+          [
+            staff,
+            await loadRecordedBusinessLabor(
+              supabase,
+              range.start,
+              range.end,
+              staff,
+            ),
+          ] as const,
+      ),
+    ),
+  )
+  for (const row of records) {
+    const key = `${row.qb_entity}:${row.qb_transaction_id}`
+    if (
+      issues.has(key) ||
+      (Number(row.replaced_wages) <= 0 &&
+        row.evidence.local_recorded_earned == null)
+    )
+      continue
+    const labor = (
+      laborByStaff.get(row.evidence.staff_user_id as string) || []
+    ).filter(
+      (day) => day.date >= row.period_start! && day.date <= row.period_end!,
+    )
+    const amount = round2(
+      labor.reduce((sum, day) => sum + day.grossWages + day.extraPay, 0),
+    )
+    const currentIds = labor.flatMap((day) => day.clockEntryIds || []).sort()
+    const expectedIds = [...(row.evidence.clock_entry_ids as string[])].sort()
+    if (
+      amount !== row.evidence.local_recorded_earned ||
+      JSON.stringify(currentIds) !== JSON.stringify(expectedIds) ||
+      labor.some((day) => day.issues.length)
+    ) {
+      issues.set(
+        key,
+        `${key}: covered timesheets or earned extras changed; review payroll replacement before using cost/hour or margin.`,
+      )
+    }
+  }
+  // A net check and its withholding funding share one earned-wage cap. Each
+  // transaction balancing independently does not prove the run balances.
+  const runs = new Map<string, PayrollFundingRecord[]>()
+  for (const row of records) {
+    const staff = row.evidence.staff_user_id
+    if (typeof staff !== 'string' || row.evidence.local_recorded_earned == null)
+      continue
+    const key = `${staff}:${row.check_date}`
+    runs.set(key, [...(runs.get(key) || []), row])
+  }
+  for (const run of runs.values()) {
+    const first = run[0]
+    const inconsistent = run.some(
+      (row) =>
+        row.period_start !== first.period_start ||
+        row.period_end !== first.period_end ||
+        row.evidence.local_recorded_earned !==
+          first.evidence.local_recorded_earned,
+    )
+    const replacedCents = run.reduce(
+      (sum, row) => sum + Math.round(Number(row.replaced_wages) * 100),
+      0,
+    )
+    const providerGross = run
+      .filter((row) => row.evidence.provider_gross != null)
+      .map((row) => Number(row.evidence.provider_gross))
+    const exceedsCap =
+      !Number.isFinite(replacedCents) ||
+      replacedCents >
+        Math.round(Number(first.evidence.local_recorded_earned) * 100) ||
+      providerGross.some(
+        (gross) =>
+          !Number.isFinite(gross) ||
+          gross < 0 ||
+          replacedCents > Math.round(gross * 100),
+      )
+    if (
+      inconsistent ||
+      providerGross.some((gross) => gross !== providerGross[0]) ||
+      exceedsCap
+    ) {
+      for (const row of run) {
+        const key = `${row.qb_entity}:${row.qb_transaction_id}`
+        issues.set(
+          key,
+          `${key}: payroll run has inconsistent coverage or replaces more than its verified earned/provider wages. Review all funding transactions together.`,
+        )
+      }
+    }
+  }
+  return issues
+}
+
 export async function loadBusinessCostSnapshots(
   supabase: SupabaseClient,
   periodKind: BusinessCostPeriod,
@@ -378,27 +519,100 @@ export async function loadBusinessCostSnapshots(
     snapshots[0].windowStart,
   )
   const end = snapshots.at(-1)!.windowEnd
-  const labor = await loadRecordedBusinessLabor(supabase, start, end)
+  const [labor, expenses, fundingRecords] = await Promise.all([
+    loadRecordedBusinessLabor(supabase, start, end),
+    listExpenseLines({ since: start }),
+    loadPayrollFundingReconciliations(supabase, start, end),
+  ])
+  const coverageIssues = await validatePayrollFundingCoverage(
+    supabase,
+    fundingRecords,
+  )
+  const verifiedFundingRecords = fundingRecords.filter(
+    (record) =>
+      !coverageIssues.has(`${record.qb_entity}:${record.qb_transaction_id}`),
+  )
   const firstRecordedDay = labor.find((row) => row.entries > 0)?.date
   const enriched: BusinessCostSnapshot[] = []
   for (const snapshot of snapshots) {
-    let retainedBookWages = 0
-    if (
-      firstRecordedDay &&
-      snapshot.windowStart < firstRecordedDay &&
-      snapshot.windowEnd >= firstRecordedDay
-    ) {
-      // Keep real wage payments from before timeclock coverage instead of
-      // replacing a whole year's payroll with a partial year of timesheets.
-      const earlierBooks = await loadProfitAndLossCost({
-        startDate: snapshot.windowStart,
-        endDate: addDays(firstRecordedDay, -1),
-      })
-      retainedBookWages = bookedWageAmount(earlierBooks.expenseBreakdown)
+    const window = { start: snapshot.windowStart, end: snapshot.windowEnd }
+    const funding = reconcilePayrollFunding(
+      expenses,
+      verifiedFundingRecords,
+      window,
+    )
+    const matched = new Set(funding.matchedTransactionKeys)
+    const payrollLines = expenses.filter(
+      (line) =>
+        line.date >= window.start &&
+        line.date <= window.end &&
+        /^Payroll expenses(?::|$)/i.test(line.account),
+    )
+    const unverified = payrollLines.filter(
+      (line) =>
+        line.amount > 0 &&
+        !matched.has(`${line.entity}:${line.txnId}`) &&
+        /(^Payroll expenses$|(?:^|:)(?:Wages|Salaries|Salaries & wages)(?::|$))/i.test(
+          line.account,
+        ) &&
+        firstRecordedDay &&
+        line.date >= firstRecordedDay,
+    )
+    const pending = fundingRecords.filter(
+      (record) =>
+        record.txn_date >= window.start &&
+        record.txn_date <= window.end &&
+        record.evidence.replacement_pending === true &&
+        firstRecordedDay &&
+        record.txn_date >= firstRecordedDay,
+    )
+    const unverifiedCash = round2(
+      unverified.reduce((sum, line) => sum + Math.abs(line.amount), 0) +
+        pending.reduce((sum, record) => sum + Number(record.expected_total), 0),
+    )
+    const invalidCoverage = fundingRecords.filter(
+      (record) =>
+        record.txn_date >= window.start &&
+        record.txn_date <= window.end &&
+        coverageIssues.has(`${record.qb_entity}:${record.qb_transaction_id}`),
+    )
+    const invalidCoverageCash = invalidCoverage.reduce(
+      (sum, record) => sum + Number(record.expected_total),
+      0,
+    )
+    const payrollIssues = invalidCoverage.map(
+      (record) =>
+        coverageIssues.get(`${record.qb_entity}:${record.qb_transaction_id}`)!,
+    )
+    // The chart uses saved cash P&Ls. Do not join newly reclassified funding to
+    // an obsolete payroll total, or present a margin from mixed source versions.
+    const savedPayroll = Object.entries(snapshot.expenseBreakdown)
+      .filter(([label]) => /^Payroll expenses(?: \/ |$)/i.test(label))
+      .reduce((sum, [, amount]) => sum + amount, 0)
+    const livePayroll = payrollLines.reduce((sum, line) => sum + line.amount, 0)
+    const stalePayroll = Math.abs(round2(savedPayroll - livePayroll)) > 0.01
+    if (stalePayroll) {
+      payrollIssues.push(
+        'QuickBooks payroll changed after this saved reading. Refresh its cash P&L before using cost/hour or margin.',
+      )
     }
     enriched.push({
       ...snapshot,
-      ...businessLaborSummary({ ...snapshot, retainedBookWages }, labor),
+      ...businessLaborSummary(
+        {
+          ...snapshot,
+          payrollFunding: funding,
+          payrollIssues,
+          unreconciledPayrollCash: Math.max(
+            unverifiedCash,
+            invalidCoverageCash,
+            stalePayroll
+              ? Math.max(Math.abs(savedPayroll), Math.abs(livePayroll), 0.01)
+              : 0,
+          ),
+        },
+        labor,
+      ),
     })
   }
   return enriched

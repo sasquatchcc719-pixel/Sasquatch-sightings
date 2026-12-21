@@ -594,7 +594,7 @@ export function BusinessEconomicsChart({
               </p>
               <p className="mt-1 text-xl font-bold text-slate-100">
                 {selected.unreconciledPayroll
-                  ? 'Pending payroll split'
+                  ? 'Pending payroll review'
                   : money(selected.trackedCost ?? selected.quickbooksCost)}
               </p>
             </div>
@@ -603,10 +603,7 @@ export function BusinessEconomicsChart({
                 Booked wages replaced
               </p>
               <p className="mt-1 text-xl font-bold text-slate-100">
-                {money(
-                  (selected.bookedWages ?? 0) -
-                    (selected.retainedBookWages ?? 0),
-                )}
+                {money(selected.replacedBookWages ?? 0)}
               </p>
               <p className="text-muted-foreground mt-1 text-xs">
                 Removed from QuickBooks cost to avoid counting payroll twice
@@ -641,7 +638,7 @@ export function BusinessEconomicsChart({
             <div>
               <p className="text-muted-foreground text-[11px] uppercase">
                 {selected.unreconciledPayroll
-                  ? 'Unclassified payroll funding'
+                  ? 'Payroll requiring review'
                   : 'QB non-wage costs'}
               </p>
               <p className="mt-1 text-base font-semibold text-slate-100">
@@ -679,6 +676,23 @@ export function BusinessEconomicsChart({
               </p>
             </div>
           </div>
+          {(selected.verifiedPayrollCash ?? 0) > 0 && (
+            <div className="border-border/60 mt-4 border-t pt-3 text-xs">
+              <p className="font-medium">Verified SurePayroll funding</p>
+              <p className="text-muted-foreground mt-1 leading-relaxed">
+                {money(selected.verifiedPayrollCash ?? 0)} matched to provider
+                reports · {money(selected.retainedPaidWages ?? 0)} paid wages
+                retained · {money(selected.employerPayrollTaxes ?? 0)} employer
+                taxes · {money(selected.payrollFees ?? 0)} service fees.
+              </p>
+              {(selected.payrollMarketingCost ?? 0) > 0 && (
+                <p className="text-muted-foreground mt-1">
+                  Includes {money(selected.payrollMarketingCost ?? 0)} for
+                  doorhanger distribution, counted once in total cost.
+                </p>
+              )}
+            </div>
+          )}
           {(selected.laborIssues?.length ?? 0) > 0 && (
             <div
               role="alert"
@@ -743,17 +757,18 @@ export function BusinessEconomicsChart({
 
         <p className="text-muted-foreground mt-4 text-[11px] leading-relaxed">
           Tracked cost combines recorded gross wages, earned paid-invoice
-          bonuses, and approved premiums with QuickBooks non-wage expenses.
-          Recorded payroll replaces QuickBooks wage payments for the same
-          reporting window; wages before timeclock coverage remain booked.
-          Payroll follows work dates; other expenses follow cash-basis
-          QuickBooks dates. Employer taxes and insurance remain where booked, so
-          these figures are not a complete net profit or the configured $31
-          loaded-labor estimate. Missing time and unpaid owner labor are not
-          invented. Productive hours come from job and revenue records,
-          including tracked travel; scheduled duration is used when actual job
-          timestamps are missing. Paid clock hours are a separate measure.
-          Historical weeks before reliable time records are left blank.
+          bonuses, and approved premiums with QuickBooks non-wage expenses. Only
+          provider-verified overlapping wages are removed from QuickBooks cost.
+          Other paid wages, taxes and fees remain counted. Payroll follows work
+          dates; other expenses follow cash-basis QuickBooks dates. Employer
+          taxes and insurance remain where booked, so these figures are not a
+          complete net profit or the configured $31 loaded-labor estimate.
+          Missing time and unpaid owner labor are not invented. Productive hours
+          come from job and revenue records, including tracked travel; scheduled
+          duration is used when actual job timestamps are missing. Paid clock
+          hours are a separate measure. Historical weeks before reliable time
+          records are left blank. Sightings revenue includes cash customer
+          payments that intentionally remain outside QuickBooks.
         </p>
       </Card>
     </section>

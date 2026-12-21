@@ -21,12 +21,16 @@ export type QBExpenseLine = {
   /** `${entity}:${txnId}:${lineIndex}` — stable enough to link a campaign cost to. */
   key: string
   txnId: string
-  entity: 'Purchase' | 'Bill'
+  entity: 'Purchase' | 'Bill' | 'Deposit'
   date: string
   amount: number
   account: string
   vendor: string
   memo: string
+  /** Source metadata for verifying a saved attribution against a later read. */
+  readonly lineId?: string
+  readonly transactionSyncToken?: string
+  readonly transactionTotal?: number
 }
 
 export const MARKETING_SPEND_CHANNELS = [
@@ -63,12 +67,12 @@ const CHANNEL_PATTERNS: Array<{
   { channel: 'Nextdoor', pattern: /nextdoor/i },
   {
     channel: 'Facebook / Meta',
-    pattern: /facebook|meta\s*plat|fb\.me/i,
+    pattern: /facebook|facebk|meta\s*plat|fb\.me/i,
   },
   {
     channel: 'Print, mail & signage',
     pattern:
-      /nextdayflyer|next\s*day\s*flyer|vistaprint|printing|print\s*for|sticker|logo&team|tagstand|\bnfc\b|signage|postal\s*service|\busps\b|postage|stamps\.com/i,
+      /door\s*hangers?|nextdayflyer|next\s*day\s*flyer|vistaprint|printing|print\s*for|sticker|logo&team|tagstand|\bnfc\b|signage|postal\s*service|\busps\b|postage|stamps\.com/i,
   },
   {
     channel: 'Directories & marketplaces',
@@ -78,7 +82,7 @@ const CHANNEL_PATTERNS: Array<{
   {
     channel: 'AI & creative tools',
     pattern:
-      /cursor|anthropic|claude|openai|leonardo\.ai|midjourney|elevenlabs|higgsfield/i,
+      /cursor|anthropic|claude|openai|leonardo\.ai|midjourney|elevenlabs|higgsfield|vectorizer\.?ai/i,
   },
   {
     channel: 'Website & marketing software',
@@ -109,7 +113,11 @@ export function classifyMarketingExpense(
   line: Pick<QBExpenseLine, 'account' | 'vendor' | 'memo'>,
 ): MarketingSpendChannel | null {
   const text = `${line.vendor} ${line.memo} ${line.account}`
-  const matched = CHANNEL_PATTERNS.find(({ pattern }) => pattern.test(text))
+  // The bank merchant description can correct a mislabeled QBO payee, such as
+  // Vectorizer.ai charges saved with Facebook as their vendor.
+  const matched =
+    CHANNEL_PATTERNS.find(({ pattern }) => pattern.test(line.memo)) ||
+    CHANNEL_PATTERNS.find(({ pattern }) => pattern.test(text))
   if (matched) return matched.channel
   return isQuickBooksMarketingAccount(line.account) ? 'Other marketing' : null
 }
@@ -135,7 +143,10 @@ async function qbQuery(realmId: string, token: string, sql: string) {
 }
 
 /**
- * Every expense line, newest first.
+ * Signed P&L-account postings, newest first, using transaction dates.
+ * Bills retain their bill date; this is not a cash-basis allocation of unpaid
+ * bills. Cash P&L reports remain authoritative for cash-period totals.
+ * Deposits include both expense refunds and fees deducted from settlements.
  *
  * `since` trims the scan; omit it and the whole ledger is read (~3,300 lines,
  * a few seconds). Do NOT add `orderby TxnDate desc` with a page cap — an earlier
@@ -144,6 +155,7 @@ async function qbQuery(realmId: string, token: string, sql: string) {
  */
 export async function listExpenseLines(options?: {
   since?: string
+  until?: string
   maxPages?: number
 }): Promise<QBExpenseLine[]> {
   const auth = await getValidQBAccessToken()
@@ -155,13 +167,40 @@ export async function listExpenseLines(options?: {
   const { accessToken, realmId } = auth
   const since = options?.since
   const maxPages = options?.maxPages ?? 40
+  const accounts = new Map<
+    string,
+    { FullyQualifiedName?: string; AccountType?: string }
+  >()
+  for (let page = 0; page < maxPages; page++) {
+    const batch =
+      (
+        await qbQuery(
+          realmId,
+          accessToken,
+          `select * from Account where Active in (true, false) startposition ${page * 100 + 1} maxresults 100`,
+        )
+      ).Account ?? []
+    for (const account of batch) accounts.set(String(account.Id), account)
+    if (batch.length < 100) break
+    if (page + 1 === maxPages)
+      throw new Error(
+        'QuickBooks accounts exceed the page limit; expense coverage is incomplete.',
+      )
+  }
+  let items:
+    | Map<string, { Type?: string; ExpenseAccountRef?: { value: string } }>
+    | undefined
 
   const out: QBExpenseLine[] = []
 
-  for (const entity of ['Purchase', 'Bill'] as const) {
+  for (const entity of ['Purchase', 'Bill', 'Deposit'] as const) {
     for (let page = 0; page < maxPages; page++) {
       const start = page * 100 + 1
-      const where = since ? ` where TxnDate >= '${since}'` : ''
+      const filters = [
+        since && `TxnDate >= '${since}'`,
+        options?.until && `TxnDate <= '${options.until}'`,
+      ].filter(Boolean)
+      const where = filters.length ? ` where ${filters.join(' and ')}` : ''
       const batch =
         (
           await qbQuery(
@@ -175,26 +214,84 @@ export async function listExpenseLines(options?: {
       for (const t of batch) {
         const vendor = t.EntityRef?.name || t.VendorRef?.name || ''
         const lines = (t.Line ?? []) as Array<Record<string, any>>
-        lines.forEach((line, i) => {
-          const acct = line.AccountBasedExpenseLineDetail?.AccountRef
-          if (!acct) return
+        for (const [i, line] of lines.entries()) {
+          let acct =
+            line.AccountBasedExpenseLineDetail?.AccountRef ||
+            line.DepositLineDetail?.AccountRef
+          const itemRef = line.ItemBasedExpenseLineDetail?.ItemRef
+          if (!acct && itemRef) {
+            if (!items) {
+              items = new Map()
+              for (let itemPage = 0; itemPage < maxPages; itemPage++) {
+                const batch =
+                  (
+                    await qbQuery(
+                      realmId,
+                      accessToken,
+                      `select * from Item where Active in (true, false) startposition ${itemPage * 100 + 1} maxresults 100`,
+                    )
+                  ).Item ?? []
+                for (const item of batch) items.set(String(item.Id), item)
+                if (batch.length < 100) break
+                if (itemPage + 1 === maxPages)
+                  throw new Error(
+                    'QuickBooks items exceed the page limit; expense coverage is incomplete.',
+                  )
+              }
+            }
+            const item = items.get(String(itemRef.value))
+            // Inventory purchases are balance-sheet inventory, not COGS yet.
+            if (item?.Type === 'Inventory') continue
+            acct = item?.ExpenseAccountRef
+            if (!acct)
+              throw new Error(
+                `QuickBooks ${entity}:${t.Id}:${i} has an unmapped item expense account.`,
+              )
+          }
+          if (!acct) continue
+          const account = accounts.get(String(acct.value))
+          if (!account)
+            throw new Error(
+              `QuickBooks ${entity}:${t.Id}:${i} has an unmapped account.`,
+            )
+          if (
+            !['Expense', 'Other Expense', 'Cost of Goods Sold'].includes(
+              account.AccountType || '',
+            )
+          )
+            continue
           out.push({
             key: `${entity}:${t.Id}:${i}`,
             txnId: String(t.Id),
             entity,
             date: t.TxnDate,
-            amount: Number(line.Amount || 0),
-            account: String(acct.name || ''),
+            amount:
+              Number(line.Amount || 0) *
+              (entity === 'Deposit' || (entity === 'Purchase' && t.Credit)
+                ? -1
+                : 1),
+            account: String(account.FullyQualifiedName || acct.name || ''),
             vendor,
             memo: String(line.Description || t.PrivateNote || ''),
+            ...(line.Id != null ? { lineId: String(line.Id) } : {}),
+            ...(t.SyncToken != null
+              ? { transactionSyncToken: String(t.SyncToken) }
+              : {}),
+            ...(t.TotalAmt != null
+              ? { transactionTotal: Number(t.TotalAmt) }
+              : {}),
           })
-        })
+        }
       }
       if (batch.length < 100) break
+      if (page + 1 === maxPages)
+        throw new Error(
+          `QuickBooks ${entity} exceeds the page limit; expense coverage is incomplete.`,
+        )
     }
   }
 
-  out.sort((a, b) => (a.date < b.date ? 1 : -1))
+  out.sort((a, b) => b.date.localeCompare(a.date))
   return out
 }
 
