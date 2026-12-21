@@ -197,7 +197,9 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
 
     weatherStale = true
     await refresh?.()
-    expect(document.querySelector('#inverterStatus')?.textContent).toBe('Live')
+    expect(document.querySelector('#inverterStatus')).toBeNull()
+    expect(document.querySelector('#inverterTemp')).toBeNull()
+    expect(document.querySelector('#dcDcTemp')).toBeNull()
     // The inverter reported 100% while the four battery displays read 46/46/49/60.
     expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
     expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
@@ -208,28 +210,22 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
         document.querySelector('#batteryReadout') as HTMLElement
       ).style.getPropertyValue('--battery-estimate'),
     ).toBe('0')
-    expect(document.querySelector('#inverterVoltage')?.textContent).toBe(
-      '52.6 V',
-    )
+    expect(document.querySelector('#inverterVoltage')?.textContent).toBe('—')
     expect(document.querySelector('#inverterEstimate')?.textContent).toBe(
       'BMS percentage unavailable',
     )
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-      'Waiting for battery power',
+      'Waiting for BMS readings',
     )
-    expect(document.querySelector('#inverterTemp')?.textContent).toBe('88.5°F')
-    for (const [power, direction, phrase] of [
-      [175, 'discharging', 'Discharging'],
-      [-125, 'charging', 'Charging'],
-      [0, 'idle', 'Idle'],
-    ] as const) {
+    // Disconnected Growatt observations cannot fill or animate the BMS card.
+    for (const power of [175, -125, 0]) {
       batteryPower = power
       await refresh?.()
       expect(
         (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
-      ).toBe(direction)
+      ).toBe('idle')
       expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-        phrase + ' · ' + Math.abs(power) + ' W · inverter reported',
+        'Waiting for BMS readings',
       )
     }
     batteryPower = -125
@@ -248,7 +244,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       ) as HTMLButtonElement
     ).click()
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-      'Charging · 125 W · inverter reported',
+      'Waiting for BMS readings',
     )
     ;(
       document.querySelector(
@@ -265,16 +261,14 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     finishBatteryPreview?.()
     expect(
       (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
-    ).toBe('charging')
+    ).toBe('idle')
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-      'Charging · 125 W · inverter reported',
+      'Waiting for BMS readings',
     )
     inverterStale = true
     weatherStale = false
     await refresh?.()
-    expect(document.querySelector('#inverterStatus')?.textContent).toBe(
-      'Last known',
-    )
+    expect(document.querySelector('#inverterStatus')).toBeNull()
     expect(
       document.querySelector('#batteryReadout')?.classList.contains('is-stale'),
     ).toBe(true)
@@ -282,14 +276,12 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
     ).toBe('idle')
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
-      'Last known · 125 W',
+      'Waiting for BMS readings',
     )
     inverterStale = false
     fail = true
     await refresh?.()
-    expect(document.querySelector('#inverterStatus')?.textContent).toBe(
-      'Last known',
-    )
+    expect(document.querySelector('#inverterStatus')).toBeNull()
     expect(w.document.querySelector('#boxTruckStatus')?.textContent).toBe(
       'Last known',
     )

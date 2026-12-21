@@ -311,3 +311,8 @@ animation. Existing explicit animation previews remain labeled. Missing Growatt
 power/temperatures remain independently stale, and all weather/UV history, both
 vehicle cards, and the Greenhouse placeholder remain in place. No Alexa widget
 rebuild is needed for this web dashboard update.
+
+With the monitoring lead moved to the battery, the equipment card shows BMS bank
+readings only. Growatt inverter/DC-DC rows and old inverter voltage/power fallbacks
+are removed. Missing BMS data cannot be filled from cached inverter observations.
+The separate backend inverter records remain diagnostic history.

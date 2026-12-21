@@ -213,15 +213,7 @@
     return fresh
   }
 
-  function renderInverter() {
-    const inv = payload?.inverter
-    const age = Date.now() - Date.parse(inv?.observedAt || '')
-    const fresh = Boolean(
-      inv?.fresh && !fetchFailed && age >= -60000 && age <= 60000,
-    )
-    text('inverterStatus', fresh ? 'Live' : inv ? 'Last known' : 'Waiting')
-    text('inverterTemp', temperatureText(inv?.inverter_temperature_c))
-    text('dcDcTemp', temperatureText(inv?.dc_dc_temperature_c))
+  function renderBatteryBank() {
     const bank = payload?.battery_bank
     const bankAge = Date.now() - Date.parse(bank?.observedAt || '')
     const bankFresh = Boolean(
@@ -249,7 +241,7 @@
           ? 'Last known BMS · offline'
           : 'BMS percentage unavailable',
     )
-    const voltage = bank ? bank.voltage_v : inv?.battery_voltage_v
+    const voltage = bank?.voltage_v
     text('inverterVoltage', number(voltage) ? format(voltage, 1) + ' V' : '—')
     text('bankTemp', temperatureText(bank?.temperature_c))
     text(
@@ -267,47 +259,20 @@
       '--battery-estimate',
       String(bankFresh ? bank.soc_pct / 100 : 0),
     )
-    readout.classList.toggle('is-stale', bank ? !bankFresh : !fresh)
+    readout.classList.toggle('is-stale', !bankFresh)
     if (batteryPreviewMode !== 'live') return
     // Signed BMS current is measured; its charge/discharge convention is unverified.
     // Do not use stale Growatt power to animate a live BMS observation.
-    if (bank) {
-      readout.dataset.flow = 'idle'
-      text(
-        'batteryFlowLabel',
-        bankFresh
-          ? 'BMS current · ' +
-              format(bank.current_a, 2) +
-              ' A · direction unverified'
-          : 'BMS readings offline',
-      )
-      $('batteryFlowLabel').classList.remove('is-preview')
-      return
-    }
-    const power = inv?.battery_power_w
-    const powered = fresh && number(power)
-    const direction = powered
-      ? power < 0
-        ? 'charging'
-        : power > 0
-          ? 'discharging'
-          : 'idle'
-      : 'idle'
-    readout.dataset.flow = direction
+    readout.dataset.flow = 'idle'
     text(
       'batteryFlowLabel',
-      powered
-        ? (direction === 'charging'
-            ? 'Charging'
-            : direction === 'discharging'
-              ? 'Discharging'
-              : 'Idle') +
-            ' · ' +
-            format(Math.abs(power), 0) +
-            ' W · inverter reported'
-        : !fresh && number(power)
-          ? 'Last known · ' + format(Math.abs(power), 0) + ' W'
-          : 'Waiting for battery power',
+      bankFresh
+        ? 'BMS current · ' +
+            format(bank.current_a, 2) +
+            ' A · direction unverified'
+        : bank
+          ? 'BMS readings offline'
+          : 'Waiting for BMS readings',
     )
     $('batteryFlowLabel').classList.remove('is-preview')
   }
@@ -316,7 +281,7 @@
     const c = payload?.current || {},
       w = c.weather || {}
     const fresh = updateClock()
-    renderInverter()
+    renderBatteryBank()
     for (const [key, prefix] of [
       ['boxTruck', 'boxTruck'],
       ['van', 'van'],
@@ -807,7 +772,7 @@
     text(
       'batteryFlowLabel',
       mode === 'live'
-        ? 'Waiting for inverter data'
+        ? 'Waiting for BMS readings'
         : (mode === 'charging'
             ? 'Charging animation'
             : 'Discharging animation') + ' · preview only',
@@ -818,7 +783,7 @@
       button.classList.toggle('selected', selected)
       button.setAttribute('aria-pressed', String(selected))
     })
-    if (mode === 'live') renderInverter()
+    if (mode === 'live') renderBatteryBank()
     if (mode !== 'live')
       batteryPreviewTimer = setTimeout(() => setBatteryPreview('live'), 12000)
   }
@@ -905,6 +870,6 @@
   setInterval(refresh, 2000)
   setInterval(() => {
     updateClock()
-    renderInverter()
+    renderBatteryBank()
   }, 1000)
 })()
