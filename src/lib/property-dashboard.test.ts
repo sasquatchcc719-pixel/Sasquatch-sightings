@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   station: vi.fn(),
   inverter: vi.fn(),
+  bank: vi.fn(),
   fleet: vi.fn(),
   db: vi.fn(),
   rpc: vi.fn(),
@@ -11,6 +12,9 @@ vi.mock('@/supabase/server', () => ({ createAdminClient: mocks.db }))
 vi.mock('@/lib/property-weather', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/property-weather')>()),
   loadPropertyWeather: mocks.station,
+}))
+vi.mock('@/lib/property-battery-bank', () => ({
+  loadPropertyBatteryBank: mocks.bank,
 }))
 vi.mock('@/lib/property-inverter', () => ({
   loadPropertyInverter: mocks.inverter,
@@ -21,6 +25,7 @@ vi.mock('@/lib/echo-show-temperature', () => ({
 import { loadPropertyDashboard } from './property-dashboard'
 const now = Date.parse('2026-12-18T23:00:00Z')
 beforeEach(() => {
+  mocks.bank.mockReset().mockResolvedValue(null)
   mocks.inverter.mockReset().mockResolvedValue(null)
   mocks.station.mockResolvedValue({
     weather: { outdoor_temperature_c: 0 },
@@ -223,6 +228,27 @@ it('keeps live inverter readings independent from unavailable weather without cl
   expect(result.battery_connected).toBe(false)
   mocks.inverter.mockResolvedValue({ ...inverter, fresh: false })
   expect((await loadPropertyDashboard(now, false)).inverter_connected).toBe(
+    false,
+  )
+})
+
+it('keeps live BMS bank independent from offline weather and inverter', async () => {
+  mocks.station.mockResolvedValue(null)
+  mocks.inverter.mockResolvedValue(null)
+  const bank = {
+    soc_pct: 48,
+    fresh: true,
+    source_kind: 'ess_host_bank_bms',
+    individual_packs: false,
+  }
+  mocks.bank.mockResolvedValue(bank)
+  const result = await loadPropertyDashboard(now, false)
+  expect(result.battery_bank).toEqual(bank)
+  expect(result.battery_connected).toBe(true)
+  expect(result.house_link_connected).toBe(true)
+  expect(result.inverter_connected).toBe(false)
+  mocks.bank.mockResolvedValue({ ...bank, fresh: false })
+  expect((await loadPropertyDashboard(now, false)).battery_connected).toBe(
     false,
   )
 })

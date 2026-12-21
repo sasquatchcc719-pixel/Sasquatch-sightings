@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/supabase/server'
+import { loadPropertyBatteryBank } from '@/lib/property-battery-bank'
 import { loadPropertyInverter } from '@/lib/property-inverter'
 import { loadEchoShowPropertyContent } from '@/lib/echo-show-temperature'
 import {
@@ -36,20 +37,22 @@ export async function loadPropertyDashboard(
   includeHistory = true,
   historyHours: 24 | 168 | 720 = 24,
 ) {
-  const [station, fleet, result, chartResult, inverter] = await Promise.all([
-    loadPropertyWeather(now),
-    loadEchoShowPropertyContent(),
-    includeHistory ? loadDashboardHistory(now) : { data: [], error: null },
-    includeHistory && historyHours > 24
-      ? createAdminClient()
-          .rpc('read_property_weather_chart', {
-            p_hours: historyHours,
-            p_now: new Date(now).toISOString(),
-          })
-          .abortSignal(AbortSignal.timeout(3500))
-      : null,
-    loadPropertyInverter(now),
-  ])
+  const [station, fleet, result, chartResult, inverter, batteryBank] =
+    await Promise.all([
+      loadPropertyWeather(now),
+      loadEchoShowPropertyContent(),
+      includeHistory ? loadDashboardHistory(now) : { data: [], error: null },
+      includeHistory && historyHours > 24
+        ? createAdminClient()
+            .rpc('read_property_weather_chart', {
+              p_hours: historyHours,
+              p_now: new Date(now).toISOString(),
+            })
+            .abortSignal(AbortSignal.timeout(3500))
+        : null,
+      loadPropertyInverter(now),
+      loadPropertyBatteryBank(now),
+    ])
   if (chartResult?.error) throw new Error('Weather history unavailable')
   const parseHistory = (
     rows: { observed_at: string; weather: unknown }[],
@@ -89,10 +92,12 @@ export async function loadPropertyDashboard(
       shed_temperature_c: station?.shed_temperature_c,
       shed_humidity_pct: station?.shed_humidity_pct,
     },
-    house_link_connected: fresh || inverter?.fresh === true,
+    house_link_connected:
+      fresh || inverter?.fresh === true || batteryBank?.fresh === true,
     inverter_connected: inverter?.fresh === true,
     inverter,
-    battery_connected: false,
+    battery_bank: batteryBank,
+    battery_connected: batteryBank?.fresh === true,
     history,
     chart_history: chartHistory,
     history_hours: historyHours,

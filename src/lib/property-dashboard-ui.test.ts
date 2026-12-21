@@ -25,6 +25,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     }
     return originalTimeout(fn, delay)
   })
+  let bank: Record<string, unknown> | null = null
   let inverterStale = false
   let weatherStale = false
   let fail = false
@@ -55,6 +56,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
           weather_uploads: 1,
           weather: { outdoor_temperature_c: 0 },
         },
+        battery_bank: bank,
         inverter: {
           observedAt: new Date(now - (inverterStale ? 61000 : 0)).toISOString(),
           fresh: !inverterStale,
@@ -202,7 +204,7 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       (
         document.querySelector('#batteryReadout') as HTMLElement
       ).style.getPropertyValue('--battery-estimate'),
-    ).toBe('')
+    ).toBe('0')
     expect(document.querySelector('#inverterVoltage')?.textContent).toBe(
       '52.6 V',
     )
@@ -290,6 +292,53 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     )
     expect(w.document.querySelector('#boxTruckAlarm')?.textContent).toBe('')
     expect(w.document.querySelector('.vehicle-card.is-alarm')).toBeNull()
+    fail = false
+    weatherStale = true
+    inverterStale = true
+    bank = {
+      observedAt: new Date(now).toISOString(),
+      fresh: true,
+      source_kind: 'ess_host_bank_bms',
+      individual_packs: false,
+      soc_pct: 48,
+      voltage_v: 52.45,
+      temperature_c: 22,
+      current_a: -2.6,
+      remaining_ah: 194.6,
+      full_ah: 400,
+    }
+    await refresh?.()
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('48')
+    expect(document.querySelector('#bankStatus')?.textContent).toBe('Live')
+    expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
+      '48%',
+    )
+    expect(
+      (
+        document.querySelector('#batteryReadout') as HTMLElement
+      ).style.getPropertyValue('--battery-estimate'),
+    ).toBe('0.48')
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('idle')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toContain(
+      'direction unverified',
+    )
+    expect(document.querySelector('#bankTemp')?.textContent).toBe('71.6°F')
+    bank = { ...bank, soc_pct: 0, remaining_ah: 0 }
+    await refresh?.()
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('0')
+    bank = { ...bank, observedAt: new Date(now - 61000).toISOString() }
+    await refresh?.()
+    expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
+    expect(document.querySelector('#bankStatus')?.textContent).toBe(
+      'Last known',
+    )
+    expect(
+      (
+        document.querySelector('#batteryReadout') as HTMLElement
+      ).style.getPropertyValue('--battery-estimate'),
+    ).toBe('0')
   } finally {
     vi.unstubAllGlobals()
     sessionStorage.clear()

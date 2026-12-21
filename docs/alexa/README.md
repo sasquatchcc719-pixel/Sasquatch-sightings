@@ -293,3 +293,21 @@ Only valid numeric UV values from existing weather history/latest observations
 are backfilled; zero is a valid measurement. Earlier unrecorded years have no
 invented data. The archive table and read function remain service-only behind the
 existing display endpoint. No Alexa widget reinstall is required.
+
+
+### Direct BMS bank telemetry
+
+The equipment card now displays a separate authenticated ESS host/bank BMS summary
+from `/api/devices/property-battery-bank`, stored independently in
+`property_battery_bank_latest` and exposed as `battery_bank` in the scoped dashboard
+API. Actual BMS SOC drives the primary percentage and battery fill only for samples
+at most sixty seconds old. Stale samples clear the fill and show an offline label;
+inverter SOC is never a fallback. The BMS temperature is a bank-reported value,
+without a claimed individual-pack, maximum-cell, or average-cell attribution.
+
+Current retains its reported signed amperage. Charge/discharge polarity has not
+been independently established, so BMS current does not drive a directional flow
+animation. Existing explicit animation previews remain labeled. Missing Growatt
+power/temperatures remain independently stale, and all weather/UV history, both
+vehicle cards, and the Greenhouse placeholder remain in place. No Alexa widget
+rebuild is needed for this web dashboard update.

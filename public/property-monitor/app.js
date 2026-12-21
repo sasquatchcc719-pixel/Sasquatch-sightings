@@ -222,18 +222,68 @@
     text('inverterStatus', fresh ? 'Live' : inv ? 'Last known' : 'Waiting')
     text('inverterTemp', temperatureText(inv?.inverter_temperature_c))
     text('dcDcTemp', temperatureText(inv?.dc_dc_temperature_c))
-    // The inverter SOC disagrees with the battery displays; direct BMS data is unavailable.
-    text('batteryPercent', '—')
+    const bank = payload?.battery_bank
+    const bankAge = Date.now() - Date.parse(bank?.observedAt || '')
+    const bankFresh = Boolean(
+      bank?.fresh &&
+      !fetchFailed &&
+      bank.source_kind === 'ess_host_bank_bms' &&
+      bank.individual_packs === false &&
+      number(bank.soc_pct) &&
+      bank.soc_pct >= 0 &&
+      bank.soc_pct <= 100 &&
+      bankAge >= -60000 &&
+      bankAge <= 60000,
+    )
+    text('bankStatus', bankFresh ? 'Live' : bank ? 'Last known' : 'Waiting')
+    text('batteryPercent', bankFresh ? format(bank.soc_pct, 0) : '—')
     text(
-      'inverterVoltage',
-      number(inv?.battery_voltage_v)
-        ? format(inv.battery_voltage_v, 1) + ' V'
+      'batteryGraphicPercent',
+      bankFresh ? format(bank.soc_pct, 0) + '%' : '?',
+    )
+    text(
+      'inverterEstimate',
+      bankFresh
+        ? 'Battery bank · BMS'
+        : bank
+          ? 'Last known BMS · offline'
+          : 'BMS percentage unavailable',
+    )
+    const voltage = bank ? bank.voltage_v : inv?.battery_voltage_v
+    text('inverterVoltage', number(voltage) ? format(voltage, 1) + ' V' : '—')
+    text('bankTemp', temperatureText(bank?.temperature_c))
+    text(
+      'bankCurrent',
+      number(bank?.current_a) ? format(bank.current_a, 2) + ' A' : '—',
+    )
+    text(
+      'bankCapacity',
+      number(bank?.remaining_ah) && number(bank?.full_ah)
+        ? format(bank.remaining_ah, 1) + ' / ' + format(bank.full_ah, 0) + ' Ah'
         : '—',
     )
-    text('batteryGraphicPercent', '?')
     const readout = $('batteryReadout')
-    readout.classList.toggle('is-stale', !fresh)
+    readout.style.setProperty(
+      '--battery-estimate',
+      String(bankFresh ? bank.soc_pct / 100 : 0),
+    )
+    readout.classList.toggle('is-stale', bank ? !bankFresh : !fresh)
     if (batteryPreviewMode !== 'live') return
+    // Signed BMS current is measured; its charge/discharge convention is unverified.
+    // Do not use stale Growatt power to animate a live BMS observation.
+    if (bank) {
+      readout.dataset.flow = 'idle'
+      text(
+        'batteryFlowLabel',
+        bankFresh
+          ? 'BMS current · ' +
+              format(bank.current_a, 2) +
+              ' A · direction unverified'
+          : 'BMS readings offline',
+      )
+      $('batteryFlowLabel').classList.remove('is-preview')
+      return
+    }
     const power = inv?.battery_power_w
     const powered = fresh && number(power)
     const direction = powered
