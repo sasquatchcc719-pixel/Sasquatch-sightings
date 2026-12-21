@@ -5,6 +5,9 @@ import { expect, it, vi } from 'vitest'
 it('keeps real zero, marks cached vehicle data stale and clears old alarms after a network failure', async () => {
   const html = readFileSync('public/property-monitor.html', 'utf8')
   document.documentElement.innerHTML = html
+  const styles = document.createElement('style')
+  styles.textContent = readFileSync('public/property-monitor/style.css', 'utf8')
+  document.head.append(styles)
   history.replaceState(
     null,
     '',
@@ -309,6 +312,9 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     }
     await refresh?.()
     expect(document.querySelector('#batteryPercent')?.textContent).toBe('48')
+    expect(
+      getComputedStyle(document.querySelector('.battery-cell')!).visibility,
+    ).not.toBe('hidden')
     expect(document.querySelector('#bankStatus')?.textContent).toBe('Live')
     expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
       '48%',
