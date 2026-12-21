@@ -167,6 +167,10 @@ body{background:#102a2b;isolation:isolate}
 
 /* Compact bank details share the card width; history uses its full available height. */
 .history-card{display:flex;flex-direction:column}
+.history-card .chart-controls{flex-wrap:wrap;gap:8px 14px}
+.history-card .metric-tabs{flex-wrap:wrap;gap:8px 20px}
+#batteryHistoryMetric{font:inherit;font-size:18px;padding:4px 6px;border:1px solid #dce1d4;border-radius:6px;color:#42694f;background:#f7f8f2}
+@media(max-width:899px){#batteryHistoryMetric{font-size:13px}}
 .history-card .chart-wrap{height:auto;min-height:200px;flex:1 0 200px}
 .history-card #historyChart{position:absolute;inset:0}
 .equipment-card{display:flex;flex-direction:column;gap:10px}

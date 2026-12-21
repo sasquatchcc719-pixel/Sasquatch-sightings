@@ -29,6 +29,19 @@
   let historyFetched = 0
   let chartHours = 24,
     chartHistory = []
+  let archiveHistory = [],
+    archiveKey = '',
+    archiveLoading = false,
+    archiveFailed = false,
+    archiveFetched = 0,
+    archiveRequestId = 0,
+    archiveSampleMinutes = 1,
+    batteryHistoryMetric = 'soc_pct'
+  const isArchiveMetric = () =>
+    chartMetric === 'uv' || chartMetric === 'battery'
+  const requestedWeatherHours = () =>
+    !isArchiveMetric() && range > 24 ? range : 24
+  const requestedArchiveKey = () => chartMetric + ':' + range
   let screenLock = null
   async function keepOpen(expand = false) {
     if (expand && document.documentElement.requestFullscreen) {
@@ -497,8 +510,122 @@
     renderChart()
   }
 
-  const chartInfo = () =>
-    chartMetric === 'temperature'
+  async function loadArchiveHistory(force = false) {
+    const key = requestedArchiveKey()
+    if (!isArchiveMetric() || (!force && archiveKey === key && !archiveFailed))
+      return
+    const request = ++archiveRequestId
+    archiveKey = key
+    archiveHistory = []
+    archiveLoading = true
+    archiveFailed = false
+    renderChart()
+    const metric = chartMetric,
+      hours = range
+    const uvRange = hours <= 168 ? 'week' : hours <= 720 ? 'month' : 'year'
+    const abort = new AbortController(),
+      timeout = setTimeout(() => abort.abort(), 7000)
+    try {
+      if (!access) throw Error('Missing display access')
+      const response = await fetch(
+        '/api/devices/property-display?view=' +
+          (metric === 'uv'
+            ? 'uv-history&range=' + uvRange
+            : 'battery-history&hours=' + Math.max(24, hours)),
+        {
+          cache: 'no-store',
+          signal: abort.signal,
+          headers: { Authorization: 'Bearer ' + access },
+        },
+      )
+      if (!response.ok) throw Error('History unavailable')
+      const data = await response.json()
+      if (request !== archiveRequestId || key !== requestedArchiveKey()) return
+      if (
+        !Array.isArray(data.points) ||
+        (metric === 'uv'
+          ? data.range !== uvRange
+          : data.hours !== Math.max(24, hours)) ||
+        data.points.some(
+          (p) =>
+            !Number.isFinite(Date.parse(p.observed_at)) ||
+            (metric === 'uv'
+              ? !number(p.uv_index) || p.uv_index < 0 || p.uv_index > 30
+              : !number(p.soc_pct) ||
+                p.soc_pct < 0 ||
+                p.soc_pct > 100 ||
+                !number(p.current_a) ||
+                !number(p.voltage_v) ||
+                !number(p.temperature_c)),
+        )
+      )
+        throw Error('Invalid history')
+      archiveHistory = data.points.map((p) => ({
+        ...p,
+        at: Date.parse(p.observed_at) / 1000,
+      }))
+      archiveSampleMinutes =
+        metric === 'uv' ? (uvRange === 'year' ? 1440 : 60) : data.sample_minutes
+      archiveFetched = Date.now()
+    } catch {
+      if (request === archiveRequestId && key === requestedArchiveKey())
+        archiveFailed = true
+    } finally {
+      clearTimeout(timeout)
+      if (request === archiveRequestId) {
+        archiveLoading = false
+        archiveFetched = Date.now()
+        if (key !== requestedArchiveKey()) archiveKey = ''
+        renderChart()
+      }
+    }
+  }
+  const chartInfo = () => {
+    if (chartMetric === 'uv')
+      return {
+        key: 'uv_index',
+        label: 'UV index',
+        unit: 'UV index',
+        convert: (v) => v,
+        decimals: 1,
+        color: '#b99a50',
+      }
+    if (chartMetric === 'battery')
+      return {
+        soc_pct: {
+          key: 'soc_pct',
+          label: 'Battery percentage',
+          unit: '%',
+          convert: (v) => v,
+          decimals: 0,
+          color: '#5e8d72',
+        },
+        current_a: {
+          key: 'current_a',
+          label: 'Battery current',
+          unit: 'A',
+          convert: (v) => v,
+          decimals: 2,
+          color: '#b39856',
+        },
+        voltage_v: {
+          key: 'voltage_v',
+          label: 'Battery voltage',
+          unit: 'V',
+          convert: (v) => v,
+          decimals: 2,
+          color: '#739a9c',
+        },
+        temperature_c: {
+          key: 'temperature_c',
+          label: 'BMS temperature',
+          unit: tUnit(),
+          convert: temp,
+          decimals: 1,
+          color: '#8b8f65',
+        },
+      }[batteryHistoryMetric]
+    return chartMetric === 'temperature'
       ? {
           key: 'outdoor_temperature_c',
           label: 'Temperature',
@@ -524,12 +651,25 @@
             decimals: 2,
             color: '#7b9eac',
           }
+  }
   function renderChart() {
     const info = chartInfo(),
       now = Date.now() / 1000
-    const loading = range > 24 && chartHours !== range
+    const archive = isArchiveMetric()
+    const loading = archive
+      ? archiveLoading || archiveKey !== requestedArchiveKey()
+      : range > 24 && chartHours !== range
+    const historyFailed = archive ? archiveFailed : fetchFailed
     const points = (
-      range > 24 ? (loading ? [] : chartHistory) : payload?.history || []
+      archive
+        ? loading
+          ? []
+          : archiveHistory
+        : range > 24
+          ? loading
+            ? []
+            : chartHistory
+          : payload?.history || []
     ).filter(
       (point) => point.at >= now - range * 3600 && number(point[info.key]),
     )
@@ -539,9 +679,10 @@
       points.map((p) => [p.at, p[info.key]]),
       unit,
       chartMetric,
+      info.key,
       range,
       loading,
-      fetchFailed,
+      historyFailed,
       width,
       height,
     ])
@@ -568,8 +709,20 @@
             chartMetric === 'rain' ? (unit === 'us' ? 0.03 : 0.5) : 1,
             (max - min) * 0.3,
           )
-    min = chartMetric === 'temperature' ? min - pad : 0
+    min =
+      chartMetric === 'temperature' ||
+      (chartMetric === 'battery' &&
+        ['temperature_c', 'voltage_v'].includes(info.key))
+        ? min - pad
+        : info.key === 'current_a'
+          ? Math.min(0, min - pad)
+          : 0
     max += pad
+    if (info.key === 'current_a') max = Math.max(0, max)
+    if (info.key === 'soc_pct') {
+      min = 0
+      max = 100
+    }
     const x = (at) =>
       left + ((at - from) / (now - from)) * (width - left - right)
     const y = (value) => bottom - ((value - min) / (max - min)) * (bottom - top)
@@ -593,11 +746,22 @@
       const path = chartPoints
         .map(
           (point, i) =>
-            `${i ? 'L' : 'M'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
+            `${i && (!archive || point.at - chartPoints[i - 1].at <= archiveSampleMinutes * 90) ? 'L' : 'M'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
         )
         .join(' ')
       if (chartPoints.length > 1)
-        markup += `<path d="${path} L${chartPoints.at(-1).x} ${bottom} L${chartPoints[0].x} ${bottom}Z" fill="url(#chartFill)"/><path d="${path}" stroke="${info.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+        markup +=
+          (archive
+            ? ''
+            : `<path d="${path} L${chartPoints.at(-1).x} ${bottom} L${chartPoints[0].x} ${bottom}Z" fill="url(#chartFill)"/>`) +
+          `<path d="${path}" stroke="${info.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+      if (archive)
+        markup += chartPoints
+          .map(
+            (point) =>
+              `<circle class="archive-point" cx="${point.x}" cy="${point.y}" r="2.5" fill="${info.color}"/>`,
+          )
+          .join('')
       const last = chartPoints.at(-1)
       markup += `<circle cx="${last.x}" cy="${last.y}" r="5.5" fill="${info.color}" opacity=".12"/><circle cx="${last.x}" cy="${last.y}" r="2.8" fill="${info.color}"/><line id="hoverLine" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="${info.color}" opacity="0" stroke-dasharray="3 4"/><circle id="hoverDot" r="3.5" fill="${info.color}" opacity="0"/>`
     }
@@ -607,27 +771,40 @@
       `${info.label} history: ${points.length} ${range > 24 ? 'samples' : 'actual observations'}${points.length ? '; latest ' + format(vals.at(-1), info.decimals) + ' ' + info.unit : ''}`,
     )
     svg.tabIndex = points.length ? 0 : -1
-    text('chartUnit', info.unit)
+    text(
+      'chartUnit',
+      info.key === 'current_a' ? 'A · + charging / − discharging' : info.unit,
+    )
     text('tableMeasurement', info.label + ' (' + info.unit + ')')
     text(
       'historyResolution',
-      range === 720
-        ? 'Hourly samples'
-        : range === 168
-          ? '15-minute samples'
-          : 'Actual observations',
+      archive
+        ? chartMetric === 'uv'
+          ? range === 8760
+            ? 'Daily peaks'
+            : 'Hourly peaks'
+          : archiveSampleMinutes + '-minute samples'
+        : range === 720
+          ? 'Hourly samples'
+          : range === 168
+            ? '15-minute samples'
+            : 'Actual observations',
     )
     $('chartEmpty').hidden = points.length >= 2
-    if (loading)
-      $('chartEmpty').innerHTML = fetchFailed
+    if (historyFailed)
+      $('chartEmpty').innerHTML =
+        'History unavailable<small>Select a range to retry.</small>'
+    else if (loading)
+      $('chartEmpty').innerHTML = historyFailed
         ? 'History unavailable<small>Retrying automatically.</small>'
         : 'Loading history<small>Fetching saved readings.</small>'
     else if (points.length === 1)
       $('chartEmpty').innerHTML =
         'Collecting history<small>1 recorded reading. Waiting for the next upload.</small>'
     else if (!points.length)
-      $('chartEmpty').innerHTML =
-        'No history yet<small>Readings will appear as the station reports.</small>'
+      $('chartEmpty').innerHTML = archive
+        ? 'No history in this period yet<small>New readings are saved automatically.</small>'
+        : 'No history yet<small>Readings will appear as the station reports.</small>'
     text(
       'historyNote',
       points.length
@@ -742,19 +919,36 @@
         b.setAttribute('aria-pressed', String(b === button))
       })
       renderChart()
-      refresh()
+      if (isArchiveMetric()) loadArchiveHistory()
+      else refresh()
     }),
   )
   document.querySelectorAll('[data-chart]').forEach((button) =>
     button.addEventListener('click', () => {
       chartMetric = button.dataset.chart
+      $('historyYear').hidden = !isArchiveMetric()
+      $('batteryHistoryMetric').hidden = chartMetric !== 'battery'
+      if (!isArchiveMetric() && range === 8760) {
+        range = 720
+        document.querySelectorAll('[data-range]').forEach((b) => {
+          const active = Number(b.dataset.range) === range
+          b.classList.toggle('selected', active)
+          b.setAttribute('aria-pressed', String(active))
+        })
+      }
       document.querySelectorAll('[data-chart]').forEach((b) => {
         b.classList.toggle('selected', b === button)
         b.setAttribute('aria-pressed', String(b === button))
       })
       renderChart()
+      if (isArchiveMetric()) loadArchiveHistory()
+      else refresh()
     }),
   )
+  $('batteryHistoryMetric').addEventListener('change', () => {
+    batteryHistoryMetric = $('batteryHistoryMetric').value
+    renderChart()
+  })
   $('motionToggle').addEventListener('click', () => {
     motion = !motion
     save('sasquatch-motion', String(motion))
@@ -814,13 +1008,19 @@
   })
 
   async function refresh() {
+    if (
+      isArchiveMetric() &&
+      !archiveLoading &&
+      Date.now() - archiveFetched > 60000
+    )
+      loadArchiveHistory(true)
     if (inFlight) return
     inFlight = true
     const abort = new AbortController(),
       timeout = setTimeout(() => abort.abort(), 7000)
     try {
       if (!access) throw Error('Open from Property Monitor')
-      const requestedHours = range > 24 ? range : 24
+      const requestedHours = requestedWeatherHours()
       const includeHistory =
         Date.now() - historyFetched > 60000 || requestedHours !== chartHours
       const response = await fetch(
@@ -846,7 +1046,7 @@
       )
         throw Error('Invalid history response')
       if (includeHistory) {
-        if (requestedHours === (range > 24 ? range : 24)) {
+        if (requestedHours === requestedWeatherHours()) {
           chartHistory = next.chart_history || next.history
           chartHours = requestedHours
           historyFetched = Date.now()

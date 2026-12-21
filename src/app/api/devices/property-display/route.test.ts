@@ -5,10 +5,15 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   dashboard: vi.fn(),
   uv: vi.fn(),
+  battery: vi.fn(),
 }))
 vi.mock('@/lib/property-uv-history', async (original) => ({
   ...(await original<typeof import('@/lib/property-uv-history')>()),
   loadPropertyUvHistory: mocks.uv,
+}))
+vi.mock('@/lib/property-battery-history', async (original) => ({
+  ...(await original<typeof import('@/lib/property-battery-history')>()),
+  loadPropertyBatteryHistory: mocks.battery,
 }))
 vi.mock('@/lib/property-dashboard', () => ({
   loadPropertyDashboard: mocks.dashboard,
@@ -19,6 +24,7 @@ vi.mock('@/lib/echo-show-temperature', () => ({
 import { GET } from './route'
 const token = 'a'.repeat(64)
 beforeEach(() => {
+  mocks.battery.mockReset().mockResolvedValue({ points: [] })
   mocks.uv.mockReset().mockResolvedValue({ points: [] })
   vi.stubEnv(
     'PROPERTY_DISPLAY_READ_TOKEN_SHA256',
@@ -126,4 +132,32 @@ it('requires display authorization and validates the UV history range before loa
   )
   expect(bad.status).toBe(400)
   expect(mocks.uv).not.toHaveBeenCalled()
+})
+
+it('scopes battery history reads and accepts only bounded windows', async () => {
+  const url = 'https://example.com/?view=battery-history'
+  expect((await GET(new Request(url))).status).toBe(401)
+  expect(mocks.battery).not.toHaveBeenCalled()
+  for (const hours of [24, 168, 720, 8760]) {
+    const response = await GET(
+      new Request(url + '&hours=' + hours, {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(mocks.battery).toHaveBeenLastCalledWith(hours)
+  }
+  mocks.battery.mockClear()
+  for (const hours of ['0', '1', '-1', '999999', 'NaN', ''])
+    expect(
+      (
+        await GET(
+          new Request(url + '&hours=' + hours, {
+            headers: { authorization: `Bearer ${token}` },
+          }),
+        )
+      ).status,
+    ).toBe(400)
+  expect(mocks.battery).not.toHaveBeenCalled()
 })

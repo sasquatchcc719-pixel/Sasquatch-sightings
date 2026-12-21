@@ -35,6 +35,8 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   let refresh: (() => Promise<void>) | undefined
   const now = Date.now()
   const requests: string[] = []
+  let deferUv = false,
+    finishUv: (() => void) | undefined
   let deferredHours = 0
   let finishRequest: (() => void) | undefined
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
@@ -42,9 +44,53 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
   vi.stubGlobal('fetch', async (url: string) => {
     requests.push(url)
     if (fail) throw Error('network unavailable')
-    const hours = Number(
-      new URL(url, 'https://example.com').searchParams.get('hours') || 24,
-    )
+    const params = new URL(url, 'https://example.com').searchParams
+    const view = params.get('view')
+    if (view === 'uv-history') {
+      if (deferUv)
+        await new Promise<void>((resolve) => {
+          finishUv = resolve
+        })
+      return {
+        ok: true,
+        json: async () => ({
+          range: params.get('range'),
+          sample_period: params.get('range') === 'year' ? 'day' : 'hour',
+          points: [
+            {
+              observed_at: new Date(now - 4 * 3600000).toISOString(),
+              uv_index: 3,
+            },
+            { observed_at: new Date(now - 60000).toISOString(), uv_index: 0 },
+          ],
+        }),
+      }
+    }
+    if (view === 'battery-history')
+      return {
+        ok: true,
+        json: async () => ({
+          hours: Number(params.get('hours')),
+          sample_minutes: 1,
+          points: [
+            {
+              observed_at: new Date(now - 600000).toISOString(),
+              soc_pct: 48,
+              current_a: -2.6,
+              voltage_v: 52.4,
+              temperature_c: 22,
+            },
+            {
+              observed_at: new Date(now - 60000).toISOString(),
+              soc_pct: 0,
+              current_a: 3.5,
+              voltage_v: 52.5,
+              temperature_c: 23,
+            },
+          ],
+        }),
+      }
+    const hours = Number(params.get('hours') || 24)
     if (hours === deferredHours)
       await new Promise<void>((resolve) => {
         finishRequest = resolve
@@ -359,6 +405,108 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     expect(
       document.querySelector('#batteryLevelClip')?.getAttribute('width'),
     ).toBe('0')
+    // Shared history uses existing UV peaks and the independent BMS archive.
+    const click = (selector: string) =>
+      (document.querySelector(selector) as HTMLButtonElement).click()
+    click('[data-chart="uv"]')
+    await settled()
+    expect(requests.at(-1)).toContain('view=uv-history&range=month')
+    expect(document.querySelector('#historyYear')?.hasAttribute('hidden')).toBe(
+      false,
+    )
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('UV index history: 2')
+    expect(
+      document.querySelectorAll('#historyChart .archive-point'),
+    ).toHaveLength(2)
+    expect(document.querySelector('#historyResolution')?.textContent).toBe(
+      'Hourly peaks',
+    )
+    ;(document.querySelector('#historyChart') as SVGElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight' }),
+    )
+    expect(document.querySelector('#chartTooltip')?.textContent).toContain(
+      '0.0 UV index',
+    )
+    deferUv = true
+    click('[data-range="8760"]')
+    click('[data-chart="battery"]')
+    await settled()
+    finishUv?.()
+    await settled()
+    deferUv = false
+    expect(
+      document
+        .querySelector('[data-chart="battery"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('Battery percentage history: 2')
+    expect(
+      document.querySelector('#batteryHistoryMetric')?.hasAttribute('hidden'),
+    ).toBe(false)
+    expect(
+      requests.some((url) => url.includes('view=battery-history&hours=8760')),
+    ).toBe(true)
+    click('[data-range="24"]')
+    await settled()
+    const metric = document.querySelector(
+      '#batteryHistoryMetric',
+    ) as HTMLSelectElement
+    metric.value = 'current_a'
+    metric.dispatchEvent(new Event('change'))
+    expect(document.querySelector('#chartUnit')?.textContent).toContain(
+      '+ charging / − discharging',
+    )
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('Battery current history: 2')
+    expect(document.querySelector('#historyChart')?.textContent).toContain('-')
+    const path = document
+      .querySelector('#historyChart path[stroke]')
+      ?.getAttribute('d')
+    expect(path?.match(/M/g)).toHaveLength(2) // A nine-minute outage is never joined by a made-up line.
+    metric.value = 'soc_pct'
+    metric.dispatchEvent(new Event('change'))
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('latest 0 %')
+    metric.value = 'temperature_c'
+    metric.dispatchEvent(new Event('change'))
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('BMS temperature history')
+    fail = true
+    click('[data-range="720"]')
+    await settled()
+    expect(document.querySelector('#chartEmpty')?.textContent).toContain(
+      'History unavailable',
+    )
+    expect(
+      document.querySelectorAll('#historyChart .archive-point'),
+    ).toHaveLength(0)
+    fail = false
+    click('[data-range="8760"]')
+    await settled()
+    click('[data-chart="temperature"]')
+    await settled()
+    expect(document.querySelector('#historyYear')?.hasAttribute('hidden')).toBe(
+      true,
+    )
+    expect(
+      document.querySelector('#batteryHistoryMetric')?.hasAttribute('hidden'),
+    ).toBe(true)
+    expect(
+      document
+        .querySelector('[data-range="720"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(requests.at(-1)).toMatch(/view=dashboard&history=[01]&hours=720/)
+    expect(
+      document.querySelector('#historyChart')?.getAttribute('aria-label'),
+    ).toContain('Temperature history')
   } finally {
     vi.unstubAllGlobals()
     sessionStorage.clear()
