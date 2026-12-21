@@ -47,3 +47,23 @@ it('does not match a debit receipt to a credit purchase or count refunds', () =>
   ).toMatch(/payment/i)
   expect(fuelReview([{ ...fuel, Credit: true }], [], new Set())).toEqual([])
 })
+it('keeps the two card queues distinct and accepts earlier receipt labels', () => {
+  const debit = { ...fuel, AccountRef: { value: '136' } }
+  expect(check([debit], [])[0].source).toContain('8641')
+  expect(check([fuel], [])[0].source).toContain('7658')
+  expect(
+    fuelReview(
+      [debit],
+      [{ ...photo, note: 'Paid by business credit card 7658 · Van' }],
+      new Set(['1']),
+    )[0].issue,
+  ).toMatch(/payment/)
+  for (const note of [
+    'Paid by business debit card',
+    'Paid by business debit card 8641',
+  ]) {
+    expect(fuelReview([debit], [{ ...photo, note }], new Set(['1']))).toEqual(
+      [],
+    )
+  }
+})

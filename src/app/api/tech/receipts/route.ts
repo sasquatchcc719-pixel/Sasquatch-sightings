@@ -1,3 +1,4 @@
+import { paymentMethods } from '@/lib/accounting/payment-methods'
 import { NextRequest, NextResponse } from 'next/server'
 import sharp from 'sharp'
 import { requireAnyRole } from '@/lib/auth'
@@ -37,11 +38,9 @@ export async function POST(request: NextRequest) {
     const noteRaw = (formData.get('note') as string | null)?.trim() || null
     const payment = formData.get('payment')
     const method =
-      payment === 'credit'
-        ? 'Paid by business credit card'
-        : payment === 'debit'
-          ? 'Paid by business debit card'
-          : 'Check payment method'
+      payment === 'credit' || payment === 'debit'
+        ? 'Paid by ' + paymentMethods[payment].card.toLowerCase()
+        : 'Check payment method'
     const note = [method, noteRaw].filter(Boolean).join(' · ').slice(0, 500)
     const categoryRaw = (formData.get('category') as string | null) ?? 'other'
     const category = VALID_CATEGORIES.includes(categoryRaw)

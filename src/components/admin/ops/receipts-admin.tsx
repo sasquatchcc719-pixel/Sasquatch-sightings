@@ -1,5 +1,6 @@
 'use client'
 
+import { paymentMethods } from '@/lib/accounting/payment-methods'
 import type { FuelIssue } from '@/lib/accounting/fuel-review'
 import { useState } from 'react'
 import Image from 'next/image'
@@ -109,8 +110,8 @@ export function ReceiptsAdmin({
       <section className="border-border/60 bg-card/80 space-y-2 rounded-2xl border p-5 shadow-sm">
         <h2 className="text-lg font-semibold">Fuel receipts · last 30 days</h2>
         <p className="text-muted-foreground text-sm">
-          Use Business checking for debit and Business Credit Card for credit.
-          Avoid the old “Sasquatch Checking” account.
+          Debit 8641 uses checking 1236. Credit 7658 appears on bill 1646. Check
+          the last four digits before matching.
         </p>
         {fuel === null ? (
           <p role="status">
@@ -126,28 +127,37 @@ export function ReceiptsAdmin({
             {fuel.length === 0 ? (
               <p>No exceptions found in the records checked.</p>
             ) : (
-              <details>
-                <summary className="cursor-pointer font-medium">
-                  {fuel.length} {fuel.length === 1 ? 'item' : 'items'} to review
-                </summary>
-                <ul className="mt-2 divide-y text-sm">
-                  {fuel.map((item, i) => (
-                    <li
-                      key={i}
-                      className="flex flex-wrap justify-between gap-2 py-2"
-                    >
-                      <span>
-                        {item.day} ·{' '}
-                        {item.amount == null
-                          ? 'No total'
-                          : '$' + item.amount.toFixed(2)}{' '}
-                        · {item.source}
-                      </span>
-                      <strong>{item.issue}</strong>
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              (['credit', 'debit', 'review'] as const).map((group) => {
+                const items = fuel.filter((item) => item.group === group)
+                if (!items.length) return null
+                return (
+                  <details key={group}>
+                    <summary className="cursor-pointer font-medium">
+                      {group === 'review'
+                        ? 'Other items to check'
+                        : paymentMethods[group].card}{' '}
+                      ({items.length})
+                    </summary>
+                    <ul className="mt-2 divide-y text-sm">
+                      {items.map((item, i) => (
+                        <li
+                          key={i}
+                          className="flex flex-wrap justify-between gap-2 py-2"
+                        >
+                          <span>
+                            {item.day} ·{' '}
+                            {item.amount == null
+                              ? 'No total'
+                              : '$' + item.amount.toFixed(2)}{' '}
+                            · {item.source}
+                          </span>
+                          <strong>{item.issue}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )
+              })
             )}
           </>
         )}

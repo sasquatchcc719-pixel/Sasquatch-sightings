@@ -217,6 +217,13 @@ it('disambiguates weekly transfers only with the opposite business statement and
     'paired_transfer',
     'paired_transfer',
   ])
+  const renamed = books.map((b) => ({
+    ...b,
+    category: 'U.S. Bank Checking 1236 (Debit 8641)',
+  }))
+  expect(suggest(bank, renamed, options).rows[0].status).toBe('paired_transfer')
+  const legacy = renamed.map((b) => ({ ...b, categoryId: '153' }))
+  expect(suggest(bank, legacy, options).rows[0].status).toBe('transfer_review')
   expect(suggest(bank, books, { ...options, other: [] }).rows[0].status).toBe(
     'transfer_review',
   )

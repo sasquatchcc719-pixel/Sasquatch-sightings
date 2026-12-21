@@ -1,8 +1,9 @@
+import { paymentMethods } from '@/lib/accounting/payment-methods'
 import { z } from 'zod'
 
 export const accounts = {
-  checking: { label: 'Business checking', card: false },
-  card: { label: 'Business Credit Card', card: true },
+  checking: { label: paymentMethods.debit.account, card: false },
+  card: { label: paymentMethods.credit.account, card: true },
   savings: { label: 'Tax savings', card: false },
 } as const
 export const account = z.enum(['checking', 'card', 'savings'])
@@ -38,7 +39,12 @@ export const statement = z
   )
 export type Statement = z.infer<typeof statement>
 export type Entry = { date: string; cents: number; name: string }
-export type Posting = Entry & { id: string; kind: string; category: string }
+export type Posting = Entry & {
+  id: string
+  kind: string
+  category: string
+  categoryId?: string
+}
 export type Register = { opening: number; closing: number; entries: Posting[] }
 export function days(a: string, b: string) {
   return Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
@@ -150,6 +156,7 @@ export function register(
       cents: amount,
       name: compact(name.value + ' ' + memo.value),
       category: compact(category.value),
+      categoryId: category.id,
     })
   }
   const subtotal = section.Summary?.ColData[6]?.value
@@ -203,14 +210,15 @@ export function suggest(
         context.account === 'checking' ? line.name : opposite[0].name,
       )?.[1]
       if (!savingsSuffix) continue
-      const accountName =
-        context.account === 'checking'
-          ? 'U.S. Bank Tax Savings ' + savingsSuffix
-          : 'Business checking'
       const near = candidates[i].filter((j) => {
         const b = books[j]
         return (
-          b.category === accountName &&
+          (context.account === 'checking'
+            ? b.category === 'U.S. Bank Tax Savings ' + savingsSuffix
+            : b.categoryId
+              ? b.categoryId === paymentMethods.debit.id
+              : b.category === 'Business checking' ||
+                b.category === accounts.checking.label) &&
           b.date <= line.date &&
           days(b.date, line.date) <= 2 &&
           /\btransfer\b/i.test(b.name) &&

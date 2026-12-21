@@ -50,8 +50,8 @@ function req(payment: string, amount: string, category?: string) {
   })
 }
 it.each([
-  ['credit', 'Paid by business credit card'],
-  ['debit', 'Paid by business debit card'],
+  ['credit', 'Paid by business credit card 7658'],
+  ['debit', 'Paid by business debit card 8641'],
   ['unknown', 'Check payment method'],
 ])(
   'carries %s through save and forwarding without assuming fuel',

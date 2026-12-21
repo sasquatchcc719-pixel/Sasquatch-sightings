@@ -1,5 +1,6 @@
 'use client'
 
+import { paymentMethods } from '@/lib/accounting/payment-methods'
 import { useRef, useState } from 'react'
 import Image from 'next/image'
 import {
@@ -247,8 +248,8 @@ export function TechReceiptCapture({
             <option value="" disabled>
               Choose payment method
             </option>
-            <option value="debit">Business debit card</option>
-            <option value="credit">Business credit card</option>
+            <option value="debit">{paymentMethods.debit.card}</option>
+            <option value="credit">{paymentMethods.credit.card}</option>
             <option value="unknown">Other or unsure</option>
           </select>
         </label>

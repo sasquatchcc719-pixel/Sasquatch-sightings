@@ -1,3 +1,4 @@
+import { paymentMethods } from '@/lib/accounting/payment-methods'
 import type { Books } from './books'
 import { days, offset } from './review'
 
@@ -20,6 +21,7 @@ type Attachment = {
   AttachableRef?: { EntityRef?: { type: string; value: string } }[]
 }
 export type FuelIssue = {
+  group: 'debit' | 'credit' | 'review'
   day: string
   amount: number | null
   source: string
@@ -29,9 +31,9 @@ export type FuelIssue = {
 const localDate = (date: Date) =>
   date.toLocaleDateString('sv-SE', { timeZone: 'America/Denver' })
 const methods: Record<string, string> = {
-  '136': 'Business debit card',
-  '1150040000': 'Business credit card',
-  '153': 'Sasquatch Checking',
+  [paymentMethods.debit.id]: paymentMethods.debit.card,
+  [paymentMethods.credit.id]: paymentMethods.credit.card,
+  '153': 'Legacy credit card',
 }
 const isFuel = (p: Purchase) =>
   !p.Credit &&
@@ -73,9 +75,10 @@ export function fuelReview(
     )
       issue = 'Multiple possible matches'
     else if (
-      (note === 'paid by business debit card' ||
-        note === 'paid by business credit card') &&
-      note !== 'paid by ' + method.toLowerCase()
+      note &&
+      /^paid by business (debit|credit) card( [0-9]{4})?$/.test(note) &&
+      note !== 'paid by ' + method.toLowerCase() &&
+      note !== 'paid by ' + method.toLowerCase().replace(/ [0-9]{4}$/, '')
     )
       issue = 'Check payment method'
     else if (!images.has(p.Id))
@@ -84,6 +87,12 @@ export function fuelReview(
         : 'No matching photo found'
     if (issue)
       issues.push({
+        group:
+          p.AccountRef.value === paymentMethods.debit.id
+            ? 'debit'
+            : p.AccountRef.value === paymentMethods.credit.id
+              ? 'credit'
+              : 'review',
         day: p.TxnDate,
         amount: p.TotalAmt,
         source: method + ' #' + p.Id,
@@ -93,6 +102,7 @@ export function fuelReview(
   for (const r of photos) {
     if (!entries.some((p) => matches(p, r)))
       issues.push({
+        group: 'review',
         day: r.day,
         amount: r.amount,
         source: 'Sightings',
