@@ -155,7 +155,23 @@ export async function loadMonth(ctx: Books, input: Period) {
   const coverage = available
     .flatMap((s) => s.lines)
     .filter((l) => l.date >= offset(start, -7) && l.date <= offset(end, 7))
-  const possible = suggest(coverage, entries)
+  const acct = input.account
+  const context =
+    acct !== 'card' && stmt
+      ? {
+          account: acct,
+          other: (
+            await statements(
+              ctx.db,
+              ctx.company,
+              acct === 'checking' ? 'savings' : 'checking',
+              offset(first, -50),
+              offset(last, 46),
+            )
+          ).flatMap((s) => s.lines),
+        }
+      : undefined
+  const possible = suggest(coverage, entries, context)
   const rows = possible.rows
     .filter(
       (row) =>
@@ -170,13 +186,18 @@ export async function loadMonth(ctx: Books, input: Period) {
     }))
   const linked = new Set(
     rows.flatMap((r) =>
-      r.status === 'same_day' || r.status === 'date_shift' ? r.candidates : [],
+      r.status === 'same_day' ||
+      r.status === 'date_shift' ||
+      r.status === 'paired_transfer'
+        ? r.candidates
+        : [],
     ),
   )
   const periodEntries = entries.filter((e) => e.date >= start)
   const outstanding = periodEntries.filter((e) => !linked.has(e))
   const exceptions = rows.filter(
     (r) =>
+      r.status === 'transfer_review' ||
       r.status === 'ambiguous' ||
       r.status === 'unmatched' ||
       r.status === 'unmapped',
@@ -202,6 +223,9 @@ export async function loadMonth(ctx: Books, input: Period) {
     closing_gap: stmt && reg ? reg.closing - stmt.closing_cents : null,
     statement_rows: stmt ? rows.length : null,
     book_postings: reg ? periodEntries.length : null,
+    paired_transfers: stmt
+      ? rows.filter((r) => r.status === 'paired_transfer').length
+      : null,
     proposed: stmt && reg ? linked.size : null,
     statement_exceptions: stmt ? exceptions.length : null,
     book_exceptions: stmt && reg ? outstanding.length : null,

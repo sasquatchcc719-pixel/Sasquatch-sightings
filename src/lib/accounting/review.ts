@@ -47,11 +47,18 @@ export function offset(date: string, n: number) {
   return new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
 }
 export function compact(s: string) {
-  return s
-    .replace(/(?:\d[ -]?){6,}/g, '… ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 130)
+  return (
+    s
+      // A transfer's MM/DD plus a four-digit suffix isn't a six-digit identifier.
+      .replace(
+        /(\btransfer (?:deposit|withdrawal)) \d{2}\/\d{2} (\d{4})$/i,
+        '$1 XX/XX $2',
+      )
+      .replace(/(?:\d[ -]?){6,}/g, '… ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 130)
+  )
 }
 export function money(value: string) {
   if (!/^-?(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(value))
@@ -156,17 +163,75 @@ export function register(
 
 // A suggestion is never a clearing decision. Both sides must be unique inside
 // the posting window. Do not silently resolve identical amounts by array order.
-export function suggest(bank: Entry[], books: Entry[]) {
+type TransferContext = { account: 'checking' | 'savings'; other: Entry[] }
+const transfer = /\btransfer[- ](?:credit|debit|deposit|withdrawal) (\d{4})$/i
+export function suggest(
+  bank: Entry[],
+  books: (Entry & Partial<Posting>)[],
+  context?: TransferContext,
+) {
   const candidates = bank.map((line) =>
     books.flatMap((b, i) =>
       b.cents === line.cents && days(b.date, line.date) <= 7 ? [i] : [],
     ),
   )
+  // Only narrow repeated transfers when both statements and the register
+  // independently support the same posting. Never use this for purchases.
+  const transferRows = new Set<number>()
+  const paired = new Map<number, number>()
+  if (context)
+    for (const [i, line] of bank.entries()) {
+      if (!transfer.test(line.name)) continue
+      transferRows.add(i)
+      const opposite = context.other.filter(
+        (b) =>
+          b.date === line.date &&
+          b.cents === -line.cents &&
+          transfer.test(b.name),
+      )
+      if (
+        opposite.length !== 1 ||
+        bank.filter(
+          (b) =>
+            b.date === line.date &&
+            b.cents === line.cents &&
+            transfer.test(b.name),
+        ).length !== 1
+      )
+        continue
+      const savingsSuffix = transfer.exec(
+        context.account === 'checking' ? line.name : opposite[0].name,
+      )?.[1]
+      if (!savingsSuffix) continue
+      const accountName =
+        context.account === 'checking'
+          ? 'U.S. Bank Tax Savings ' + savingsSuffix
+          : 'Business checking'
+      const near = candidates[i].filter((j) => {
+        const b = books[j]
+        return (
+          b.category === accountName &&
+          b.date <= line.date &&
+          days(b.date, line.date) <= 2 &&
+          /\btransfer\b/i.test(b.name) &&
+          b.name.endsWith(savingsSuffix)
+        )
+      })
+      if (near.length === 1) paired.set(i, near[0])
+    }
+  for (const [i, j] of paired) candidates[i] = [j]
   const uses = Array<number>(books.length).fill(0)
   for (const choices of candidates) for (const i of choices) uses[i]++
   const linked = new Set<number>()
   const rows = candidates.map((ids, i) => {
     const j = ids[0]
+    if (transferRows.has(i)) {
+      if (paired.has(i) && uses[j] === 1) {
+        linked.add(j)
+        return { index: i, status: 'paired_transfer', ids }
+      }
+      return { index: i, status: 'transfer_review', ids }
+    }
     if (ids.length === 1 && uses[j] === 1) {
       linked.add(j)
       return {

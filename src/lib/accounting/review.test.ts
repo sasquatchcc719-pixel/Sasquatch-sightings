@@ -84,6 +84,9 @@ describe('statement review', () => {
     ).toThrow()
     expect(money('-.06')).toBe(-6)
     expect(() => money('12.345')).toThrow()
+    expect(compact('Transfer Withdrawal 06/24 2222')).toBe(
+      'Transfer Withdrawal XX/XX 2222',
+    )
     expect(compact('Transfer 1234-5678-9012')).not.toContain('5678')
   })
   it('converts card debt once, keeping both sides of payments', () => {
@@ -188,4 +191,58 @@ describe('statement review', () => {
     ])
       expect(() => test({ ...purchase, ...patch })).toThrow()
   })
+})
+
+it('disambiguates weekly transfers only with the opposite business statement and the correct contra account', () => {
+  const bank = [4, 11].map((d) => ({
+    date: '2026-11-' + String(d).padStart(2, '0'),
+    name: 'Funds Transfer-credit 1111',
+    cents: 45000,
+  }))
+  const other = bank.map((b) => ({
+    ...b,
+    cents: -45000,
+    name: 'Funds Transfer-debit 2222',
+  }))
+  const books = bank.map((b, i) => ({
+    ...b,
+    id: String(i + 1),
+    date: i ? '2026-11-10' : '2026-11-03',
+    category: 'Business checking',
+    kind: 'Expense',
+    name: 'Funds Transfer-debit 2222',
+  }))
+  const options = { account: 'savings' as const, other }
+  expect(suggest(bank, books, options).rows.map((r) => r.status)).toEqual([
+    'paired_transfer',
+    'paired_transfer',
+  ])
+  expect(suggest(bank, books, { ...options, other: [] }).rows[0].status).toBe(
+    'transfer_review',
+  )
+  expect(
+    suggest(
+      bank,
+      books.map((b) => ({ ...b, category: 'Owner draws' })),
+      options,
+    ).rows[0].status,
+  ).toBe('transfer_review')
+  expect(suggest(bank, [...books, books[0]], options).rows[0].status).toBe(
+    'transfer_review',
+  )
+  expect(
+    suggest(bank, books, { ...options, other: [...other, other[0]] }).rows[0]
+      .status,
+  ).toBe('transfer_review')
+  expect(
+    suggest(
+      other,
+      books.map((b) => ({
+        ...b,
+        cents: -45000,
+        category: 'U.S. Bank Tax Savings 2222',
+      })),
+      { account: 'checking', other: bank },
+    ).rows[0].status,
+  ).toBe('paired_transfer')
 })

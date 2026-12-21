@@ -14,6 +14,8 @@ function dollars(n: number | null) {
   return n === null ? '—' : usd.format(n / 100)
 }
 const labels: Record<string, string> = {
+  paired_transfer: 'Both statements agree',
+  transfer_review: 'Check transfer',
   same_day: 'Same day',
   date_shift: 'Date differs',
   ambiguous: 'Repeated amount',
@@ -140,8 +142,15 @@ async function Books({ query }: { query: Query }) {
             </div>
             <p className="mt-4 text-slate-300">
               {m.summary.proposed} proposed matches across {m.rows.length}{' '}
-              statement lines. {m.exceptions.length} bank lines and{' '}
-              {m.outstanding.length} book entries need review.{' '}
+              statement lines.{' '}
+              {m.summary.paired_transfers ? (
+                <>
+                  {m.summary.paired_transfers} transfers agree across both bank
+                  statements.{' '}
+                </>
+              ) : null}
+              {m.exceptions.length} bank lines and {m.outstanding.length} book
+              entries need review.{' '}
               {m.summary.continuity === 'agrees'
                 ? 'Prior statement balance agrees.'
                 : 'Check the prior statement balance.'}
@@ -196,8 +205,8 @@ async function Books({ query }: { query: Query }) {
             ))}
             {!selected && !m.exceptions.length && (
               <p className="mt-3">
-                All statement lines have a candidate. Check the book entries and
-                balances below.
+                All statement lines have a candidate. Check the opening and
+                closing differences before closing this period.
               </p>
             )}
           </section>
