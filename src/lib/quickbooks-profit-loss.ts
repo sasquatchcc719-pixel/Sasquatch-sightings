@@ -46,6 +46,13 @@ function directBreakdown(row: QbReportRow): Record<string, number> {
     const path = [...parents, label]
     const children = child.Rows?.Row || []
     if (children.length) {
+      // QuickBooks puts amounts posted directly to a parent account in the
+      // header; its summary also includes the children and must not be added.
+      const directAmount = Number(child.Header?.ColData?.[1]?.value || 0)
+      if (directAmount) {
+        const key = path.join(' / ')
+        breakdown[key] = round2((breakdown[key] || 0) + directAmount)
+      }
       children.forEach((nested) => visit(nested, path))
     } else {
       const key = path.join(' / ')

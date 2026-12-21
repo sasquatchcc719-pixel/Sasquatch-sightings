@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
 import {
+  BusinessEconomicsChart,
   filterBusinessCostSnapshots,
   type BusinessCostSnapshot,
 } from './BusinessEconomicsChart'
@@ -23,6 +25,26 @@ function snapshot(windowEnd: string): BusinessCostSnapshot {
 }
 
 describe('business economics chart ranges', () => {
+  it('does not display a double-counted cost or margin for unreconciled payroll', () => {
+    const pending = {
+      ...snapshot('2026-12-16'),
+      trackedCostPerHour: 99,
+      trackedCostPct: 83.1,
+      unreconciledPayroll: 2339.61,
+      laborIssues: ['Payroll funding needs its wage/tax breakdown.'],
+    }
+    const html = renderToStaticMarkup(
+      <BusinessEconomicsChart
+        weeklySnapshots={[pending]}
+        yearToDate={pending}
+      />,
+    )
+    expect(html).toContain('Payroll review')
+    expect(html).toContain('Pending payroll split')
+    expect(html).not.toContain('$99')
+    expect(html).not.toContain('16.9%')
+    expect(html).not.toContain('83.1%')
+  })
   const snapshots = [
     snapshot('2025-12-31'),
     snapshot('2026-01-07'),

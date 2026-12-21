@@ -57,10 +57,14 @@ export async function POST(request: NextRequest, { params }: Params) {
       )
     }
 
+    // Stats are recorded before status changes. Supply this same server finish
+    // time to both writes so duration does not fall back to slot + OMW timer.
+    const completedAt = new Date().toISOString()
     const result = await recordRevenueFromOpsInvoice(supabase, {
       invoiceId,
       userId: access.id,
       driveMinutes,
+      completedAt: markCompleted ? completedAt : undefined,
     })
 
     if (!result.ok) {
@@ -84,7 +88,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           .from('ops_appointments')
           .update({
             status: 'completed',
-            completed_at: new Date().toISOString(),
+            completed_at: completedAt,
             updated_at: new Date().toISOString(),
           })
           .eq('id', inv.appointment_id)
@@ -104,7 +108,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         await supabase
           .from('ops_appointments')
           .update({
-            completed_at: new Date().toISOString(),
+            completed_at: completedAt,
             updated_at: new Date().toISOString(),
           })
           .eq('id', inv.appointment_id)

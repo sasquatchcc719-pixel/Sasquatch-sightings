@@ -45,7 +45,8 @@ function trackedReading(snapshot: BusinessCostSnapshot): Reading {
 }
 type ChartPoint = Reading & {
   timestamp: number
-  hourlyGapRange: [number, number]
+  plottedCost: number | null
+  hourlyGapRange: [number, number] | null
   profitable: boolean
 }
 
@@ -143,15 +144,27 @@ function EconomicsTooltip({
         </div>
         <div className="flex justify-between gap-5 text-orange-400">
           <span>Tracked cost/hour</span>
-          <strong>{money(point.costPerHour)}</strong>
+          <strong>
+            {point.unreconciledPayroll
+              ? 'Payroll review'
+              : money(point.costPerHour)}
+          </strong>
         </div>
         <div className="border-border mt-2 flex justify-between gap-5 border-t pt-2">
           <span>Cost share</span>
-          <strong>{point.costPct.toFixed(1)}%</strong>
+          <strong>
+            {point.unreconciledPayroll
+              ? 'Pending'
+              : `${point.costPct.toFixed(1)}%`}
+          </strong>
         </div>
         <div className="flex justify-between gap-5">
           <span>After tracked costs</span>
-          <strong>{(100 - point.costPct).toFixed(1)}%</strong>
+          <strong>
+            {point.unreconciledPayroll
+              ? 'Pending'
+              : `${(100 - point.costPct).toFixed(1)}%`}
+          </strong>
         </div>
       </div>
     </div>
@@ -184,10 +197,13 @@ export function BusinessEconomicsChart({
       filteredSnapshots.map((snapshot) => ({
         ...snapshot,
         timestamp: dateTimestamp(snapshot.windowEnd),
-        hourlyGapRange: [
-          Math.min(snapshot.revenuePerHour, snapshot.costPerHour),
-          Math.max(snapshot.revenuePerHour, snapshot.costPerHour),
-        ],
+        plottedCost: snapshot.unreconciledPayroll ? null : snapshot.costPerHour,
+        hourlyGapRange: snapshot.unreconciledPayroll
+          ? null
+          : [
+              Math.min(snapshot.revenuePerHour, snapshot.costPerHour),
+              Math.max(snapshot.revenuePerHour, snapshot.costPerHour),
+            ],
         profitable: snapshot.revenuePerHour >= snapshot.costPerHour,
       })),
     [filteredSnapshots],
@@ -304,7 +320,9 @@ export function BusinessEconomicsChart({
             <div>
               <p className="text-muted-foreground text-xs">Tracked cost/hour</p>
               <p className="mt-1 text-3xl font-bold text-slate-100">
-                {money(yearToDate.costPerHour)}
+                {yearToDate.unreconciledPayroll
+                  ? 'Payroll review'
+                  : money(yearToDate.costPerHour)}
               </p>
             </div>
             <div>
@@ -312,10 +330,14 @@ export function BusinessEconomicsChart({
                 After tracked costs
               </p>
               <p className="mt-1 text-3xl font-bold text-violet-300">
-                {(100 - yearToDate.costPct).toFixed(1)}%
+                {yearToDate.unreconciledPayroll
+                  ? 'Pending'
+                  : `${(100 - yearToDate.costPct).toFixed(1)}%`}
               </p>
               <p className="text-muted-foreground mt-1 text-xs">
-                {yearToDate.costPct.toFixed(1)}% cost share
+                {yearToDate.unreconciledPayroll
+                  ? 'Wage/tax breakdown needed'
+                  : `${yearToDate.costPct.toFixed(1)}% cost share`}
               </p>
             </div>
           </div>
@@ -354,18 +376,31 @@ export function BusinessEconomicsChart({
         <Card className="border-orange-500/25 bg-orange-500/[0.05] p-4">
           <p className="text-muted-foreground text-xs">Tracked cost/hour</p>
           <p className="mt-1 text-2xl font-bold text-orange-300">
-            {money(latest.costPerHour)}
+            {latest.unreconciledPayroll
+              ? 'Payroll review'
+              : money(latest.costPerHour)}
           </p>
-          {previous && (
-            <Trend value={latest.costPerHour - previous.costPerHour} inverse />
-          )}
+          {previous &&
+            !previous.unreconciledPayroll &&
+            !latest.unreconciledPayroll && (
+              <Trend
+                value={latest.costPerHour - previous.costPerHour}
+                inverse
+              />
+            )}
         </Card>
         <Card className="border-violet-500/25 bg-violet-500/[0.05] p-4">
           <p className="text-muted-foreground text-xs">After tracked costs</p>
           <p className="mt-1 text-2xl font-bold text-violet-300">
-            {(100 - latest.costPct).toFixed(1)}%
+            {latest.unreconciledPayroll
+              ? 'Pending'
+              : `${(100 - latest.costPct).toFixed(1)}%`}
           </p>
-          {previous && <Trend value={previous.costPct - latest.costPct} />}
+          {previous &&
+            !previous.unreconciledPayroll &&
+            !latest.unreconciledPayroll && (
+              <Trend value={previous.costPct - latest.costPct} />
+            )}
         </Card>
       </div>
 
@@ -504,7 +539,7 @@ export function BusinessEconomicsChart({
               <Line
                 yAxisId="dollars"
                 type="linear"
-                dataKey="costPerHour"
+                dataKey="plottedCost"
                 stroke="#fb923c"
                 strokeWidth={3}
                 dot={{
@@ -558,7 +593,9 @@ export function BusinessEconomicsChart({
                 Total tracked cost
               </p>
               <p className="mt-1 text-xl font-bold text-slate-100">
-                {money(selected.trackedCost ?? selected.quickbooksCost)}
+                {selected.unreconciledPayroll
+                  ? 'Pending payroll split'
+                  : money(selected.trackedCost ?? selected.quickbooksCost)}
               </p>
             </div>
             <div>
@@ -596,15 +633,23 @@ export function BusinessEconomicsChart({
                 Tracked cost/hour
               </p>
               <p className="mt-1 text-xl font-bold text-slate-200">
-                {money(selected.costPerHour)}
+                {selected.unreconciledPayroll
+                  ? 'Payroll review'
+                  : money(selected.costPerHour)}
               </p>
             </div>
             <div>
               <p className="text-muted-foreground text-[11px] uppercase">
-                QB non-wage costs
+                {selected.unreconciledPayroll
+                  ? 'Unclassified payroll funding'
+                  : 'QB non-wage costs'}
               </p>
               <p className="mt-1 text-base font-semibold text-slate-100">
-                {money(selected.otherBookCosts ?? selected.quickbooksCost)}
+                {money(
+                  selected.unreconciledPayroll
+                    ? selected.unreconciledPayroll
+                    : (selected.otherBookCosts ?? selected.quickbooksCost),
+                )}
               </p>
             </div>
             <div>
@@ -612,7 +657,9 @@ export function BusinessEconomicsChart({
                 Cost share
               </p>
               <p className="mt-1 text-base font-semibold text-orange-300">
-                {selected.costPct.toFixed(1)}%
+                {selected.unreconciledPayroll
+                  ? 'Pending'
+                  : `${selected.costPct.toFixed(1)}%`}
               </p>
             </div>
             <div>
@@ -626,7 +673,9 @@ export function BusinessEconomicsChart({
                     : 'text-rose-300'
                 }`}
               >
-                {(100 - selected.costPct).toFixed(1)}%
+                {selected.unreconciledPayroll
+                  ? 'Pending'
+                  : `${(100 - selected.costPct).toFixed(1)}%`}
               </p>
             </div>
           </div>
@@ -651,31 +700,33 @@ export function BusinessEconomicsChart({
           )}
         </div>
 
-        <div className="mt-4">
-          <div className="mb-1.5 flex items-center justify-between text-xs">
-            <span className="font-medium text-orange-300">
-              {selected.costPct.toFixed(1)}% cost
-            </span>
-            <span className="font-medium text-emerald-300">
-              {(100 - selected.costPct).toFixed(1)}% after tracked costs
-            </span>
+        {!selected.unreconciledPayroll && (
+          <div className="mt-4">
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-orange-300">
+                {selected.costPct.toFixed(1)}% cost
+              </span>
+              <span className="font-medium text-emerald-300">
+                {(100 - selected.costPct).toFixed(1)}% after tracked costs
+              </span>
+            </div>
+            <div className="bg-muted flex h-3 overflow-hidden rounded-full">
+              <div
+                className="bg-gradient-to-r from-amber-500 to-orange-500"
+                style={{ width: `${costShare}%` }}
+              />
+              <div
+                className="bg-gradient-to-r from-emerald-600 to-emerald-400"
+                style={{ width: `${marginShare}%` }}
+              />
+            </div>
           </div>
-          <div className="bg-muted flex h-3 overflow-hidden rounded-full">
-            <div
-              className="bg-gradient-to-r from-amber-500 to-orange-500"
-              style={{ width: `${costShare}%` }}
-            />
-            <div
-              className="bg-gradient-to-r from-emerald-600 to-emerald-400"
-              style={{ width: `${marginShare}%` }}
-            />
-          </div>
-        </div>
+        )}
 
         {topExpenses.length > 0 && (
           <div className="border-border/60 mt-5 border-t pt-4">
             <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
-              Largest QuickBooks costs in the selected week
+              Largest QuickBooks cash costs before wage replacement
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               {topExpenses.map(([label, amount]) => (

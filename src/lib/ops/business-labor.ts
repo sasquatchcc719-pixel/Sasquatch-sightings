@@ -103,6 +103,7 @@ export type BusinessLaborSummary = {
   trackedCostPct: number
   trackedMarginPct: number
   usesRecordedPayroll: boolean
+  unreconciledPayroll: number
   laborIssues: string[]
 }
 
@@ -133,6 +134,10 @@ export function businessLaborSummary(
   const extras = rows.reduce((sum, r) => sum + r.extraPay, 0)
   const entries = rows.reduce((sum, r) => sum + r.entries, 0)
   const bookedWages = bookedWageAmount(params.expenseBreakdown)
+  // Parent-account funding may contain wages, taxes and service fees. It cannot
+  // be treated as non-wage cost alongside earned wages, or removed wholesale.
+  const unreconciledPayroll =
+    entries > 0 ? Number(params.expenseBreakdown['Payroll expenses'] || 0) : 0
   const retained = entries > 0 ? params.retainedBookWages || 0 : bookedWages
   // Wage payments are replaced by wages earned in the work window, never added
   // twice. Payroll recruiting, taxes, insurance, and contract labor stay in QB.
@@ -154,6 +159,14 @@ export function businessLaborSummary(
     trackedCostPct: round(pct),
     trackedMarginPct: round(100 - pct),
     usesRecordedPayroll: entries > 0,
-    laborIssues: rows.flatMap((r) => r.issues),
+    unreconciledPayroll: round(unreconciledPayroll),
+    laborIssues: [
+      ...rows.flatMap((r) => r.issues),
+      ...(unreconciledPayroll !== 0
+        ? [
+            `$${unreconciledPayroll.toFixed(2)} in payroll funding needs its wage, tax and fee breakdown. Cost/hour and margin are withheld to avoid counting wages twice.`,
+          ]
+        : []),
+    ],
   }
 }

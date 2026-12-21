@@ -432,9 +432,11 @@ export function buildBusinessCostDigest(
   const costLabel = includesPayroll
     ? 'Tracked cost/hour'
     : 'QuickBooks cost/hour'
-  const costDelta = previous
-    ? reportingCostPerHour(latest) - reportingCostPerHour(previous)
-    : null
+  const payrollPending = !!latest.unreconciledPayroll
+  const costDelta =
+    previous && !payrollPending && !previous.unreconciledPayroll
+      ? reportingCostPerHour(latest) - reportingCostPerHour(previous)
+      : null
   const marginDelta = previous
     ? reportingCostPct(previous) - reportingCostPct(latest)
     : null
@@ -447,9 +449,13 @@ export function buildBusinessCostDigest(
     `Work completed: $${latest.revenue.toFixed(2)} revenue across ${latest.productiveHours.toFixed(1)} productive hours`,
     '',
     `Revenue/hour: $${latest.revenuePerHour.toFixed(2)}`,
-    `${costLabel}: $${reportingCostPerHour(latest).toFixed(2)}`,
-    `Cost share: ${reportingCostPct(latest).toFixed(1)}%`,
-    `${includesPayroll ? 'After tracked costs' : 'Margin after QuickBooks costs'}: ${latestMarginPct.toFixed(1)}%`,
+    ...(payrollPending
+      ? [`${costLabel} and margin: withheld pending payroll reconciliation.`]
+      : [
+          `${costLabel}: $${reportingCostPerHour(latest).toFixed(2)}`,
+          `Cost share: ${reportingCostPct(latest).toFixed(1)}%`,
+          `${includesPayroll ? 'After tracked costs' : 'Margin after QuickBooks costs'}: ${latestMarginPct.toFixed(1)}%`,
+        ]),
     ...(includesPayroll
       ? [
           `Recorded wages + extras: $${(latest.recordedLabor || 0).toFixed(2)} across ${(latest.recordedPaidHours || 0).toFixed(1)} paid clock hours`,
@@ -469,9 +475,15 @@ export function buildBusinessCostDigest(
           '',
           `${yearToDate.windowEnd.slice(0, 4)} YEAR-TO-DATE AVERAGE`,
           `Revenue/hour: $${yearToDate.revenuePerHour.toFixed(2)}`,
-          `${costLabel}: $${reportingCostPerHour(yearToDate).toFixed(2)}`,
-          `Cost share: ${reportingCostPct(yearToDate).toFixed(1)}%`,
-          `${includesPayroll ? 'After tracked costs' : 'Margin after QuickBooks costs'}: ${(100 - reportingCostPct(yearToDate)).toFixed(1)}%`,
+          ...(yearToDate.unreconciledPayroll
+            ? [
+                `${costLabel} and margin: withheld pending payroll reconciliation.`,
+              ]
+            : [
+                `${costLabel}: $${reportingCostPerHour(yearToDate).toFixed(2)}`,
+                `Cost share: ${reportingCostPct(yearToDate).toFixed(1)}%`,
+                `${includesPayroll ? 'After tracked costs' : 'Margin after QuickBooks costs'}: ${(100 - reportingCostPct(yearToDate)).toFixed(1)}%`,
+              ]),
         ]
       : []),
     '',
@@ -498,6 +510,7 @@ export function buildBusinessCostReportCard(
 
   const includesPayroll = latest.trackedCostPerHour !== undefined
   const needsReview = !!latest.laborIssues?.length
+  const payrollPending = !!latest.unreconciledPayroll
   const gap = latest.revenuePerHour - reportingCostPerHour(latest)
   const profitable = gap >= 0
   const latestMarginPct = 100 - reportingCostPct(latest)
@@ -523,7 +536,9 @@ export function buildBusinessCostReportCard(
       },
       {
         label: 'Cost / hour',
-        value: `$${reportingCostPerHour(latest).toFixed(0)}`,
+        value: payrollPending
+          ? 'Payroll review'
+          : `$${reportingCostPerHour(latest).toFixed(0)}`,
         note: includesPayroll
           ? 'Recorded payroll + QB non-wage costs'
           : 'Actual QuickBooks expenses',
@@ -531,7 +546,7 @@ export function buildBusinessCostReportCard(
       },
       {
         label: includesPayroll ? 'After tracked costs' : 'Margin after costs',
-        value: `${latestMarginPct.toFixed(1)}%`,
+        value: payrollPending ? 'Pending' : `${latestMarginPct.toFixed(1)}%`,
         note: needsReview
           ? 'Payroll review required'
           : `${reportingCostPct(latest).toFixed(1)}% cost share`,
@@ -539,24 +554,31 @@ export function buildBusinessCostReportCard(
       },
       {
         label: `${year} YTD average`,
-        value: yearToDate
-          ? `$${yearToDate.revenuePerHour.toFixed(0)}/$${reportingCostPerHour(yearToDate).toFixed(0)}`
-          : 'Pending',
+        value:
+          yearToDate && !yearToDate.unreconciledPayroll
+            ? `$${yearToDate.revenuePerHour.toFixed(0)}/$${reportingCostPerHour(yearToDate).toFixed(0)}`
+            : 'Pending',
         note: yearToDate ? 'income / cost per hour' : 'No YTD snapshot',
         tone: 'neutral',
       },
     ],
-    incomeCostSeries: {
-      label: 'Weekly dollars per productive hour',
-      points: weeklySnapshots.map((snapshot) => ({
-        label: shortDate(snapshot.windowEnd),
-        income: snapshot.revenuePerHour,
-        cost: reportingCostPerHour(snapshot),
-      })),
-    },
-    footer: includesPayroll
-      ? 'Recorded earned payroll + QB non-wage expenses; wage payments counted once. Not net profit. No owner-labor estimate is added.'
-      : 'Costs are actual cash-basis QuickBooks expenses. No owner-labor estimate is added.',
+    incomeCostSeries: weeklySnapshots.some(
+      (snapshot) => snapshot.unreconciledPayroll,
+    )
+      ? undefined
+      : {
+          label: 'Weekly dollars per productive hour',
+          points: weeklySnapshots.map((snapshot) => ({
+            label: shortDate(snapshot.windowEnd),
+            income: snapshot.revenuePerHour,
+            cost: reportingCostPerHour(snapshot),
+          })),
+        },
+    footer: payrollPending
+      ? 'Payroll funding awaits its wage, tax and fee split; cost and margin are withheld. Revenue and recorded hours remain available.'
+      : includesPayroll
+        ? 'Recorded earned payroll + QB non-wage expenses; wage payments counted once. Not net profit. No owner-labor estimate is added.'
+        : 'Costs are actual cash-basis QuickBooks expenses. No owner-labor estimate is added.',
   }
 
   return {

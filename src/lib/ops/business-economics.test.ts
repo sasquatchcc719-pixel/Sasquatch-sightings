@@ -11,6 +11,38 @@ import {
 import { businessLaborSummary } from './business-labor'
 
 describe('business economics', () => {
+  it('withholds unreconciled payroll metrics from the digest and report image', () => {
+    const raw = calculateBusinessCostSnapshot({
+      periodKind: 'weekly',
+      window: { start: '2026-12-10', end: '2026-12-16' },
+      revenue: 4000,
+      productiveHours: 40,
+      quickbooksCost: 2500,
+      excludedBookkeepingAdjustments: 0,
+      ownerFieldHours: 0,
+      expenseBreakdown: { 'Payroll expenses': 2300, Fuel: 200 },
+    })
+    const pending = {
+      ...raw,
+      ...businessLaborSummary(raw, [
+        {
+          date: '2026-12-10',
+          paidHours: 30,
+          grossWages: 750,
+          extraPay: 0,
+          entries: 1,
+          issues: [],
+        },
+      ]),
+    }
+    const digest = buildBusinessCostDigest([pending], pending)
+    expect(digest).toContain('withheld pending payroll reconciliation')
+    expect(digest).not.toContain('Tracked cost/hour: $81.25')
+    const report = buildBusinessCostReportCard([pending], pending)
+    expect(report?.card.metrics[1].value).toBe('Payroll review')
+    expect(report?.card.metrics[2].value).toBe('Pending')
+    expect(report?.card.incomeCostSeries).toBeUndefined()
+  })
   it('includes earned payroll in reporting and flags unreviewed clocks instead of claiming a settled margin', () => {
     const raw = calculateBusinessCostSnapshot({
       periodKind: 'weekly',

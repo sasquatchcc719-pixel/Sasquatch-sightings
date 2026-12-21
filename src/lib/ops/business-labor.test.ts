@@ -32,6 +32,30 @@ const labor: RecordedLaborRow[] = [
   },
 ]
 describe('business payroll reconciliation', () => {
+  it('withholds a settled result when parent payroll funding overlaps earned labor, without deleting taxes or fees', () => {
+    const result = businessLaborSummary(
+      {
+        ...snapshot,
+        quickbooksCost: 2800,
+        expenseBreakdown: {
+          ...snapshot.expenseBreakdown,
+          'Payroll expenses': 2000,
+        },
+      },
+      labor,
+    )
+    expect(result.unreconciledPayroll).toBe(2000)
+    expect(result.bookedWages).toBe(500)
+    expect(result.laborIssues.join(' ')).toContain(
+      'Cost/hour and margin are withheld',
+    )
+    expect(
+      businessLaborSummary(
+        { ...snapshot, expenseBreakdown: { 'Payroll expenses': 800 } },
+        [],
+      ).unreconciledPayroll,
+    ).toBe(0)
+  })
   it('replaces booked wages with earned wages and extras exactly once, retaining insurance and other expenses', () => {
     const result = businessLaborSummary(snapshot, labor)
     expect(result).toMatchObject({

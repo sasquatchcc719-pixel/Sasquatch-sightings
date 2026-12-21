@@ -16,6 +16,28 @@ const section = (
 })
 
 describe('parseProfitAndLossCost', () => {
+  it('retains direct parent-account postings alongside subaccounts', () => {
+    const payroll = section('Payroll expenses', 1830.76, [
+      section('Workers Comp Insurance', 150.37),
+    ])
+    payroll.Header!.ColData!.push({ value: '1680.39' })
+    const meals = section('Meals', 367.07, [section('Meals with clients', 330)])
+    meals.Header!.ColData!.push({ value: '37.07' })
+    const result = parseProfitAndLossCost([
+      section('Expenses', 2197.83, [payroll, meals]),
+    ])
+
+    expect(result.expenseBreakdown).toEqual({
+      'Payroll expenses': 1680.39,
+      'Payroll expenses / Workers Comp Insurance': 150.37,
+      Meals: 37.07,
+      'Meals / Meals with clients': 330,
+    })
+    expect(
+      Object.values(result.expenseBreakdown).reduce((sum, n) => sum + n, 0),
+    ).toBeCloseTo(result.operatingCost, 2)
+  })
+
   it('separates wages from recruiting and workers comp so payroll is not counted twice', () => {
     const result = parseProfitAndLossCost([
       section('Expenses', 900, [

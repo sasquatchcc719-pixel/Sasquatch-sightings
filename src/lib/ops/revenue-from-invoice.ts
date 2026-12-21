@@ -37,6 +37,8 @@ export async function recordRevenueFromOpsInvoice(
     invoiceId: string
     userId: string
     driveMinutes?: number | null
+    /** Server finish time when recording stats before persisting completion. */
+    completedAt?: string
     /**
      * Hours to record instead of the invoice appointment's own.
      *
@@ -126,14 +128,14 @@ export async function recordRevenueFromOpsInvoice(
   })
 
   const override = params.hoursWorkedOverride
+  const completedAt = appointment.completed_at || params.completedAt
   const hoursWorked =
     override != null && Number.isFinite(override) && override > 0
       ? Math.round(override * 100) / 100
       : utilizationHoursFromAppointment({
           on_my_way_at: (appointment as { on_my_way_at?: string | null })
             .on_my_way_at,
-          completed_at: (appointment as { completed_at?: string | null })
-            .completed_at,
+          completed_at: completedAt,
           start_time: appointment.start_time,
           end_time: appointment.end_time,
         })
@@ -142,7 +144,7 @@ export async function recordRevenueFromOpsInvoice(
 
   const usedWallClock = Boolean(
     (appointment as { on_my_way_at?: string | null }).on_my_way_at &&
-    (appointment as { completed_at?: string | null }).completed_at,
+    completedAt,
   )
 
   const { data: inserted, error: insertError } = await supabase
