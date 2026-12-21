@@ -236,10 +236,6 @@
     text('inverterVoltage', number(voltage) ? format(voltage, 1) + ' V' : '—')
     text('bankTemp', temperatureText(bank?.temperature_c))
     text(
-      'bankCurrent',
-      number(bank?.current_a) ? format(bank.current_a, 2) + ' A' : '—',
-    )
-    text(
       'bankCapacity',
       number(bank?.remaining_ah) && number(bank?.full_ah)
         ? format(bank.remaining_ah, 1) + ' / ' + format(bank.full_ah, 0) + ' Ah'

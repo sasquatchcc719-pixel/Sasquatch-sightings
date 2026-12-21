@@ -189,19 +189,21 @@
             <text class="battery-caption" x="310" y="130" text-anchor="middle" aria-hidden="true">STATE OF CHARGE</text>
           </svg>
         </div>
-        <p class="inverter-voltage">Battery voltage <strong id="inverterVoltage">—</strong></p>
-        <p class="battery-flow-label" id="batteryFlowLabel" role="status">Waiting for battery power</p>
+        <div class="battery-summary">
+          <p class="inverter-voltage">Battery voltage <strong id="inverterVoltage">—</strong></p>
+          <p class="battery-flow-label" id="batteryFlowLabel" role="status">Waiting for battery power</p>
+        </div>
+        <dl class="battery-details">
+          <div><dt>BMS temperature</dt><dd id="bankTemp">—</dd></div>
+          <div><dt>Capacity</dt><dd id="bankCapacity">—</dd></div>
+          <div><dt>Board-side air</dt><dd id="boardTemp">—</dd></div>
+          <div><dt>House radio link</dt><dd class="subtle" id="houseLinkStatus">Not connected</dd></div>
+        </dl>
         <div class="battery-preview-controls" role="group" aria-label="Battery animation preview">
           <button data-battery-preview="live" class="selected" aria-pressed="true">Live</button>
           <button data-battery-preview="charging" aria-pressed="false">Charge preview</button>
           <button data-battery-preview="discharging" aria-pressed="false">Discharge preview</button>
         </div>
-        <p class="equipment-description">Direct BMS bank summary over LoRa.</p>
-        <div class="equipment-line"><span>BMS temperature <strong id="bankTemp">—</strong></span><span>Current <strong id="bankCurrent">—</strong></span></div>
-        <div class="equipment-line"><span>Capacity</span><strong id="bankCapacity">—</strong></div>
-        <div class="equipment-line"><span><i class="green-dot"></i>Board-side air</span><strong id="boardTemp">—</strong></div>
-        <div class="equipment-line"><span>House radio link</span><span class="subtle" id="houseLinkStatus">Not connected</span></div>
-        <p class="equipment-footnote">Bank temperature is BMS-reported; individual pack attribution is unavailable.</p>
       </article>
     </section>
   </main>
