@@ -316,3 +316,13 @@ With the monitoring lead moved to the battery, the equipment card shows BMS bank
 readings only. Growatt inverter/DC-DC rows and old inverter voltage/power fallbacks
 are removed. Missing BMS data cannot be filled from cached inverter observations.
 The separate backend inverter records remain diagnostic history.
+
+The connected ESS capture pairs status register0x13=0x0167 (low bits11,
+discharging per the protocol) with negative current and falling remaining Ah.
+Live battery flow therefore uses negative current for outward discharge and
+positive current for inward charge; a 0.05A deadband is idle. Stale observations
+stop flow. Actual SOC fill stays fixed to the measured percentage while arrows
+and status light animate; cycling fill levels remain explicit previews only.
+The bank graphic is enlarged from130×80 to300×150px on the kitchen layout,
+with a smaller responsive layout on phones. A positive-current hardware capture
+has not yet been observed; the charging branch uses the opposite current polarity.

@@ -261,15 +261,26 @@
     )
     readout.classList.toggle('is-stale', !bankFresh)
     if (batteryPreviewMode !== 'live') return
-    // Signed BMS current is measured; its charge/discharge convention is unverified.
-    // Do not use stale Growatt power to animate a live BMS observation.
-    readout.dataset.flow = 'idle'
+    // Captured ESS status0x13 bits11 confirms negative current is discharge.
+    const current = bankFresh && number(bank.current_a) ? bank.current_a : null
+    const direction =
+      current === null || Math.abs(current) <= 0.05
+        ? 'idle'
+        : current < 0
+          ? 'discharging'
+          : 'charging'
+    readout.dataset.flow = direction
     text(
       'batteryFlowLabel',
-      bankFresh
-        ? 'BMS current · ' +
-            format(bank.current_a, 2) +
-            ' A · direction unverified'
+      current !== null
+        ? (direction === 'charging'
+            ? 'Charging'
+            : direction === 'discharging'
+              ? 'Discharging'
+              : 'Idle') +
+            ' · ' +
+            format(Math.abs(current), 2) +
+            ' A · BMS'
         : bank
           ? 'BMS readings offline'
           : 'Waiting for BMS readings',

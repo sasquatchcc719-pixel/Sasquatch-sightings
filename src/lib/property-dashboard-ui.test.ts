@@ -318,16 +318,33 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     ).toBe('0.48')
     expect(
       (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
-    ).toBe('idle')
-    expect(document.querySelector('#batteryFlowLabel')?.textContent).toContain(
-      'direction unverified',
+    ).toBe('discharging')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Discharging · 2.60 A · BMS',
     )
     expect(document.querySelector('#bankTemp')?.textContent).toBe('71.6°F')
+    bank = { ...bank, current_a: 3.25 }
+    await refresh?.()
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('charging')
+    expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
+      'Charging · 3.25 A · BMS',
+    )
+    bank = { ...bank, current_a: 0.04 }
+    await refresh?.()
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('idle')
+
     bank = { ...bank, soc_pct: 0, remaining_ah: 0 }
     await refresh?.()
     expect(document.querySelector('#batteryPercent')?.textContent).toBe('0')
     bank = { ...bank, observedAt: new Date(now - 61000).toISOString() }
     await refresh?.()
+    expect(
+      (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
+    ).toBe('idle')
     expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
     expect(document.querySelector('#bankStatus')?.textContent).toBe(
       'Last known',
