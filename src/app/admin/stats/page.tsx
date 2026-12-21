@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Fragment, useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -2275,6 +2276,13 @@ export default function StatsPage() {
               Revenue, efficiency, pipeline, and progress toward your annual
               goal
             </p>
+            <Link
+              prefetch={false}
+              className="mt-2 inline-block text-sm font-medium text-teal-300 underline underline-offset-4"
+              href="/admin/stats/books"
+            >
+              Review bank statements
+            </Link>
           </div>
           <div className="order-1 flex shrink-0 gap-2 md:order-2">
             <Button

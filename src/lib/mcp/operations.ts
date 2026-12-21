@@ -433,6 +433,30 @@ export function getCapabilityCatalog(
         ],
       },
       {
+        area: 'statement_review',
+        workflows: [
+          'compare statement cycles to live QuickBooks registers',
+          'review unmatched activity and category changes',
+          'correct a verified purchase category',
+        ],
+        tools: [
+          'get_accounting_month',
+          'preview_expense_category',
+          'apply_expense_category',
+        ],
+        access: 'partial' as const,
+        scope:
+          'Active owner business:read plus company and OAuth client accounting grant. Corrections require the category entitlement.',
+        side_effects: [
+          'One verified expense category on a pre-existing purchase and its audit record.',
+        ],
+        approval:
+          'Standing permission for exact statement-backed category corrections after preview.',
+        limitations: [
+          'No direct bank access, payments, transfers, refunds, deletions, cash imports or automatic closing. Missing statements and unmapped accounts stay open.',
+        ],
+      },
+      {
         area: 'financial_and_external_integrations',
         workflows: [
           'find invoices',

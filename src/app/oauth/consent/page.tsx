@@ -74,7 +74,7 @@ export default async function OAuthConsentPage({
           <p className="text-sm font-semibold tracking-wide text-emerald-800 uppercase">
             Sasquatch Carpet Cleaning
           </p>
-          <CardTitle className="text-2xl">Allow read-only access?</CardTitle>
+          <CardTitle className="text-2xl">Connect to Sightings?</CardTitle>
           <CardDescription>
             {data.client.name} ({clientHost}) wants to connect to Sasquatch
             Sightings as {staff.display_name}.
@@ -82,15 +82,21 @@ export default async function OAuthConsentPage({
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="rounded-lg border bg-white p-4 text-sm">
-            <p className="font-semibold">This connection can read:</p>
+            <p className="font-semibold">
+              Depending on existing owner permissions, this connection can read
+            </p>
             <p className="mt-1 text-stone-600">
               appointments, estimates, customers, availability, and recent
-              inbound calls or voicemail transcriptions.
+              inbound calls or voicemail transcriptions. Existing grants may
+              allow booking, messaging and invoice actions. Separate accounting
+              permission for this connection allows statement and QuickBooks
+              review and, if enabled, verified category corrections on existing
+              purchases.
             </p>
-            <p className="mt-3 font-semibold">It cannot:</p>
+            <p className="mt-3 font-semibold">Restricted actions</p>
             <p className="mt-1 text-stone-600">
-              book work, change records, send messages, run SQL, or make
-              arbitrary web requests.
+              The accounting tools cannot move funds, pay bills, issue refunds,
+              delete transactions or change payment amounts or accounts.
             </p>
           </div>
           <div>
@@ -111,7 +117,7 @@ export default async function OAuthConsentPage({
                 value={data.authorization_id}
               />
               <Button type="submit" className="w-full">
-                Allow read-only access
+                Allow connection
               </Button>
             </form>
             <form action={denyOAuth}>
