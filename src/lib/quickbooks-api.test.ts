@@ -17,7 +17,11 @@ vi.mock('@/supabase/server', () => ({
 }))
 
 import { createAdminClient } from '@/supabase/server'
-import { createQBInvoice, resyncInvoiceToQuickBooks } from './quickbooks-api'
+import {
+  createQBInvoice,
+  queryPaidQBInvoiceTotals,
+  resyncInvoiceToQuickBooks,
+} from './quickbooks-api'
 
 const params = {
   invoiceId: 'sightings-invoice',
@@ -357,5 +361,51 @@ describe('QuickBooks invoice edits', () => {
 
     await resyncInvoiceToQuickBooks(params.invoiceId)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('QuickBooks invoice payment confirmation', () => {
+  it('returns fully paid totals only when QuickBooks links a payment', async () => {
+    const payment = { TxnType: 'Payment', TxnId: '200' }
+    const fetchMock = vi.fn(async () =>
+      invoices(
+        { Id: '1', TotalAmt: 496, Balance: 0, LinkedTxn: [payment] },
+        { Id: '2', TotalAmt: 905.6, Balance: 5, LinkedTxn: [payment] },
+        {
+          Id: '3',
+          TotalAmt: 120,
+          Balance: 0,
+          LinkedTxn: [{ TxnType: 'CreditMemo', TxnId: '201' }],
+        },
+        { Id: '4', TotalAmt: 0, Balance: 0, LinkedTxn: [payment] },
+        {
+          Id: '5',
+          TotalAmt: 80,
+          Balance: 0,
+          LinkedTxn: [payment],
+          CurrencyRef: { value: 'CAD' },
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      queryPaidQBInvoiceTotals(['1', '2', '3', '4', '5', '1']),
+    ).resolves.toEqual(new Map([['1', 49600]]))
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining(
+        encodeURIComponent("Id IN ('1','2','3','4','5')"),
+      ),
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+  })
+
+  it('surfaces provider failures for the next scheduled retry', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({}, 503)),
+    )
+    await expect(queryPaidQBInvoiceTotals(['1'])).rejects.toThrow('HTTP 503')
   })
 })

@@ -12,7 +12,6 @@ import {
   createQBInvoice,
   excludeCashInvoiceFromQuickBooks,
   finalizeQuickBooksInvoiceSync,
-  queryRecentQBPayments,
   reconcileStaleQuickBooksInvoiceLink,
   syncBatchInvoiceToQuickBooks,
 } from '@/lib/quickbooks-api'
@@ -26,6 +25,7 @@ import {
 } from '@/lib/ops/quickbooks-sync-retry'
 import { reconcileMissingInvoiceQuickBooksJobs } from '@/lib/ops/quickbooks-sync-reconciliation'
 import { resumeQuickBooksAuthorizationJobs } from '@/lib/ops/quickbooks-sync-jobs'
+import { reconcileQuickBooksPayments } from '@/lib/ops/quickbooks-payment-reconciliation'
 
 const BATCH_SIZE = 20
 
@@ -134,6 +134,15 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = createAdminClient()
+    let paymentsUpdated = 0
+    let paymentReconciliationFailed = false
+    try {
+      paymentsUpdated = await reconcileQuickBooksPayments(supabase)
+    } catch (error) {
+      paymentReconciliationFailed = true
+      console.error('[cron/quickbooks-sync] Payment polling error:', error)
+    }
+
     await resumeQuickBooksAuthorizationJobs(supabase)
 
     // Auto-promote held rows now that we've confirmed QB is connected and enabled.
@@ -206,15 +215,6 @@ export async function GET(request: NextRequest) {
       ...(invoiceJobs || []),
       ...(batchInvoiceJobs || []),
     ]
-
-    if (jobs.length === 0) {
-      return NextResponse.json({
-        processed: 0,
-        synced: 0,
-        failed: 0,
-        reconciliation,
-      })
-    }
 
     const results = {
       processed: jobs.length,
@@ -481,72 +481,18 @@ export async function GET(request: NextRequest) {
 
     await alertOnExhaustedJobs(supabase, exhausted)
 
-    // --- Payment polling: sync QB payments back to local invoices ---
-    let paymentsUpdated = 0
-    try {
-      const sinceDate = new Date(Date.now() - 25 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 19)
-
-      const qbPayments = await queryRecentQBPayments(sinceDate)
-
-      for (const payment of qbPayments) {
-        for (const line of payment.Line || []) {
-          for (const txn of line.LinkedTxn || []) {
-            if (txn.TxnType !== 'Invoice') continue
-
-            const qbInvoiceId = txn.TxnId
-
-            const { data: localInvoice } = await supabase
-              .from('ops_invoices')
-              .select('id, status')
-              .eq('quickbooks_invoice_id', qbInvoiceId)
-              .maybeSingle()
-
-            if (localInvoice && localInvoice.status !== 'paid') {
-              await supabase
-                .from('ops_invoices')
-                .update({
-                  status: 'paid',
-                  payment_method: 'quickbooks',
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', localInvoice.id)
-              paymentsUpdated++
-            }
-
-            // Also check batch invoices
-            if (!localInvoice) {
-              const { data: batchInvoice } = await supabase
-                .from('ops_batch_invoices')
-                .select('id, status')
-                .eq('quickbooks_invoice_id', qbInvoiceId)
-                .maybeSingle()
-
-              if (batchInvoice && batchInvoice.status !== 'paid') {
-                await supabase
-                  .from('ops_batch_invoices')
-                  .update({
-                    status: 'paid',
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq('id', batchInvoice.id)
-                paymentsUpdated++
-              }
-            }
-          }
-        }
-      }
-    } catch (paymentErr) {
-      console.error('[cron/quickbooks-sync] Payment polling error:', paymentErr)
-    }
-
     console.log('[cron/quickbooks-sync]', {
       ...results,
       reconciliation,
       paymentsUpdated,
+      paymentReconciliationFailed,
     })
-    return NextResponse.json({ ...results, reconciliation, paymentsUpdated })
+    return NextResponse.json({
+      ...results,
+      reconciliation,
+      paymentsUpdated,
+      paymentReconciliationFailed,
+    })
   } catch (error) {
     console.error('[cron/quickbooks-sync] Fatal error:', error)
     return NextResponse.json(

@@ -193,6 +193,8 @@ type QBInvoice = {
   PrivateNote?: string
   TotalAmt?: number
   Balance?: number
+  CurrencyRef?: { value: string }
+  LinkedTxn?: Array<{ TxnId: string; TxnType: string }>
 }
 
 type QBPaymentTermRef = {
@@ -1370,33 +1372,45 @@ export async function getQBInvoicePaymentLink(
   return invoiceLink || null
 }
 
-export async function queryRecentQBPayments(sinceDate: string): Promise<
-  Array<{
-    Id: string
-    TotalAmt: number
-    TxnDate: string
-    Line: Array<{
-      Amount: number
-      LinkedTxn: Array<{ TxnId: string; TxnType: string }>
-    }>
-  }>
-> {
+export async function queryPaidQBInvoiceTotals(
+  invoiceIds: string[],
+): Promise<Map<string, number>> {
+  const ids = [...new Set(invoiceIds.filter((id) => /^\d+$/.test(id)))]
+  if (ids.length === 0) return new Map()
+
   const auth = await getValidQBAccessToken()
-  if (!auth) return []
+  if (!auth) throw new Error('QuickBooks not connected')
 
   const query = encodeURIComponent(
-    `SELECT * FROM Payment WHERE MetaData.LastUpdatedTime >= '${sinceDate}' MAXRESULTS 100`,
+    `SELECT * FROM Invoice WHERE Id IN (${ids.map((id) => `'${id}'`).join(',')})`,
   )
   const res = await qbFetch(
     auth.realmId,
     auth.accessToken,
     `/query?query=${query}&minorversion=65`,
+    { cache: 'no-store' },
   )
+  if (!res.ok) {
+    throw new Error(
+      `QuickBooks invoice payment lookup failed (HTTP ${res.status})`,
+    )
+  }
 
-  if (!res.ok) return []
-
-  const data = await res.json()
-  return data?.QueryResponse?.Payment || []
+  const data: { QueryResponse?: { Invoice?: QBInvoice[] } } = await res.json()
+  const totals = new Map<string, number>()
+  for (const invoice of data.QueryResponse?.Invoice ?? []) {
+    if (
+      invoice.Balance === 0 &&
+      typeof invoice.TotalAmt === 'number' &&
+      Number.isFinite(invoice.TotalAmt) &&
+      invoice.TotalAmt > 0 &&
+      (!invoice.CurrencyRef || invoice.CurrencyRef.value === 'USD') &&
+      invoice.LinkedTxn?.some((txn) => txn.TxnType === 'Payment' && txn.TxnId)
+    ) {
+      totals.set(invoice.Id, Math.round(invoice.TotalAmt * 100))
+    }
+  }
+  return totals
 }
 
 export async function syncAppointmentToQuickBooks(appointmentId: string) {
