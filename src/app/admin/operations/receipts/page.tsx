@@ -1,3 +1,5 @@
+import { connection } from '@/lib/accounting/books'
+import { recentFuel } from '@/lib/accounting/fuel-review'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { getQuickbooksReceiptEmail } from '@/lib/ops/tech-receipts'
@@ -10,6 +12,10 @@ export default async function OperationsReceiptsPage() {
   await requireAnyRole(['admin', 'owner'])
   const supabase = createAdminClient()
 
+  // Keep inbox access available if the independent QuickBooks check fails.
+  const review = connection()
+    .then((ctx) => recentFuel(ctx))
+    .catch(() => null)
   const qbEmail = await getQuickbooksReceiptEmail(supabase)
   const fromEmail =
     process.env.OPS_EMAIL_FROM ||
@@ -25,6 +31,7 @@ export default async function OperationsReceiptsPage() {
 
   return (
     <ReceiptsAdmin
+      fuel={await review}
       initialEmail={qbEmail ?? ''}
       fromEmail={fromEmail}
       receipts={(data as AdminReceipt[] | null) ?? []}

@@ -11,10 +11,10 @@ const VALID_CATEGORIES = ['gas', 'supplies', 'other']
 
 function parseAmount(raw: string | null): number | null {
   if (!raw) return null
-  const cleaned = raw.replace(/[^0-9.]/g, '')
-  if (!cleaned) return null
+  const cleaned = raw.trim().replace(/^\$/, '')
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(cleaned)) return null
   const value = Number.parseFloat(cleaned)
-  return Number.isFinite(value) && value >= 0 ? value : null
+  return Number.isFinite(value) && value > 0 ? value : null
 }
 
 export async function POST(request: NextRequest) {
@@ -27,13 +27,26 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData()
     const imageFile = formData.get('image') as File | null
-    const amount = parseAmount(formData.get('amount') as string | null)
+    const rawAmount = String(formData.get('amount') ?? '').trim()
+    const amount = parseAmount(rawAmount)
+    if (rawAmount && amount === null)
+      return NextResponse.json(
+        { error: 'Enter a positive amount like 36.21 or leave it blank.' },
+        { status: 400 },
+      )
     const noteRaw = (formData.get('note') as string | null)?.trim() || null
-    const note = noteRaw ? noteRaw.slice(0, 500) : null
-    const categoryRaw = (formData.get('category') as string | null) ?? 'gas'
+    const payment = formData.get('payment')
+    const method =
+      payment === 'credit'
+        ? 'Paid by business credit card'
+        : payment === 'debit'
+          ? 'Paid by business debit card'
+          : 'Check payment method'
+    const note = [method, noteRaw].filter(Boolean).join(' · ').slice(0, 500)
+    const categoryRaw = (formData.get('category') as string | null) ?? 'other'
     const category = VALID_CATEGORIES.includes(categoryRaw)
       ? categoryRaw
-      : 'gas'
+      : 'other'
 
     if (!imageFile) {
       return NextResponse.json({ error: 'No image provided' }, { status: 400 })

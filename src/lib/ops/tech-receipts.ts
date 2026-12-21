@@ -99,12 +99,12 @@ export async function emailReceiptToQuickbooks(
   ].filter(Boolean) as [string, string][]
 
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;">
-    <p>Expense receipt submitted from the Sasquatch tech portal. Receipt image attached.</p>
+    <p>Match the photo to an existing bank or card purchase first. Verify the account, date and printed total before adding any new expense.</p>
     <table style="border-collapse:collapse;">
       ${detailRows
         .map(
           ([k, v]) =>
-            `<tr><td style="padding:2px 12px 2px 0;color:#666;">${k}</td><td style="padding:2px 0;"><strong>${v}</strong></td></tr>`,
+            `<tr><td style="padding:2px 12px 2px 0;color:#666;">${k}</td><td style="padding:2px 0;"><strong>${v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</strong></td></tr>`,
         )
         .join('')}
     </table>

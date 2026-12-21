@@ -1,5 +1,6 @@
 'use client'
 
+import type { FuelIssue } from '@/lib/accounting/fuel-review'
 import { useState } from 'react'
 import Image from 'next/image'
 import { Loader2, Send, Save, ExternalLink } from 'lucide-react'
@@ -20,7 +21,7 @@ function statusPill(status: string): { text: string; className: string } {
   switch (status) {
     case 'sent':
       return {
-        text: 'Sent to QuickBooks',
+        text: 'Emailed to QuickBooks',
         className: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
       }
     case 'failed':
@@ -42,10 +43,12 @@ function statusPill(status: string): { text: string; className: string } {
 }
 
 export function ReceiptsAdmin({
+  fuel,
   initialEmail,
   fromEmail,
   receipts,
 }: {
+  fuel: FuelIssue[] | null
   initialEmail: string
   fromEmail: string
   receipts: AdminReceipt[]
@@ -103,6 +106,52 @@ export function ReceiptsAdmin({
 
   return (
     <div className="space-y-6">
+      <section className="border-border/60 bg-card/80 space-y-2 rounded-2xl border p-5 shadow-sm">
+        <h2 className="text-lg font-semibold">Fuel receipts · last 30 days</h2>
+        <p className="text-muted-foreground text-sm">
+          Use Business checking for debit and Business Credit Card for credit.
+          Avoid the old “Sasquatch Checking” account.
+        </p>
+        {fuel === null ? (
+          <p role="status">
+            QuickBooks comparison unavailable. Refresh to retry.
+          </p>
+        ) : (
+          <>
+            <p className="text-muted-foreground text-sm">
+              Checks posted fuel expenses and Sightings submissions by amount
+              within seven days. Bank feed items awaiting review are excluded.
+              Verify the photo before matching.
+            </p>
+            {fuel.length === 0 ? (
+              <p>No exceptions found in the records checked.</p>
+            ) : (
+              <details>
+                <summary className="cursor-pointer font-medium">
+                  {fuel.length} {fuel.length === 1 ? 'item' : 'items'} to review
+                </summary>
+                <ul className="mt-2 divide-y text-sm">
+                  {fuel.map((item, i) => (
+                    <li
+                      key={i}
+                      className="flex flex-wrap justify-between gap-2 py-2"
+                    >
+                      <span>
+                        {item.day} ·{' '}
+                        {item.amount == null
+                          ? 'No total'
+                          : '$' + item.amount.toFixed(2)}{' '}
+                        · {item.source}
+                      </span>
+                      <strong>{item.issue}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
+      </section>
       <section className="border-border/60 bg-card/80 space-y-4 rounded-2xl border p-5 shadow-sm">
         <div>
           <h2 className="text-lg font-semibold">QuickBooks receipt inbox</h2>

@@ -32,7 +32,7 @@ function StatusBadge({ status }: { status: string }) {
   if (status === 'sent') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs font-medium text-emerald-200">
-        <CheckCircle2 className="h-3 w-3" /> Sent to QuickBooks
+        <CheckCircle2 className="h-3 w-3" /> Emailed to QuickBooks
       </span>
     )
   }
@@ -75,7 +75,8 @@ export function TechReceiptCapture({
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
-  const [category, setCategory] = useState('gas')
+  const [category, setCategory] = useState('')
+  const [payment, setPayment] = useState('')
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState<{
@@ -94,19 +95,21 @@ export function TechReceiptCapture({
   function reset() {
     pickFile(null)
     setAmount('')
-    setCategory('gas')
+    setCategory('')
+    setPayment('')
     setNote('')
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   async function submit() {
-    if (!file || submitting) return
+    if (!file || !category || !payment || submitting) return
     setSubmitting(true)
     setMessage(null)
     try {
       const formData = new FormData()
       formData.append('image', file)
       formData.append('category', category)
+      formData.append('payment', payment)
       if (amount.trim()) formData.append('amount', amount.trim())
       if (note.trim()) formData.append('note', note.trim())
 
@@ -120,7 +123,10 @@ export function TechReceiptCapture({
       setReceipts((prev) => [result.receipt as TechReceipt, ...prev])
       reset()
       if (result.forwarded) {
-        setMessage({ kind: 'success', text: 'Receipt sent to QuickBooks.' })
+        setMessage({
+          kind: 'success',
+          text: 'Photo saved and emailed for matching.',
+        })
       } else if (result.warning) {
         setMessage({
           kind: 'success',
@@ -153,7 +159,8 @@ export function TechReceiptCapture({
           Add a Receipt
         </h1>
         <p className="mt-1 text-sm text-slate-300">
-          Photograph a gas or supply receipt and it goes straight to QuickBooks.
+          Show the total and last four digits in your photo. Use a pump photo if
+          the printer is out.
         </p>
       </section>
 
@@ -218,6 +225,9 @@ export function TechReceiptCapture({
               onChange={(event) => setCategory(event.target.value)}
               className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 outline-none"
             >
+              <option value="" disabled>
+                Choose
+              </option>
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value} className="bg-slate-900">
                   {c.label}
@@ -227,6 +237,21 @@ export function TechReceiptCapture({
           </label>
         </div>
 
+        <label className="block text-sm">
+          <span className="mb-1 block text-slate-300">Paid with</span>
+          <select
+            className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 outline-none"
+            value={payment}
+            onChange={(event) => setPayment(event.target.value)}
+          >
+            <option value="" disabled>
+              Choose payment method
+            </option>
+            <option value="debit">Business debit card</option>
+            <option value="credit">Business credit card</option>
+            <option value="unknown">Other or unsure</option>
+          </select>
+        </label>
         <label className="block text-sm">
           <span className="mb-1 block text-slate-300">Note (optional)</span>
           <input
@@ -253,7 +278,7 @@ export function TechReceiptCapture({
         <button
           type="button"
           onClick={submit}
-          disabled={!file || submitting}
+          disabled={!file || !category || !payment || submitting}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 font-semibold text-emerald-950 transition disabled:cursor-not-allowed disabled:opacity-40"
         >
           {submitting ? (
