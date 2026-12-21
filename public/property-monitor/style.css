@@ -61,44 +61,47 @@ body{background:#102a2b;isolation:isolate}
 .wind-card .sensor-footer{font-size:11px;color:#768a70}
 @media(max-width:480px){.wind-readings{gap:8px}.wind-reading-label{font-size:10px}.wind-readings .metric strong{font-size:30px}.gust-reading{padding-left:10px}.gust-reading .metric strong{font-size:30px}.wind-readings .metric>span{font-size:10px}.wind-card .sensor-footer{font-size:10px}}
 
-/* Battery level is measured BMS SOC; flow follows fresh signed bank current. */
-.equipment-card{display:flex;flex-direction:column}
-.battery-title{margin-top:22px}
-.battery-title h3{font-size:12px}
-.battery-readout{display:grid;grid-template-columns:minmax(90px,.8fr) minmax(0,1.3fr);align-items:center;gap:4px;margin:7px 0 0;min-height:118px}
-.battery-percentage{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:2px;color:#42694f;font-variant-numeric:tabular-nums}
-.battery-percentage>span:first-child{font-size:65px;font-weight:300;letter-spacing:-4px;line-height:1}
-.percentage-unit{font-size:27px;font-weight:300;color:#7c9478}
-.percentage-label{width:100%;font-size:10px;letter-spacing:.1px;color:#809376;margin-top:7px}
-.battery-graphic{width:100%;height:auto;overflow:visible}
-.battery-cell{transform-box:fill-box;transform-origin:center bottom;transform:scaleY(var(--battery-estimate,0));transition:transform .6s ease}
-.battery-power-lines,.battery-flow-arrow{opacity:0;transition:opacity .5s}
-.battery-bolt{opacity:.45;transition:fill .5s,opacity .5s}
-.battery-flow-label{margin:2px 0 12px;font-size:10px;line-height:1.5;color:#8a9b7e;min-height:15px}
-.battery-flow-label.is-preview{color:#9a7e42}
-.battery-preview-controls{display:flex;align-items:stretch;gap:3px;padding:4px;background:#eef1e6;border-radius:8px}
-.battery-preview-controls button{flex:1;background:transparent;border-radius:5px;font-size:9px;line-height:1.4;color:#7e9273;padding:7px 4px;white-space:nowrap}
-.battery-preview-controls button.selected{background:#fafbf4;box-shadow:0 1px 4px #25462c12;color:#315e43}
-.battery-readout[data-flow=charging] .battery-cell{animation:battery-charge 8s ease-in-out infinite;transform:scaleY(.55)}
-.battery-readout[data-flow=discharging] .battery-cell{animation:battery-discharge 8s ease-in-out infinite;transform:scaleY(.55);fill:#c3b17b}
-.battery-readout[data-flow=charging] .battery-bolt,.battery-readout[data-flow=discharging] .battery-bolt{fill:#fffef0;opacity:.9}
-.battery-readout[data-flow=charging] .battery-power-lines,.battery-readout[data-flow=charging] .battery-flow-arrow,.battery-readout[data-flow=discharging] .battery-power-lines,.battery-readout[data-flow=discharging] .battery-flow-arrow{opacity:1}
-.battery-readout[data-flow=charging] .battery-flow-dashes{animation:battery-flow 1.3s linear infinite}
-.battery-readout[data-flow=discharging] .battery-flow-dashes{animation:battery-flow 1.3s linear infinite reverse;stroke:#b39b65}
-.battery-readout[data-flow=discharging] .battery-flow-arrow{transform:rotate(180deg);transform-origin:130px 68px;stroke:#ad9259}
-.battery-readout[data-flow=charging] .battery-status-light{fill:#71a983;animation:battery-light 2s ease-in-out infinite}
-.battery-readout[data-flow=discharging] .battery-status-light{fill:#b9a36e;animation:battery-light 2s ease-in-out infinite}
-.equipment-card .equipment-description{max-width:none;margin:13px 0 17px}
-@keyframes battery-charge{0%{transform:scaleY(.2)}85%,100%{transform:scaleY(.9)}}
-@keyframes battery-discharge{0%{transform:scaleY(.9)}85%,100%{transform:scaleY(.2)}}
-@keyframes battery-flow{to{stroke-dashoffset:-30}}
-@keyframes battery-light{50%{opacity:.3}}
-@media(max-width:800px){.battery-readout{grid-template-columns:1fr 1.5fr;max-width:430px;width:100%;align-self:center}.battery-title{margin-top:20px}.battery-percentage>span:first-child{font-size:69px}.battery-graphic{max-height:130px}.battery-preview-controls button{font-size:11px}.equipment-card .equipment-description{font-size:11px;max-width:none}.battery-flow-label{font-size:11px}}
-@media(max-width:480px){.battery-readout{grid-template-columns:minmax(94px,1fr) minmax(0,1.4fr)}.battery-percentage>span:first-child{font-size:66px}.battery-preview-controls button{font-size:10px;padding:8px 3px}.percentage-label{font-size:11px}}
-
-.battery-route{opacity:0;transition:opacity .5s}
+/* Measured horizontal battery; animated energy stays within the actual charge level. */
+.battery-readout{display:flex;align-items:center;justify-content:center;height:150px;margin:0}
+.battery-graphic{width:100%;height:150px;overflow:visible}
+.battery-energy{transition:fill .5s}
+#batteryLevelClip{transition:width .8s ease}
+#batteryGraphicPercent{font:700 72px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#153e32;letter-spacing:-3px;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:#f4faf0;stroke-width:1px;stroke-opacity:.45}
+.battery-caption{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:4px;fill:#436651}
+.battery-aura{stroke:#71caa6;opacity:0}
+.battery-status-light{fill:#9bb5a1;transition:fill .4s}
+.battery-route{opacity:0;fill:none;stroke:#49b58b;stroke-linecap:round;transition:opacity .4s}
+.battery-track{stroke-width:2;opacity:.2}
+.battery-flow-dashes{stroke-width:3;stroke-dasharray:5 12}
+.battery-arrow{stroke-width:3;stroke-linejoin:round}
+.battery-particle{fill:currentColor;stroke:none;color:#66d9b1;opacity:0}
+.battery-spark{fill:#e3fff2;opacity:0}
+.battery-sheen{opacity:0}
 .battery-readout[data-flow=charging] .battery-route-in,.battery-readout[data-flow=discharging] .battery-route-out{opacity:1}
-.battery-readout[data-flow=discharging] .battery-flow-dashes{animation-direction:normal}
+.battery-readout[data-flow=charging] .battery-flow-dashes,.battery-readout[data-flow=discharging] .battery-flow-dashes{animation:battery-stream 1.4s linear infinite}
+.battery-readout[data-flow=charging] .battery-particle,.battery-readout[data-flow=discharging] .battery-particle{animation:battery-particle 1.8s linear var(--delay,0s) infinite}
+.battery-readout[data-flow=charging] .battery-aura,.battery-readout[data-flow=discharging] .battery-aura{animation:battery-aura 3s ease-in-out infinite}
+.battery-readout[data-flow=charging] .battery-status-light,.battery-readout[data-flow=discharging] .battery-status-light{fill:#38b887;animation:battery-status 2s ease-in-out infinite}
+.battery-readout[data-flow=charging] .battery-sheen,.battery-readout[data-flow=discharging] .battery-sheen{opacity:.7;animation:battery-sheen 4s linear infinite}
+.battery-readout[data-flow=charging] .battery-spark,.battery-readout[data-flow=discharging] .battery-spark{animation:battery-spark 3s ease-in-out var(--delay,0s) infinite}
+.battery-readout[data-flow=discharging] .battery-route{stroke:#c19648}
+.battery-readout[data-flow=discharging] .battery-particle{color:#dfb25b}
+.battery-readout[data-flow=discharging] .battery-energy{fill:#b9cb8d}
+.battery-readout[data-flow=discharging] .battery-aura{stroke:#d8be74}
+.battery-readout[data-flow=discharging] .battery-status-light{fill:#c5a052}
+.battery-readout.is-stale .battery-graphic{opacity:.55}
+.battery-flow-label{margin:0;font-size:18px;line-height:1.3;color:#66816a}
+.battery-flow-label.is-preview{color:#9a7e42}
+.battery-preview-controls{display:flex;align-items:stretch;gap:3px;padding:2px;background:#eef1e6;border-radius:8px;align-self:flex-start}
+.battery-preview-controls button{background:transparent;border-radius:5px;font-size:15px;line-height:1.4;color:#7e9273;padding:4px 7px;white-space:nowrap}
+.battery-preview-controls button.selected{background:#fafbf4;box-shadow:0 1px 4px #25462c12;color:#315e43}
+@keyframes battery-stream{to{stroke-dashoffset:-34}}
+@keyframes battery-particle{0%{transform:translateX(0);opacity:0}20%,70%{opacity:1}100%{transform:translateX(55px);opacity:0}}
+@keyframes battery-aura{0%,100%{opacity:.15}50%{opacity:.55}}
+@keyframes battery-status{50%{opacity:.35}}
+@keyframes battery-sheen{to{transform:translateX(760px)}}
+@keyframes battery-spark{0%{transform:translateY(0);opacity:0}35%{opacity:.7}100%{transform:translateY(-70px);opacity:0}}
+@media(max-width:480px){.battery-readout,.battery-graphic{height:130px}.battery-flow-label{font-size:16px}.battery-preview-controls button{font-size:12px;padding:5px}}
 
 .vehicle-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:20px 0}.vehicle-card{padding:18px 25px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 16px}.vehicle-card>div{display:flex;gap:18px;align-items:center}.vehicle-status{font-size:11px;color:#a9c4b3}.vehicle-temp{grid-column:2;grid-row:1 / 3;font-size:clamp(32px,3.5vw,58px);letter-spacing:-2px;font-weight:500;font-variant-numeric:tabular-nums}.vehicle-alarm{color:#f0c59c;font-size:13px}.vehicle-card.is-alarm{border-color:#dc9771}.vehicle-card.is-stale .vehicle-temp{opacity:.55}#keepOpen{font-size:12px;color:#c0d4bf;white-space:nowrap}
 @media(min-width:1500px) and (min-height:850px){.shell{max-width:1920px;padding:0 40px}.topbar{height:68px}.page-heading{padding:22px 0 18px}.page-heading h1{font-size:34px}.overview{gap:22px}.hero{min-height:210px}.station-card{padding:20px 25px}.hero-temperature{font-size:90px}.vehicle-grid{margin:15px 0;gap:22px}.vehicle-card{padding:12px 22px}.vehicle-temp{font-size:48px}.sensor-grid{gap:22px;margin-bottom:20px}.sensor-visual{height:110px}.sensor{padding:20px}.lower-grid{gap:22px}.history-card{padding:20px 25px}.chart-wrap{height:130px}.equipment-card{padding:20px 24px}.page-footer{padding:16px 0}.equipment-description{margin:6px 0 10px}.equipment-line{padding:7px 0}}
@@ -162,33 +165,19 @@ body{background:#102a2b;isolation:isolate}
 .conditions-card .sensor .sensor-footer{font-size:13px}
 }
 
-/* BMS bank readings have independent freshness. */
-.battery-readout.is-stale .battery-percentage{opacity:.6}
+/* Equipment stays in the existing card; only the illustration grows across its width. */
 .equipment-card{display:flex;flex-direction:column;gap:6px}
-.equipment-card .battery-title{margin:0;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+.equipment-card .battery-title{margin:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .equipment-card .battery-title h2{margin:0;font:26px Georgia,serif}
-.equipment-card .battery-readout{display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-column:auto;grid-row:auto;min-height:150px;max-height:none;margin:0;gap:12px}
-.equipment-card .battery-percentage{display:grid;grid-template-columns:max-content max-content;align-items:baseline;column-gap:7px;min-width:0}
-.equipment-card .battery-percentage>span:first-child{font-size:58px;letter-spacing:-2px;line-height:1}
-.equipment-card .percentage-unit{font-size:24px}
-.equipment-card .percentage-label{grid-column:1/-1;width:auto;margin:3px 0 0;font-size:18px;line-height:1.2}
-.equipment-card .battery-graphic{width:300px;height:150px}
-.equipment-card .battery-flow-label{margin:0;font-size:18px;line-height:1.3}
-.equipment-card .battery-preview-controls{padding:2px;margin:0;align-self:flex-start}
-.equipment-card .battery-preview-controls button{font-size:15px;padding:4px 7px}
+.equipment-card .battery-readout{display:flex;width:100%;min-height:150px;height:150px;margin:0;max-width:none;align-self:stretch}
+.equipment-card .battery-graphic{width:100%;height:150px;max-height:none}
 .equipment-card .equipment-line{font-size:20px;padding:5px 0;line-height:1.2;gap:12px}
 .equipment-card .equipment-line strong{font-size:23px}
 .equipment-card .equipment-line .subtle{font-size:19px}
 .equipment-card .equipment-footnote{font-size:15px;line-height:1.25;margin:0}
-@media(max-width:480px){.equipment-card .battery-title h2{font-size:23px}.equipment-card .battery-readout{grid-template-columns:minmax(0,1fr) minmax(110px,45%);min-height:110px}.equipment-card .battery-graphic{width:100%;height:auto}.equipment-card .battery-percentage>span:first-child{font-size:48px}.equipment-card .battery-flow-label{font-size:16px}.equipment-card .equipment-line{font-size:17px}.equipment-card .equipment-line strong{font-size:20px}}
-
-/* Live fill follows fresh BMS SOC; unavailable charge keeps a zero fill. */
-.battery-readout[data-preview=live] .battery-cell{animation:none;transform:scaleY(var(--battery-estimate,0))}
 .equipment-card .inverter-voltage{font-size:18px;line-height:1.25;margin:0;color:#62735b}
-.equipment-card .battery-flow-label{font-size:18px;line-height:1.25}
-@media(max-width:480px){.equipment-card .inverter-voltage,.equipment-card .battery-flow-label{font-size:16px}}
-
 .equipment-card .inverter-voltage strong{font-weight:500;color:#42694f}
+@media(max-width:480px){.equipment-card .battery-title h2{font-size:23px}.equipment-card .battery-readout{min-height:130px;height:130px}.equipment-card .battery-graphic{height:130px}.equipment-card .equipment-line{font-size:17px}.equipment-card .equipment-line strong{font-size:20px}.equipment-card .inverter-voltage{font-size:16px}}
 
 /* UV history opens independently of the live weather and inverter display. */
 .uv-history-open{padding:0;background:none;display:inline-flex;align-items:center;gap:7px;color:inherit;text-decoration:underline;text-underline-offset:4px}

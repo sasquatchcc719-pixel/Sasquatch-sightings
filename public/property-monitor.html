@@ -151,18 +151,42 @@
       <article class="card equipment-card">
         <div class="equipment-title battery-title"><h2>Battery bank · BMS</h2><span class="waiting-badge" id="bankStatus">Waiting</span></div>
         <div class="battery-readout" id="batteryReadout" data-flow="idle" data-preview="live">
-          <div class="battery-percentage"><span id="batteryPercent">—</span><span class="percentage-unit">%</span><span class="percentage-label" id="inverterEstimate">BMS percentage unavailable</span></div>
-          <svg class="battery-graphic" viewBox="0 0 260 130" aria-hidden="true">
-            <defs><clipPath id="batteryCellClip"><rect x="82" y="36" width="96" height="65" rx="8"/></clipPath><linearGradient id="batteryCellGradient" x2="0" y2="1"><stop stop-color="#a8cda9"/><stop offset="1" stop-color="#628f75"/></linearGradient></defs>
-            <ellipse cx="130" cy="113" rx="66" ry="7" fill="#e6ecdf"/>
-            <path d="M111 24v-8h38v8" fill="none" stroke="#9bb29a" stroke-width="4" stroke-linejoin="round"/>
-            <rect x="75" y="28" width="110" height="80" rx="14" fill="#edf1e7" stroke="#bacdb8" stroke-width="2"/>
-            <g clip-path="url(#batteryCellClip)"><rect class="battery-cell" x="82" y="36" width="96" height="65" fill="url(#batteryCellGradient)"/></g>
-            <path class="battery-bolt" d="m137 44-23 29h17l-8 23 26-35h-18Z" fill="#9bb39a"/>
-            <g class="battery-route battery-route-in" fill="none" stroke="#79a68a" stroke-width="2" stroke-linecap="round"><path d="M9 68h49" opacity=".3"/><path class="battery-flow-dashes" d="M9 68h49" stroke-dasharray="3 12" stroke-width="3"/><path d="m47 61 9 7-9 7" stroke-linejoin="round"/></g>
-            <g class="battery-route battery-route-out" fill="none" stroke="#b39b65" stroke-width="2" stroke-linecap="round"><path d="M201 68h49" opacity=".3"/><path class="battery-flow-dashes" d="M201 68h49" stroke-dasharray="3 12" stroke-width="3"/><path d="m238 61 9 7-9 7" stroke-linejoin="round"/></g>
-            <text id="batteryGraphicPercent" x="130" y="84" text-anchor="middle" fill="#31563c" font-size="30" font-weight="600">?</text>
-            <circle class="battery-status-light" cx="168" cy="39" r="3" fill="#b7c5ae"/>
+          <svg class="battery-graphic" viewBox="0 0 620 180" role="img" aria-labelledby="batteryGraphicTitle batteryGraphicPercent">
+            <title id="batteryGraphicTitle">Battery bank state of charge</title>
+            <defs>
+              <linearGradient id="batteryCase" x2="0" y2="1"><stop stop-color="#e9f1e7"/><stop offset=".45" stop-color="#c4d7c7"/><stop offset="1" stop-color="#9cb8a6"/></linearGradient>
+              <linearGradient id="batteryGlass" x2="0" y2="1"><stop stop-color="#f9fcf7"/><stop offset="1" stop-color="#e0eadc"/></linearGradient>
+              <linearGradient id="batteryEnergy" x2="0" y2="1"><stop stop-color="#a9ecd2"/><stop offset=".48" stop-color="#68caa5"/><stop offset="1" stop-color="#399a79"/></linearGradient>
+              <linearGradient id="batterySheen"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+              <filter id="batteryGlow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="3"/></filter>
+              <clipPath id="batteryInterior"><rect x="113" y="33" width="394" height="104" rx="13"/></clipPath>
+              <clipPath id="batteryChargeClip"><rect id="batteryLevelClip" x="113" y="33" width="0" height="104"/></clipPath>
+              <pattern id="batteryMicroGrid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0v15" fill="none" stroke="#fff" stroke-opacity=".12"/></pattern>
+            </defs>
+            <g aria-hidden="true">
+              <ellipse cx="312" cy="160" rx="219" ry="12" fill="#b9cdb9" opacity=".2"/>
+              <rect class="battery-aura" x="99" y="19" width="422" height="132" rx="25" fill="none" stroke-width="8" filter="url(#batteryGlow)"/>
+              <rect x="518" y="58" width="23" height="54" rx="8" fill="url(#batteryCase)" stroke="#8fab9a" stroke-width="2"/>
+              <rect x="100" y="20" width="420" height="130" rx="24" fill="url(#batteryCase)" stroke="#90ad98" stroke-width="2"/>
+              <rect x="105" y="25" width="410" height="120" rx="20" fill="url(#batteryGlass)" stroke="#fff" stroke-opacity=".8"/>
+              <g clip-path="url(#batteryInterior)">
+                <rect x="113" y="33" width="394" height="104" fill="#dbe7d9"/>
+                <g class="battery-cell" clip-path="url(#batteryChargeClip)">
+                  <rect class="battery-energy" x="113" y="33" width="394" height="104" fill="url(#batteryEnergy)"/>
+                  <rect x="113" y="33" width="394" height="104" fill="url(#batteryMicroGrid)"/>
+                  <rect class="battery-sheen" x="-120" y="33" width="120" height="104" fill="url(#batterySheen)"/>
+                  <circle class="battery-spark" cx="165" cy="125" r="3" style="--delay:0s"/><circle class="battery-spark" cx="270" cy="125" r="2" style="--delay:-1.3s"/><circle class="battery-spark" cx="390" cy="125" r="3" style="--delay:-.6s"/>
+                </g>
+                <path d="M192 33v104m79-104v104m79-104v104m79-104v104" stroke="#fff" stroke-opacity=".24" stroke-width="2"/>
+                <path d="M113 34h394v28c-116 30-263-10-394 5Z" fill="#fff" opacity=".17"/>
+              </g>
+              <path d="M124 28h372" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+              <g class="battery-route battery-route-in"><path class="battery-track" d="M8 85h78"/><path class="battery-flow-dashes" d="M8 85h78"/><path class="battery-arrow" d="m75 76 12 9-12 9"/><circle class="battery-particle" cx="5" cy="85" r="4" style="--delay:0s"/><circle class="battery-particle" cx="5" cy="85" r="2.5" style="--delay:-.6s"/></g>
+              <g class="battery-route battery-route-out"><path class="battery-track" d="M555 85h57"/><path class="battery-flow-dashes" d="M555 85h57"/><path class="battery-arrow" d="m600 76 12 9-12 9"/><circle class="battery-particle" cx="550" cy="85" r="4" style="--delay:0s"/><circle class="battery-particle" cx="550" cy="85" r="2.5" style="--delay:-.6s"/></g>
+              <circle class="battery-status-light" cx="493" cy="46" r="4"/>
+            </g>
+            <text id="batteryGraphicPercent" x="310" y="109" text-anchor="middle">—</text>
+            <text class="battery-caption" x="310" y="130" text-anchor="middle" aria-hidden="true">STATE OF CHARGE</text>
           </svg>
         </div>
         <p class="inverter-voltage">Battery voltage <strong id="inverterVoltage">—</strong></p>

@@ -201,19 +201,15 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
     expect(document.querySelector('#inverterTemp')).toBeNull()
     expect(document.querySelector('#dcDcTemp')).toBeNull()
     // The inverter reported 100% while the four battery displays read 46/46/49/60.
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
+    expect(document.querySelector('#batteryPercent')).toBeNull()
     expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
-      '?',
+      '—',
     )
     expect(
-      (
-        document.querySelector('#batteryReadout') as HTMLElement
-      ).style.getPropertyValue('--battery-estimate'),
+      document.querySelector('#batteryLevelClip')?.getAttribute('width'),
     ).toBe('0')
     expect(document.querySelector('#inverterVoltage')?.textContent).toBe('—')
-    expect(document.querySelector('#inverterEstimate')?.textContent).toBe(
-      'BMS percentage unavailable',
-    )
+    expect(document.querySelector('#inverterEstimate')).toBeNull()
     expect(document.querySelector('#batteryFlowLabel')?.textContent).toBe(
       'Waiting for BMS readings',
     )
@@ -303,7 +299,9 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       full_ah: 400,
     }
     await refresh?.()
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('48')
+    expect(
+      document.querySelector('.equipment-card')?.textContent?.match(/48\s*%/g),
+    ).toHaveLength(1)
     expect(
       getComputedStyle(document.querySelector('.battery-cell')!).visibility,
     ).not.toBe('hidden')
@@ -312,10 +310,10 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
       '48%',
     )
     expect(
-      (
-        document.querySelector('#batteryReadout') as HTMLElement
-      ).style.getPropertyValue('--battery-estimate'),
-    ).toBe('0.48')
+      Number(
+        document.querySelector('#batteryLevelClip')?.getAttribute('width'),
+      ),
+    ).toBeCloseTo(189.12)
     expect(
       (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
     ).toBe('discharging')
@@ -339,20 +337,27 @@ it('keeps real zero, marks cached vehicle data stale and clears old alarms after
 
     bank = { ...bank, soc_pct: 0, remaining_ah: 0 }
     await refresh?.()
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('0')
-    bank = { ...bank, observedAt: new Date(now - 61000).toISOString() }
+    expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
+      '0%',
+    )
+    bank = {
+      ...bank,
+      current_a: -2.6,
+      soc_pct: 48,
+      observedAt: new Date(now - 61000).toISOString(),
+    }
     await refresh?.()
     expect(
       (document.querySelector('#batteryReadout') as HTMLElement).dataset.flow,
     ).toBe('idle')
-    expect(document.querySelector('#batteryPercent')?.textContent).toBe('—')
+    expect(document.querySelector('#batteryGraphicPercent')?.textContent).toBe(
+      '—',
+    )
     expect(document.querySelector('#bankStatus')?.textContent).toBe(
       'Last known',
     )
     expect(
-      (
-        document.querySelector('#batteryReadout') as HTMLElement
-      ).style.getPropertyValue('--battery-estimate'),
+      document.querySelector('#batteryLevelClip')?.getAttribute('width'),
     ).toBe('0')
   } finally {
     vi.unstubAllGlobals()

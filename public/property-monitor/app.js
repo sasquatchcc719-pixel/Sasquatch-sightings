@@ -228,18 +228,9 @@
       bankAge <= 60000,
     )
     text('bankStatus', bankFresh ? 'Live' : bank ? 'Last known' : 'Waiting')
-    text('batteryPercent', bankFresh ? format(bank.soc_pct, 0) : '—')
     text(
       'batteryGraphicPercent',
-      bankFresh ? format(bank.soc_pct, 0) + '%' : '?',
-    )
-    text(
-      'inverterEstimate',
-      bankFresh
-        ? 'Battery bank · BMS'
-        : bank
-          ? 'Last known BMS · offline'
-          : 'BMS percentage unavailable',
+      bankFresh ? format(bank.soc_pct, 0) + '%' : '—',
     )
     const voltage = bank?.voltage_v
     text('inverterVoltage', number(voltage) ? format(voltage, 1) + ' V' : '—')
@@ -255,9 +246,9 @@
         : '—',
     )
     const readout = $('batteryReadout')
-    readout.style.setProperty(
-      '--battery-estimate',
-      String(bankFresh ? bank.soc_pct / 100 : 0),
+    $('batteryLevelClip').setAttribute(
+      'width',
+      String(bankFresh ? (394 * bank.soc_pct) / 100 : 0),
     )
     readout.classList.toggle('is-stale', !bankFresh)
     if (batteryPreviewMode !== 'live') return
