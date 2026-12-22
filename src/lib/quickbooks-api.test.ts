@@ -20,6 +20,8 @@ import { createAdminClient } from '@/supabase/server'
 import {
   createQBInvoice,
   queryPaidQBInvoiceTotals,
+  getQBInvoicePaymentLink,
+  reconcileStaleQuickBooksInvoiceLink,
   resyncInvoiceToQuickBooks,
 } from './quickbooks-api'
 
@@ -71,6 +73,57 @@ function createdInvoice(body: { DocNumber?: string; PrivateNote: string }) {
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
+
+describe('linked QuickBooks invoices', () => {
+  const db = { from: vi.fn() }
+  const check = () =>
+    reconcileStaleQuickBooksInvoiceLink(
+      db as unknown as ReturnType<typeof createAdminClient>,
+      params.invoiceId,
+      '123',
+    )
+
+  it('holds a successful lookup of a void for review without clearing the link or retrying', async () => {
+    const fetchMock = vi.fn(async () =>
+      response({
+        Invoice: {
+          Id: '123',
+          TotalAmt: 0,
+          PrivateNote: 'Voided',
+          InvoiceLink: 'stale',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(check()).rejects.toThrow(
+      /invoice needs reconciliation.*123.*voided/,
+    )
+    expect(db.from).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await expect(getQBInvoicePaymentLink('123')).resolves.toBeNull()
+  })
+
+  it.each([
+    { Id: '123', TotalAmt: 0, Balance: 0 },
+    { Id: '123', TotalAmt: 105, Balance: 0, PrivateNote: 'Voided' },
+  ])('preserves valid zero balances', async (Invoice) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ Invoice })),
+    )
+    await expect(check()).resolves.toBeNull()
+    expect(db.from).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unrelated record even when the request succeeded', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ Invoice: { Id: '456' } })),
+    )
+    await expect(check()).rejects.toThrow(/invoice needs reconciliation/)
+    expect(db.from).not.toHaveBeenCalled()
+  })
+})
 
 describe('QuickBooks invoice creation', () => {
   it('syncs a legacy collision with a stable custom number and keeps the Sightings reference', async () => {

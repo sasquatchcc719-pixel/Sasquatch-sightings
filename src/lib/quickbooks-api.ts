@@ -269,7 +269,9 @@ async function resolveQBPaymentTerm(
   return ref
 }
 
-function isVoidedQBInvoice(invoice: QBInvoice): boolean {
+export function isVoidedQBInvoice(
+  invoice: Pick<QBInvoice, 'TotalAmt' | 'PrivateNote'>,
+): boolean {
   return (
     invoice.TotalAmt === 0 && /^Voided(?:\s|$)/.test(invoice.PrivateNote || '')
   )
@@ -503,7 +505,21 @@ export async function reconcileStaleQuickBooksInvoiceLink(
     `/invoice/${encodeURIComponent(qbInvoiceId)}?minorversion=65`,
   )
 
-  if (res.ok) return null
+  if (res.ok) {
+    const { Invoice: invoice }: { Invoice?: QBInvoice } = await res.json()
+    if (invoice?.Id !== qbInvoiceId) {
+      throw new Error(
+        `QB invoice needs reconciliation: verify the saved link to ${qbInvoiceId}`,
+      )
+    }
+    // A void still exists. Keep its ID so retries cannot recreate revenue.
+    if (isVoidedQBInvoice(invoice)) {
+      throw new Error(
+        `QB invoice needs reconciliation: QuickBooks ID ${qbInvoiceId} is voided. Verify the payment and correct the Sightings link before retrying.`,
+      )
+    }
+    return null
+  }
 
   let bodyText = ''
   try {
@@ -1368,6 +1384,9 @@ export async function getQBInvoicePaymentLink(
   if (!res.ok) return null
 
   const data = await res.json()
+  if (data?.Invoice?.Id !== qbInvoiceId || isVoidedQBInvoice(data.Invoice)) {
+    return null
+  }
   const invoiceLink = data?.Invoice?.InvoiceLink
   return invoiceLink || null
 }

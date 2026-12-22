@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { isVoidedQBInvoice } from '@/lib/quickbooks-api'
 import { getValidQBAccessToken } from '@/lib/quickbooks-auth'
 import { createAdminClient } from '@/supabase/server'
 import {
@@ -241,6 +242,62 @@ export async function loadMonth(ctx: Books, input: Period) {
   }
   return { summary, rows, stmt, periodEntries, outstanding, exceptions }
 }
+
+// Paid Square invoices can have no pending sync or payment polling job.
+// Review their saved IDs alongside open invoices without changing either system.
+async function voidedInvoiceLinks(ctx: Books, start: string, end: string) {
+  const flags: {
+    source: 'sightings'
+    status: 'voided_invoice_link'
+    invoice_number: number
+    quickbooks_invoice_id: string
+  }[] = []
+  const size = 100
+  for (let skip = 0; ; skip += size) {
+    const { data, error } = await ctx.db
+      .from('ops_invoices')
+      .select(
+        'invoice_number,quickbooks_invoice_id,ops_appointments!inner(appointment_date)',
+      )
+      .gte('ops_appointments.appointment_date', start)
+      .lte('ops_appointments.appointment_date', end)
+      .in('status', ['ready', 'pending', 'sent', 'paid'])
+      .or('payment_method.is.null,payment_method.neq.cash')
+      .not('quickbooks_invoice_id', 'is', null)
+      .order('id')
+      .range(skip, skip + size - 1)
+    if (error || !data) throw new Error('Sightings invoice links unavailable')
+    if (!data.length) break
+    const ids = [
+      ...new Set(data.map((row) => String(row.quickbooks_invoice_id))),
+    ]
+    if (ids.some((id) => !/^\d+$/.test(id)))
+      throw new Error('Invalid QuickBooks invoice ID')
+    const query = `SELECT * FROM Invoice WHERE Id IN (${ids.map((id) => `'${id}'`).join(',')})`
+    const result = await ctx.request<{
+      QueryResponse: {
+        Invoice?: { Id: string; TotalAmt?: number; PrivateNote?: string }[]
+      }
+    }>('/query?query=' + encodeURIComponent(query))
+    const records = new Map(
+      result.QueryResponse.Invoice?.map((row) => [row.Id, row]),
+    )
+    for (const { invoice_number, quickbooks_invoice_id } of data) {
+      const invoice = records.get(quickbooks_invoice_id)
+      if (invoice && isVoidedQBInvoice(invoice)) {
+        flags.push({
+          source: 'sightings',
+          status: 'voided_invoice_link',
+          invoice_number,
+          quickbooks_invoice_id,
+        })
+      }
+    }
+    if (data.length < size) break
+  }
+  return flags
+}
+
 export async function readBooks(
   ctx: Books,
   input: z.infer<typeof reviewInput>,
@@ -264,12 +321,17 @@ export async function readBooks(
     }
   }
   const m = await loadMonth(ctx, input)
+  const voids =
+    section === 'exceptions' && input.account === 'checking'
+      ? await voidedInvoiceLinks(ctx, m.summary.start, m.summary.end)
+      : []
   const results =
     section === 'register'
       ? m.periodEntries
       : section === 'statement'
         ? m.rows
         : [
+            ...voids,
             ...m.exceptions.map((r) => ({ source: 'statement', ...r })),
             ...m.outstanding.map((b) => ({ source: 'books', ...b })),
           ]
