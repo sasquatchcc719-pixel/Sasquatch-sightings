@@ -172,6 +172,7 @@ export function register(
 // the posting window. Do not silently resolve identical amounts by array order.
 type TransferContext = { account: 'checking' | 'savings'; other: Entry[] }
 const transfer = /\btransfer[- ](?:credit|debit|deposit|withdrawal) (\d{4})$/i
+const mobileDeposit = /\bmobile (?:check )?deposit\b/i
 export function suggest(
   bank: Entry[],
   books: (Entry & Partial<Posting>)[],
@@ -239,6 +240,31 @@ export function suggest(
         return { index: i, status: 'paired_transfer', ids }
       }
       return { index: i, status: 'transfer_review', ids }
+    }
+    // Auto-post can create a second credit to Sales before the original
+    // invoice payment appears. Never count that deposit as a clean match.
+    if (
+      context?.account === 'checking' &&
+      bank[i].cents > 0 &&
+      ids.some((k) => {
+        const b = books[k]
+        return (
+          b.kind === 'Deposit' &&
+          b.category === 'Sales' &&
+          mobileDeposit.test(b.name)
+        )
+      })
+    ) {
+      if (!mobileDeposit.test(bank[i].name))
+        return { index: i, status: 'ambiguous', ids }
+      const hasPayment = ids.some((k) =>
+        ['Payment', 'Receive Payment'].includes(books[k].kind ?? ''),
+      )
+      return {
+        index: i,
+        status: hasPayment ? 'possible_duplicate_income' : 'check_sales_review',
+        ids,
+      }
     }
     if (ids.length === 1 && uses[j] === 1) {
       linked.add(j)

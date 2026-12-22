@@ -253,3 +253,89 @@ it('disambiguates weekly transfers only with the opposite business statement and
     ).rows[0].status,
   ).toBe('paired_transfer')
 })
+
+// QuickBooks can auto-add a mobile check to Sales before matching the payment.
+describe('mobile check income', () => {
+  const checking = { account: 'checking' as const, other: [] }
+  const check = {
+    date: '2026-07-27',
+    name: 'MOBILE CHECK DEPOSIT',
+    cents: 36400,
+  }
+  const sales = {
+    ...check,
+    kind: 'Deposit',
+    category: 'Sales',
+    name: 'Mobile Check Deposit',
+  }
+  const paid = {
+    ...check,
+    kind: 'Payment',
+    category: 'Accounts Receivable (A/R)',
+    name: 'Customer',
+  }
+  it('holds a direct Sales deposit even before the payment arrives', () => {
+    const result = suggest([check], [sales], checking)
+    expect(result.rows[0].status).toBe('check_sales_review')
+    expect(result.unpaired).toEqual([0])
+  })
+  it('checks mobile deposits across month-end without linking an unrelated bank row', () => {
+    const mobile = { ...sales, name: 'Mobile Deposit', date: '2026-07-31' }
+    const bank = { ...check, date: '2026-08-01' }
+    const late = { ...paid, date: '2026-08-09' }
+    const review = suggest([bank], [mobile, late], checking)
+    expect(review.rows[0]).toMatchObject({
+      status: 'check_sales_review',
+      ids: [0],
+    })
+    const square = suggest([{ ...bank, name: 'Square' }], [mobile], checking)
+    expect(square.unpaired).toEqual([0])
+    expect(square.rows[0].status).toBe('ambiguous')
+  })
+  it('holds all three July duplicates and releases the original payments after correction', () => {
+    const bank = [25500, 36400, 44800].map((cents) => ({ ...check, cents }))
+    const payments = bank.map(({ cents }) => ({
+      ...paid,
+      cents,
+      date: '2026-07-24',
+    }))
+    const deposits = bank.map(({ cents }) => ({
+      ...sales,
+      cents,
+      date: '2026-07-25',
+    }))
+    const review = suggest(bank, [...payments, ...deposits], checking)
+    expect(review.rows.map((r) => r.status)).toEqual(
+      Array(3).fill('possible_duplicate_income'),
+    )
+    expect(review.unpaired).toHaveLength(6)
+    expect(suggest(bank, payments, checking).unpaired).toEqual([])
+  })
+  it('keeps an equal Square settlement ambiguous and never treats two payments alone as duplicate revenue', () => {
+    const square = { ...check, name: 'Square', date: '2026-07-30' }
+    const other = { ...paid, name: 'Other customer', date: '2026-07-29' }
+    expect(
+      suggest([check, square], [sales, paid, other], checking).rows.map(
+        (r) => r.status,
+      ),
+    ).toEqual(['possible_duplicate_income', 'ambiguous'])
+    expect(
+      suggest([check, square], [paid, other], checking).rows.map(
+        (r) => r.status,
+      ),
+    ).toEqual(['ambiguous', 'ambiguous'])
+  })
+  it('does not label clearing accounts, unrelated deposits or savings as duplicate income', () => {
+    for (const b of [
+      { ...sales, category: 'Returned check clearing' },
+      { ...sales, name: 'Other income' },
+    ])
+      expect(suggest([check], [b, paid], checking).rows[0].status).toBe(
+        'ambiguous',
+      )
+    expect(
+      suggest([check], [sales], { account: 'savings', other: [] }).rows[0]
+        .status,
+    ).toBe('same_day')
+  })
+})

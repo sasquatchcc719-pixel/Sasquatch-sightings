@@ -197,6 +197,8 @@ export async function loadMonth(ctx: Books, input: Period) {
   const outstanding = periodEntries.filter((e) => !linked.has(e))
   const exceptions = rows.filter(
     (r) =>
+      r.status === 'possible_duplicate_income' ||
+      r.status === 'check_sales_review' ||
       r.status === 'transfer_review' ||
       r.status === 'ambiguous' ||
       r.status === 'unmatched' ||
@@ -227,6 +229,13 @@ export async function loadMonth(ctx: Books, input: Period) {
       ? rows.filter((r) => r.status === 'paired_transfer').length
       : null,
     proposed: stmt && reg ? linked.size : null,
+    check_sales_reviews: stmt
+      ? exceptions.filter(
+          (r) =>
+            r.status === 'check_sales_review' ||
+            r.status === 'possible_duplicate_income',
+        ).length
+      : null,
     statement_exceptions: stmt ? exceptions.length : null,
     book_exceptions: stmt && reg ? outstanding.length : null,
   }

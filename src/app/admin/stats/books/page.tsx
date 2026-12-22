@@ -18,7 +18,9 @@ const labels: Record<string, string> = {
   transfer_review: 'Check transfer',
   same_day: 'Same day',
   date_shift: 'Date differs',
-  ambiguous: 'Repeated amount',
+  possible_duplicate_income: 'Possible duplicate income',
+  check_sales_review: 'Check posted to Sales',
+  ambiguous: 'Review candidates',
   unmatched: 'No match',
   unmapped: 'No register',
 }
@@ -155,6 +157,17 @@ async function Books({ query }: { query: Query }) {
                 ? 'Prior statement balance agrees.'
                 : 'Check the prior statement balance.'}
             </p>
+            {m.summary.check_sales_reviews ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg bg-amber-400/10 p-3 text-amber-200"
+              >
+                Review mobile checks posted to Sales (
+                {m.summary.check_sales_reviews}). Verify the check number and
+                invoice before matching. If a payment already exists, adding the
+                deposit to Sales counts it twice.
+              </p>
+            ) : null}
             <p className="mt-1 text-slate-400">
               Suggestions use signed amounts and dates within seven days. Check
               grouped deposits and timing across statement dates.{' '}
