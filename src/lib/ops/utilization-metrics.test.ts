@@ -112,6 +112,17 @@ describe('appointmentScheduleRevenue', () => {
     expect(appointmentScheduleRevenue(estimate)).toBe(0)
   })
 
+  it('keeps cancelled job history but excludes it from schedule revenue', () => {
+    const appointment = {
+      kind: 'service',
+      status: 'cancelled',
+      quoted_total: 205,
+      ops_invoices: { total: 205 },
+    }
+    expect(appointmentDisplayRevenue(appointment)).toBe(205)
+    expect(appointmentScheduleRevenue(appointment)).toBe(0)
+  })
+
   it('counts ordinary service appointments', () => {
     expect(
       appointmentScheduleRevenue({

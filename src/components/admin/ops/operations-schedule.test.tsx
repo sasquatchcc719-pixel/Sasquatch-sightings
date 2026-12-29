@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OperationsSchedule } from './operations-schedule'
 
 const params = new URLSearchParams('date=2026-09-12')
-const router = { push: vi.fn(), replace: vi.fn() }
+const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }
 vi.mock('next/navigation', () => ({
   useSearchParams: () => params,
   useRouter: () => router,
@@ -348,7 +348,88 @@ it('colors upcoming service cards independently by lead source and booking chann
   expect(within(repeatWeb).getByText('Use the loading entrance.')).toBeVisible()
 })
 
-it('uses the status colors for completed, cancelled, and earlier jobs', async () => {
+it('removes a cancelled job from the working grid and all calendar totals', async () => {
+  setPhoneViewport()
+  params.set('date', '2027-01-08')
+  params.set('view', 'day')
+  const service = {
+    ...saturdayJob,
+    kind: 'service',
+    restoration_project_id: null,
+    appointment_date: '2027-01-08',
+    assigned_staff_user_id: 'staff-0',
+  }
+  const cancelled = {
+    ...service,
+    id: 'cancelled-job',
+    start_time: '09:00:00',
+    end_time: '11:00:00',
+    quoted_total: 205,
+    ops_customers: { full_name: 'Cancelled Customer' },
+    status: 'booked',
+  }
+  const booked = {
+    ...service,
+    id: 'booked-job',
+    start_time: '11:00:00',
+    end_time: '14:00:00',
+    quoted_total: 516,
+    ops_customers: { full_name: 'Booked Customer' },
+  }
+  const fetchMock = mockSchedule(1, [cancelled, booked])
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (
+      url === '/api/admin/ops/appointments/cancelled-job' &&
+      options?.method === 'PATCH'
+    ) {
+      cancelled.status = JSON.parse(String(options.body)).status
+      return { ok: true, json: async () => ({ appointment: cancelled }) }
+    }
+    return original(url, options)
+  })
+  const { container } = render(<OperationsSchedule />)
+  await screen.findByText('Booked Customer')
+  const total = (label: string, amount = '$516.00') =>
+    within(screen.getByText(label).parentElement!).getByText(amount)
+  expect(total('Team Day', '$721.00')).toBeVisible()
+  fireEvent.click(
+    within(
+      container.querySelector<HTMLElement>(
+        '[data-appointment-id="cancelled-job"]',
+      )!,
+    ).getByRole('button', { name: 'Cancel' }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel quietly' }))
+  await waitFor(() => expect(total('Team Day')).toBeVisible())
+  expect(total('My Day')).toBeVisible()
+  expect(total('Team Week')).toBeVisible()
+  expect(
+    container.querySelector('[data-appointment-id="cancelled-job"]'),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Create on 2027-01-08 at 09:00' }),
+  ).toBeVisible()
+  const history = screen.getByText('Cancelled jobs (1)')
+  expect(history.closest('details')).not.toHaveAttribute('open')
+  fireEvent.click(history)
+  expect(
+    within(history.closest('details')!).getByText('Cancelled Customer'),
+  ).toBeVisible()
+  const restore = within(history.closest('details')!).getByRole('button', {
+    name: 'Restore',
+  })
+  expect(restore).toBeVisible()
+  fireEvent.click(restore)
+  fireEvent.click(screen.getByRole('button', { name: 'Restore job' }))
+  await waitFor(() => expect(total('Team Day', '$721.00')).toBeVisible())
+  expect(
+    container.querySelector('[data-appointment-id="cancelled-job"]'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('Cancelled jobs (1)')).not.toBeInTheDocument()
+})
+
+it('uses the status colors for completed and earlier jobs', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-09-08T11:00:00'))
   const service = {
@@ -372,8 +453,8 @@ it('uses the status colors for completed, cancelled, and earlier jobs', async ()
   const card = (id: string) =>
     container.querySelector<HTMLElement>(`[data-appointment-id="${id}"]`)!
   expect(card('completed')).toHaveClass('bg-slate-200/95', 'border-slate-400')
-  expect(card('cancelled')).toHaveClass('bg-slate-100', 'border-slate-300')
-  for (const id of ['completed', 'cancelled', 'past-open', 'earlier-today']) {
+  expect(card('cancelled')).not.toBeInTheDocument()
+  for (const id of ['completed', 'past-open', 'earlier-today']) {
     expect(card(id).style.backgroundColor).toBe('')
     expect(
       card(id).querySelector<HTMLElement>('[draggable="true"]')?.style
@@ -381,9 +462,7 @@ it('uses the status colors for completed, cancelled, and earlier jobs', async ()
     ).toBe('')
   }
   expect(card('future-open')).toHaveStyle({ backgroundColor: '#dfefff' })
-  expect(
-    within(card('cancelled')).getByRole('button', { name: 'Restore' }),
-  ).toBeVisible()
+  expect(screen.getByText('Cancelled jobs (1)')).toBeVisible()
 })
 
 describe('schedule slot actions', () => {

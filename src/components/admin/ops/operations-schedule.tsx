@@ -1008,6 +1008,7 @@ export function OperationsSchedule({
   const appointmentsByDate = useMemo(() => {
     const grouped = new Map<string, Appointment[]>()
     for (const appointment of data.appointments) {
+      if (appointment.status === 'cancelled') continue
       const current = grouped.get(appointment.appointment_date) || []
       current.push(appointment)
       grouped.set(appointment.appointment_date, current)
@@ -1042,6 +1043,17 @@ export function OperationsSchedule({
       ]),
     )
   }, [gridAppointmentsByDate, staffFilter])
+  // Cancelled jobs stay recoverable in a separate, collapsed history list.
+  // They never occupy a working calendar lane or contribute to its totals.
+  const cancelledInView = data.appointments.filter(
+    (appointment) =>
+      appointment.status === 'cancelled' &&
+      (!staffFilter || appointment.assigned_staff_user_id === staffFilter) &&
+      (view === 'month' ||
+        displayedDays.some(
+          (day) => formatDateKey(day) === appointment.appointment_date,
+        )),
+  )
   const visibleEvents = data.events.filter(
     (event) =>
       !staffFilter ||
@@ -1087,7 +1099,9 @@ export function OperationsSchedule({
     const todayKeyLocal = formatDateKey(new Date())
     const inRange =
       view === 'month'
-        ? data.appointments.filter((a) => a.is_subcontracted)
+        ? data.appointments.filter(
+            (a) => a.is_subcontracted && a.status !== 'cancelled',
+          )
         : displayedDays.flatMap((day) =>
             (appointmentsByDate.get(formatDateKey(day)) || []).filter(
               (a) => a.is_subcontracted,
@@ -1107,7 +1121,11 @@ export function OperationsSchedule({
 
     const seen = new Set<string>()
     return [...overdue, ...inRange]
-      .filter((a) => (seen.has(a.id) ? false : (seen.add(a.id), true)))
+      .filter(
+        (a) =>
+          a.status !== 'cancelled' &&
+          (seen.has(a.id) ? false : (seen.add(a.id), true)),
+      )
       .sort((a, b) => a.appointment_date.localeCompare(b.appointment_date))
   }, [
     view,
@@ -4313,6 +4331,51 @@ export function OperationsSchedule({
           </div>
         </Card>
       )}
+
+      {cancelledInView.length > 0 ? (
+        <details className="border-border/60 bg-card/80 rounded-lg border px-3 py-2 text-sm">
+          <summary className="text-muted-foreground cursor-pointer font-medium">
+            Cancelled jobs ({cancelledInView.length})
+          </summary>
+          <ul className="divide-border/60 mt-2 divide-y">
+            {cancelledInView.map((appointment) => {
+              const customer = unwrapRelation(appointment.ops_customers)
+              const href = appointment.recurring_template_id
+                ? `/admin/operations/recurring/visit/${appointment.id}`
+                : `/admin/operations/appointments/${appointment.id}`
+              return (
+                <li
+                  key={appointment.id}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <Link href={href} className="min-w-0 hover:underline">
+                    <span className="block font-medium">
+                      {customer?.business_name || customer?.full_name || 'Job'}
+                    </span>
+                    <span className="text-muted-foreground block text-xs">
+                      {appointment.appointment_date} ·{' '}
+                      {appointment.start_time.slice(0, 5)}
+                    </span>
+                  </Link>
+                  {!isWarrantyAppointment(appointment) &&
+                  appointment.kind !== 'estimate' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={statusActionAppointmentId === appointment.id}
+                      onClick={(event) =>
+                        openStatusActionPopover(event, appointment)
+                      }
+                    >
+                      Restore
+                    </Button>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </details>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="card-interactive animate-slide-up border-border/60 bg-card/80 p-4 shadow-sm backdrop-blur">

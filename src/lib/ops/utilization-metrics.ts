@@ -128,12 +128,14 @@ export function appointmentDisplayRevenue(appt: {
 }
 
 /**
- * Revenue contribution for calendar summaries. Estimate appointments may show
- * their quote on the card, but the proposed work is not booked revenue yet.
+ * Revenue contribution for calendar summaries. Estimates and cancelled jobs
+ * may retain their quote in history but are not booked revenue.
  */
 export function appointmentScheduleRevenue(
-  appt: Parameters<typeof appointmentDisplayRevenue>[0],
+  appt: Parameters<typeof appointmentDisplayRevenue>[0] & {
+    status?: string | null
+  },
 ): number {
-  if (appt.kind === 'estimate') return 0
+  if (appt.kind === 'estimate' || appt.status === 'cancelled') return 0
   return appointmentDisplayRevenue(appt)
 }

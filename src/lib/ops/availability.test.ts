@@ -42,6 +42,43 @@ describe('availability gap fill', () => {
     ).not.toContainEqual({ start_time: '10:30:00', end_time: '13:30:00' })
   })
 
+  it('releases a cancelled appointment window without deleting the job', () => {
+    const params = {
+      date: '2027-01-08',
+      requiredMinutes: 120,
+      templates: DEFAULT_FALLBACK_AVAILABILITY_TEMPLATES,
+      overrides: [],
+      requestedStartTime: '09:00',
+      appointments: [
+        {
+          appointment_date: '2027-01-08',
+          start_time: '09:00',
+          end_time: '11:00',
+          status: 'cancelled',
+        },
+        {
+          appointment_date: '2027-01-08',
+          start_time: '11:00',
+          end_time: '14:00',
+          status: 'booked',
+        },
+      ],
+    }
+    expect(getAvailableSlots(params)).toContainEqual({
+      start_time: '09:00:00',
+      end_time: '11:00:00',
+    })
+    expect(
+      getAvailableSlots({
+        ...params,
+        appointments: params.appointments.map((appointment) => ({
+          ...appointment,
+          status: 'booked',
+        })),
+      }),
+    ).not.toContainEqual({ start_time: '09:00:00', end_time: '11:00:00' })
+  })
+
   it('keeps the default booking window open through 6 PM', () => {
     const slots = getAvailableSlots({
       date: '2026-05-04',
