@@ -1283,6 +1283,14 @@ export function RestorationProjectDetail({
   const runningEquipment = detail.equipment.filter((e) => !e.removed_at && e.placed_on <= ledgerMoment)
   const closed = project.status === 'closed'
   const financiallyLocked = closed || Boolean(project.invoice_id)
+  const undoMapButton = (
+    <Button type="button" size="sm" variant="outline" className={fullPlan ? 'h-10' : undefined}
+      title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
+      disabled={!!closetDraft || !planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
+      onClick={() => void editMap({ type: 'undo' })}>
+      <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
+    </Button>
+  )
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-28">
@@ -2157,8 +2165,9 @@ export function RestorationProjectDetail({
                 onClick={() => setToolsOpen(!toolsOpen)}>
                 <SlidersHorizontal className="size-4" /> Map tools
               </Button>
+              {undoMapButton}
               <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => setFullPlan(false)}>
-                <Minimize className="size-4" /> Exit full screen
+                <Minimize className="size-4" /> <span>Exit<span className="max-[380px]:sr-only"> full screen</span></span>
               </Button>
             </div>
           )}
@@ -2177,12 +2186,7 @@ export function RestorationProjectDetail({
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline"
-                title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
-                disabled={!!closetDraft || !planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
-                onClick={() => void editMap({ type: 'undo' })}>
-                <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
-              </Button>
+              {!fullPlan && undoMapButton}
               <Button type="button" size="sm" disabled={!!closetDraft || !planReady || mapSaving || attachingRoom || placingRoom}
                 onClick={() => { setToolsOpen(false); startRoomPlacement() }}>
                 <Plus className="h-4 w-4" /> {hasAnchorWalls ? 'Attach room' : 'Add first room'}
