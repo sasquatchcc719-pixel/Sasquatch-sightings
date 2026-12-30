@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -17,6 +17,9 @@ import {
   FileText,
   ChevronDown,
   Ruler,
+  Maximize,
+  Minimize,
+  SlidersHorizontal,
   Undo2,
   MapPin,
   CalendarDays,
@@ -426,6 +429,34 @@ export function RestorationProjectDetail({
   // and having Wall lead meant walls got drawn across a finished plan while
   // trying to reach a reading point on a phone.
   const [planTool, setPlanTool] = useState<WallPlanTool>('move')
+  const [fullPlan, setFullPlan] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const workspace = useRef<HTMLDivElement>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const invoiceScroll = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const panel = workspace.current
+    if (!fullPlan && invoiceScroll.current !== null) {
+      window.scrollTo({ top: invoiceScroll.current, behavior: 'instant' })
+      expandButton.current?.focus({ preventScroll: true })
+      invoiceScroll.current = null
+    }
+    if (!fullPlan || !panel) return
+    // Use the browser's top layer above the app navigation, including on
+    // phones without the Fullscreen API. Keep the same editor and drafts.
+    const previous = document.documentElement.style.overflow
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullPlan(false)
+    }
+    document.documentElement.style.overflow = 'hidden'
+    panel.showPopover?.()
+    panel.focus({ preventScroll: true })
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      document.documentElement.style.overflow = previous
+    }
+  }, [fullPlan])
   const [attachWall, setAttachWall] = useState<{ wallId: string; offsetFt: number } | null>(null)
   const [attachAreaId, setAttachAreaId] = useState('')
   const [attachRotated, setAttachRotated] = useState(false)
@@ -2114,8 +2145,37 @@ export function RestorationProjectDetail({
       {/* ── Floor plan ─────────────────────────────────────── */}
       {!closed ? (
         <Card className={SECTION_CARD}>
+          <div ref={workspace} popover={fullPlan ? 'manual' : undefined}
+            tabIndex={fullPlan ? -1 : undefined}
+            role={fullPlan ? 'region' : undefined} aria-label={fullPlan ? 'Full screen floor plan' : undefined}
+            className={fullPlan
+              ? 'bg-background text-foreground fixed inset-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
+              : 'contents'}>
+          {fullPlan && (
+            <div className="flex shrink-0 items-center justify-between gap-1 px-2 py-1">
+              <Button type="button" variant="outline" size="sm" className="h-10" aria-expanded={toolsOpen}
+                onClick={() => setToolsOpen(!toolsOpen)}>
+                <SlidersHorizontal className="size-4" /> Map tools
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => setFullPlan(false)}>
+                <Minimize className="size-4" /> Exit full screen
+              </Button>
+            </div>
+          )}
+          <div className={!fullPlan ? 'contents' : toolsOpen ? 'max-h-[42dvh] shrink-0 overflow-y-auto overscroll-contain p-2' : 'hidden'}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className={SECTION_TITLE}><Ruler className={SECTION_ICON} /> Floor plan</h2>
+            {!fullPlan && (
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className={SECTION_TITLE}><Ruler className={SECTION_ICON} /> Floor plan</h2>
+                <Button ref={expandButton} type="button" size="sm" variant="outline" onClick={() => {
+                  invoiceScroll.current = window.scrollY
+                  setToolsOpen(false)
+                  setFullPlan(true)
+                }}>
+                  <Maximize className="size-4" /> Full screen
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline"
                 title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
@@ -2124,7 +2184,7 @@ export function RestorationProjectDetail({
                 <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
               </Button>
               <Button type="button" size="sm" disabled={!!closetDraft || !planReady || mapSaving || attachingRoom || placingRoom}
-                onClick={startRoomPlacement}>
+                onClick={() => { setToolsOpen(false); startRoomPlacement() }}>
                 <Plus className="h-4 w-4" /> {hasAnchorWalls ? 'Attach room' : 'Add first room'}
               </Button>
               <Button type="button" size="sm" variant="outline" disabled={!!closetDraft || !planReady || mapSaving || placingRoom}
@@ -2197,11 +2257,10 @@ export function RestorationProjectDetail({
             </div>
           ) : null}
 
-          <div>
             {!placingRoom ? (
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <details open className="w-full">
-                  <summary className="cursor-pointer py-1 text-sm font-semibold">
+                <details key={String(fullPlan)} open className="w-full">
+                  <summary hidden={fullPlan} className="cursor-pointer py-1 text-sm font-semibold">
                     Map tools
                   </summary>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -2228,6 +2287,7 @@ export function RestorationProjectDetail({
                             resetAttachment()
                             if (value === 'closet') setRoomsOpen(false)
                             setPlanTool(value)
+                            if (value !== 'door' && value !== 'pin') setToolsOpen(false)
                             if (value !== 'pin') setArmedTool(null)
                           }}
                           className={`min-h-9 rounded px-2.5 py-1 text-sm ${
@@ -2481,6 +2541,8 @@ export function RestorationProjectDetail({
               </div>
             ) : null}
 
+          </div>
+          <div className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
             {attachMessage ? (
               <p
                 role={attachMessage.error ? 'alert' : 'status'}
@@ -2605,7 +2667,9 @@ export function RestorationProjectDetail({
                 }}
               />
             ) : null}
+          </div>
             <WallPlan
+              fullScreen={fullPlan}
               closetDraft={closetDraft}
               adjustCloset={adjustCloset}
               automaticDoor={automaticDoor}
@@ -2836,7 +2900,7 @@ export function RestorationProjectDetail({
                 )
               }}
             />
-            {activeVisitId && !financiallyLocked && ['move','pin'].includes(planTool) && !armedTool &&
+            {!fullPlan && activeVisitId && !financiallyLocked && ['move','pin'].includes(planTool) && !armedTool &&
               planPins.some(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null)) ? (
               <p className="mt-2 text-xs font-medium text-sky-700 dark:text-sky-300">
                 Drag an icon onto the map or tap it, then tap a spot. These units are already on the job.
@@ -2848,7 +2912,7 @@ export function RestorationProjectDetail({
                 {attachingRoom ? 'Saving…' : `Attach ${placementName}`}
               </Button>
             ) : null}
-            <p className="text-muted-foreground mt-1 text-xs">
+            <p hidden={fullPlan} className="text-muted-foreground mt-1 text-xs">
               {['attach', 'pivot', 'detach', 'closet'].includes(planTool) ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'

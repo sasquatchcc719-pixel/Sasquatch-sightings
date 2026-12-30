@@ -52,9 +52,12 @@ function pointer(
   type: 'pointerdown' | 'pointermove' | 'pointerup',
   clientX: number,
   clientY: number,
+  pointerType = 'mouse',
+  pointerId = 1,
 ) {
   const event = new MouseEvent(type, { bubbles: true, clientX, clientY })
-  Object.defineProperty(event, 'pointerId', { value: 1 })
+  Object.defineProperty(event, 'pointerId', { value: pointerId })
+  Object.defineProperty(event, 'pointerType', { value: pointerType })
   fireEvent(node, event)
 }
 
@@ -256,6 +259,42 @@ describe('off-map equipment', () => {
     expect(onMovePin).toHaveBeenCalledTimes(1)
     expect(onMovePin).toHaveBeenCalledWith('first', 10, 3)
     expect(onDropPin).not.toHaveBeenCalled()
+  })
+  it.each([
+    { name: /Air mover.*2 left/, id: 'first' },
+    { name: /^Air mover$/, id: 'mapped' },
+  ])('saves the raised touch preview for $id at its visible center', ({ name, id }) => {
+    const onMovePin = vi.fn()
+    const { container } = renderPlan({ tool: 'move', pins, onMovePin })
+    const unit = screen.getByRole('button', { name })
+    pointer(unit, 'pointerdown', 560, 75, 'touch')
+    pointer(unit, 'pointermove', 300, 204, 'touch')
+    const preview = container.querySelector<HTMLElement>('[data-equipment-preview]')!
+    expect(preview.style.left).toBe('300px')
+    expect(preview.style.top).toBe('150px')
+    expect(preview.querySelector('svg')).toBeTruthy()
+    expect(onMovePin).not.toHaveBeenCalled()
+    pointer(unit, 'pointerup', 300, 204, 'touch')
+    expect(onMovePin).toHaveBeenCalledWith(id, 10, 3)
+    expect(onMovePin).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-equipment-preview]')).toBeNull()
+  })
+  it('keeps the pinch midpoint anchored and restores the view with Fit', () => {
+    const onMovePin = vi.fn()
+    renderPlan({ tool: 'move', pins, onMovePin, fullScreen: true })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    const unit = screen.getByRole('button', { name: 'Air mover' })
+    const start = parseFloat(unit.style.left)
+    pointer(canvas, 'pointerdown', 160, 150, 'touch', 1)
+    pointer(canvas, 'pointerdown', 240, 150, 'touch', 2)
+    pointer(canvas, 'pointermove', 120, 150, 'touch', 1)
+    pointer(canvas, 'pointermove', 280, 150, 'touch', 2)
+    pointer(canvas, 'pointerup', 120, 150, 'touch', 1)
+    pointer(canvas, 'pointerup', 280, 150, 'touch', 2)
+    expect(parseFloat(unit.style.left)).toBeCloseTo(200 + 2 * (start - 200))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }))
+    expect(parseFloat(unit.style.left)).toBeCloseTo(start)
+    expect(onMovePin).not.toHaveBeenCalled()
   })
   it('supports tap to position a room-assigned unit and canceling a selection', () => {
     const onMovePin = vi.fn()

@@ -1,7 +1,8 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
-import { OffMapEquipment } from './off-map-equipment'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Minus, Plus, Scan } from 'lucide-react'
+import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
 import {
   centeredOpening, closetCorners, closetEdges, closetFromDiagonal, closetWalls, exposedClosetRuns,
@@ -71,6 +72,7 @@ export type PlanPin = {
 export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach' | 'pivot' | 'detach' | 'closet'
 
 type Props = {
+  fullScreen?: boolean
   closets?: MappedCloset[]
   closetDraft?: MappedCloset | null
   adjustCloset?: boolean
@@ -115,9 +117,8 @@ type Props = {
   onMovePin?: (pinId: string, xFt: number, yFt: number) => void
 }
 
-const PADDING_FT = 4
-
 export function WallPlan({
+  fullScreen = false,
   closets = [],
   closetDraft,
   adjustCloset,
@@ -181,7 +182,20 @@ export function WallPlan({
     : undefined
   if (selectedUnit && !placing) setSelectedUnit(null)
   if (tool !== 'pivot' && pivotChoices.length) setPivotChoices([])
-  const [width, setWidth] = useState(0)
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const node = canvas.current!
+    function measure() {
+      const width = node.clientWidth
+      const height = fullScreen ? node.clientHeight : 0
+      setSize(old => old.width === width && old.height === height ? old : { width, height })
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [fullScreen])
   /**
    * Pan and zoom, in screen pixels and a plain multiplier.
    *
@@ -195,7 +209,7 @@ export function WallPlan({
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null)
   /** Live pointers, so two fingers can be told from one. */
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
-  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null)
+  const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null)
   const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
     null,
   )
@@ -221,20 +235,6 @@ export function WallPlan({
     wallId: string
     offsetFt: number
     grabFt: number
-    downX: number
-    downY: number
-    moved: boolean
-  } | null>(null)
-
-  /**
-   * An equipment pin being dragged. Same tap-versus-drag rule as the doors:
-   * decided by how far the finger travelled, not by how far the computed
-   * position moved.
-   */
-  const [pinDrag, setPinDrag] = useState<{
-    id: string
-    xFt: number
-    yFt: number
     downX: number
     downY: number
     moved: boolean
@@ -277,24 +277,42 @@ export function WallPlan({
     const xs = points.map((n) => n.x)
     const ys = points.map((n) => n.y)
     if (xs.length === 0) return { minX: 0, minY: 0, maxX: 30, maxY: 20 }
+    // Fit the actual rooms when expanded. The inline editor retains its
+    // original working area for adding walls.
+    if (fullScreen) return {
+      minX: Math.min(...xs), minY: Math.min(...ys),
+      maxX: Math.max(...xs), maxY: Math.max(...ys),
+    }
     return {
       minX: Math.min(...xs, 0),
       minY: Math.min(...ys, 0),
       maxX: Math.max(...xs, 20),
       maxY: Math.max(...ys, 15),
     }
-  }, [nodes, roomPreview])
+  }, [nodes, roomPreview, fullScreen])
 
-  const planWidthFt = bounds.maxX - bounds.minX + PADDING_FT * 2
-  const planHeightFt = bounds.maxY - bounds.minY + PADDING_FT * 2
-  const scale = width > 0 ? width / planWidthFt : 0
-  const heightPx = scale > 0 ? Math.max(240, planHeightFt * scale) : 240
+  const paddingFt = fullScreen ? 2 : 4
+  const planWidthFt = bounds.maxX - bounds.minX + paddingFt * 2
+  const planHeightFt = bounds.maxY - bounds.minY + paddingFt * 2
+  const scale = fullScreen && height
+    ? Math.min(width / planWidthFt, height / planHeightFt)
+    : width / planWidthFt
+  const heightPx = fullScreen ? height : Math.max(240, planHeightFt * scale)
+  const centerX = fullScreen ? (width - planWidthFt * scale) / 2 : 0
+  const centerY = fullScreen ? (heightPx - planHeightFt * scale) / 2 : 0
+
+  function fitPlan() {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+    setClosetFocus(null)
+  }
+  useLayoutEffect(fitPlan, [fullScreen])
 
   // Keep a small closet large enough to grab on a phone. Freeze the view
   // at its initial size so the drawing never shifts underneath a drag.
   const focus = closetDraft && closetFocus
   let zoom = mapZoom
-  let pan = mapPan
+  let pan = { x: mapPan.x + centerX, y: mapPan.y + centerY }
   if (focus && scale > 0) {
     const points = closetCorners(focus)
     const xs = points.map(p => p.x), ys = points.map(p => p.y)
@@ -306,34 +324,46 @@ export function WallPlan({
     if (pixelsPerFoot > scale * mapZoom * 1.1) {
       zoom = pixelsPerFoot / scale
       pan = {
-        x: width / 2 - ((xs[0] + xs[2]) / 2 - bounds.minX + PADDING_FT) * pixelsPerFoot,
-        y: heightPx / 2 - ((ys[0] + ys[2]) / 2 - bounds.minY + PADDING_FT) * pixelsPerFoot,
+        x: width / 2 - ((xs[0] + xs[2]) / 2 - bounds.minX + paddingFt) * pixelsPerFoot,
+        y: heightPx / 2 - ((ys[0] + ys[2]) / 2 - bounds.minY + paddingFt) * pixelsPerFoot,
       }
     }
+  }
+
+  // Keep the same point of the plan under the pinch midpoint as the fingers
+  // spread and move. The zoom buttons use the center of the viewport.
+  function zoomAt(next: number, anchor?: { x: number; y: number }, x = width / 2, y = heightPx / 2) {
+    const target = Math.max(0.5, Math.min(6, next))
+    setPan({
+      x: x - (anchor?.x ?? (x - pan.x) / zoom) * target - centerX,
+      y: y - (anchor?.y ?? (y - pan.y) / zoom) * target - centerY,
+    })
+    setZoom(target)
   }
 
   /** Screen pixels -> plan feet, through the pan and zoom. */
   const toPlan = (clientX: number, clientY: number, rect: DOMRect) => ({
     xFt:
-      (clientX - rect.left - pan.x) / (scale * zoom || 1) + bounds.minX - PADDING_FT,
+      (clientX - rect.left - pan.x) / (scale * zoom || 1) + bounds.minX - paddingFt,
     yFt:
-      (clientY - rect.top - pan.y) / (scale * zoom || 1) + bounds.minY - PADDING_FT,
+      (clientY - rect.top - pan.y) / (scale * zoom || 1) + bounds.minY - paddingFt,
   })
 
   const toScreen = (xFt: number, yFt: number) => ({
-    left: (xFt - bounds.minX + PADDING_FT) * scale * zoom + pan.x,
-    top: (yFt - bounds.minY + PADDING_FT) * scale * zoom + pan.y,
+    left: (xFt - bounds.minX + paddingFt) * scale * zoom + pan.x,
+    top: (yFt - bounds.minY + paddingFt) * scale * zoom + pan.y,
   })
 
   function placeExisting(id: string, clientX: number, clientY: number) {
     const rect = canvas.current?.getBoundingClientRect()
     if (positionSaving || !rect || !scale || clientX < rect.left || clientX >= rect.right ||
       clientY < rect.top || clientY >= rect.bottom) return
-    if (document.elementFromPoint?.(clientX, clientY)?.closest('[data-equipment-tray]')) return
-    const { xFt, yFt } = toPlan(clientX, clientY, rect)
+    const { xFt, yFt } = toPlan(clientX - canvas.current!.clientLeft, clientY - canvas.current!.clientTop, rect)
     setSelectedUnit(null)
     onMovePin?.(id, roundFeet(xFt), roundFeet(yFt))
   }
+
+  const equipmentDrag = useEquipmentDrag(canvas, placeExisting, positionSaving, visitId)
 
   const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
   const activeCloset = closetDrag?.preview ?? closetDraft
@@ -382,10 +412,7 @@ export function WallPlan({
       aria-label="Floor plan canvas"
       aria-busy={saving}
       inert={saving}
-      ref={(node) => {
-        canvas.current = node
-        if (node && node.clientWidth !== width) setWidth(node.clientWidth)
-      }}
+      ref={canvas}
       className={`border-border/60 relative touch-none overflow-hidden rounded-lg border bg-slate-50 select-none dark:bg-slate-900 ${
         ['wall', 'door', 'attach', 'closet', 'pivot', 'detach'].includes(tool) || armedPin || placing
           ? 'cursor-crosshair'
@@ -393,7 +420,7 @@ export function WallPlan({
             ? 'cursor-move'
             : ''
       }`}
-      style={{ height: heightPx }}
+      style={fullScreen ? { flex: 1, minHeight: 0 } : { height: heightPx }}
       onKeyDown={event => { if (event.key === 'Escape') setSelectedUnit(null) }}
       onPointerDown={(event) => {
         if (scale <= 0 || placing) return
@@ -413,14 +440,16 @@ export function WallPlan({
             pinchRef.current = {
               distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
               zoom,
+              x: ((points[0].x + points[1].x) / 2 - rect.left - pan.x) / zoom,
+              y: ((points[0].y + points[1].y) / 2 - rect.top - pan.y) / zoom,
             }
             panStartRef.current = null
           } else if (points.length === 1) {
             panStartRef.current = {
               x: event.clientX,
               y: event.clientY,
-              panX: pan.x,
-              panY: pan.y,
+              panX: mapPan.x,
+              panY: mapPan.y,
             }
           }
           return
@@ -491,11 +520,11 @@ export function WallPlan({
               points[0].y - points[1].y,
             )
             if (pinchRef.current.distance > 0) {
-              const next = Math.max(
-                0.5,
-                Math.min(6, (pinchRef.current.zoom * distance) / pinchRef.current.distance),
-              )
-              setZoom(next)
+              const rect = event.currentTarget.getBoundingClientRect()
+              const start = pinchRef.current
+              zoomAt(start.zoom * distance / start.distance, start,
+                (points[0].x + points[1].x) / 2 - rect.left,
+                (points[0].y + points[1].y) / 2 - rect.top)
             }
             return
           }
@@ -1258,9 +1287,7 @@ export function WallPlan({
         ? pins
             .filter((pin) => pin.xFt != null && pin.yFt != null && !pin.removed)
             .map((pin) => {
-              const live =
-                pinDrag?.id === pin.id ? { xFt: pinDrag.xFt, yFt: pinDrag.yFt } : pin
-              const screen = toScreen(live.xFt ?? 0, live.yFt ?? 0)
+              const screen = toScreen(pin.xFt ?? 0, pin.yFt ?? 0)
               const draggable = pin.kind === 'equipment' && Boolean(onMovePin)
               return (
                 <button
@@ -1269,49 +1296,11 @@ export function WallPlan({
                   title={draggable ? `${pin.label} — drag to move it` : pin.label}
                   aria-label={pin.label}
                   disabled={!pinsActive || Boolean(placing) || (draggable && positionSaving)}
-                  onPointerDown={(event) => {
+                  {...(draggable
+                    ? equipmentDrag.handlers(pin)
+                    : { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() })}
+                  onClick={event => {
                     event.stopPropagation()
-                    if (!draggable) return
-                    try {
-                      event.currentTarget.setPointerCapture(event.pointerId)
-                    } catch {
-                      // Capture is a nicety; it must never abandon the tap.
-                    }
-                    setPinDrag({
-                      id: pin.id,
-                      xFt: pin.xFt ?? 0,
-                      yFt: pin.yFt ?? 0,
-                      downX: event.clientX,
-                      downY: event.clientY,
-                      moved: false,
-                    })
-                  }}
-                  onPointerMove={(event) => {
-                    if (pinDrag?.id !== pin.id) return
-                    const travel = Math.hypot(
-                      event.clientX - pinDrag.downX,
-                      event.clientY - pinDrag.downY,
-                    )
-                    if (!pinDrag.moved && travel < TAP_SLOP_PX) return
-                    const rect = event.currentTarget.parentElement?.getBoundingClientRect()
-                    if (!rect) return
-                    const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
-                    setPinDrag({ ...pinDrag, moved: true, xFt, yFt })
-                  }}
-                  onPointerCancel={() => setPinDrag(null)}
-                  onPointerUp={(event) => {
-                    if (pinDrag?.id !== pin.id) return
-                    try {
-                      event.currentTarget.releasePointerCapture(event.pointerId)
-                    } catch {
-                      // Already released.
-                    }
-                    if (pinDrag.moved) placeExisting(pin.id, event.clientX, event.clientY)
-                    setPinDrag(null)
-                  }}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    if (pinDrag?.moved) return
                     onPinClick?.(pin)
                   }}
                   className={`absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center border-2 font-bold text-white shadow ${
@@ -1327,7 +1316,7 @@ export function WallPlan({
                       ? `bg-sky-600 ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`
                       : BAND_PIN_CLASS[pin.band ?? 'unknown']
                   } ${!pinsActive || placing ? 'pointer-events-none' : ''}`}
-                  style={{ left: screen.left, top: screen.top }}
+                  style={{ left: screen.left, top: screen.top, opacity: equipmentDrag.preview?.pin.id === pin.id ? 0 : 1 }}
                 >
                   {pin.kind === 'equipment' ? (pin.glyph ?? '◈') : (pin.value ?? '?')}
                 </button>
@@ -1335,16 +1324,29 @@ export function WallPlan({
             })
         : null}
 
+      {fullScreen && !closetDraft && !placing && (
+        <div data-map-zoom role="group" aria-label="Map zoom"
+          className="bg-background/95 absolute bottom-2 left-2 z-10 flex rounded-lg border shadow-lg"
+          onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+          <button type="button" className="grid size-11 place-items-center" aria-label="Zoom out"
+            onClick={() => zoomAt(zoom / 1.3)}><Minus className="size-5" /></button>
+          <button type="button" className="flex items-center gap-1 border-x px-3 text-sm font-medium"
+            onClick={fitPlan}><Scan className="size-4" /> Fit</button>
+          <button type="button" className="grid size-11 place-items-center" aria-label="Zoom in"
+            onClick={() => zoomAt(zoom * 1.3)}><Plus className="size-5" /></button>
+        </div>
+      )}
       {offMap.length > 0 && (
         <OffMapEquipment
           key={visitId}
           pins={offMap}
           selected={placing?.id}
           onSelect={id => setSelectedUnit(id ? { id, visitId } : null)}
-          onDrop={placeExisting}
+          handlers={equipmentDrag.handlers}
           disabled={positionSaving || Boolean(saving)}
         />
       )}
+      {equipmentDrag.preview && <EquipmentPreview {...equipmentDrag.preview} />}
       {placing && (
         <span role="status" className="pointer-events-none absolute bottom-1 left-1 max-w-[65%] rounded bg-sky-700 px-2 py-1 text-xs text-white">
           Tap the map to position {placing.label.toLowerCase()}. Tap the icon again to cancel.
