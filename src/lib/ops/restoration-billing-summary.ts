@@ -1,4 +1,5 @@
 export type BillingWorkLine = {
+  mapRoomIds?: string[]
   id: string
   description: string
   appointmentDate: string
@@ -36,6 +37,7 @@ type VisitInput = {
     name_snapshot: string
     quantity: number
     pricing_unit_snapshot: string | null
+    map_room_ids?: string[] | null
     unit_price: number
     line_total: number
   }>
@@ -75,6 +77,7 @@ export function buildRestorationBillingSummary(input: {
   const work = input.visits.flatMap((visit) =>
     visit.ops_appointment_line_items.map((line) => ({
       id: line.id,
+      ...(line.map_room_ids ? { mapRoomIds: line.map_room_ids } : {}),
       description: line.name_snapshot,
       appointmentDate: visit.appointment_date,
       visitType: visit.visit_type,

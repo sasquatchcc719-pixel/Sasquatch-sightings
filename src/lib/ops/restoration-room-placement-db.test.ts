@@ -343,6 +343,35 @@ it('atomically places and repositions only the bathroom, preserving other walls 
     ])
     const placed = await read()
     expect(placed.walls.length).toBe(prior.walls.length + 4)
+    // Exercise the same plan RPC used by the editor, including its undo stack.
+    await db.exec(`
+      alter table restoration_projects add status text default 'active', add invoice_id uuid,
+        add billing_status text default 'not_ready', add estimate_signed_at timestamptz, add final_report_frozen_at timestamptz;
+      create table ops_appointments(id uuid primary key, restoration_project_id uuid, kind text, status text);
+      create table ops_appointment_line_items(appointment_id uuid, restoration_catalog_code text,
+        pricing_unit_snapshot text, quantity numeric, unit_price numeric, line_total numeric, excluded_at timestamptz);
+      create table restoration_estimate_lines(project_id uuid, restoration_catalog_code text,
+        unit text, quantity numeric, unit_price numeric, line_total numeric, units numeric, days numeric);
+      insert into ops_appointments values ('${project}','${project}','restoration','completed');
+    `)
+    await db.exec(readFileSync(new URL(
+      '../../../supabase/migrations/20261230210454_restoration_map_quantities.sql', import.meta.url,
+    ), 'utf8'))
+    await db.exec(`
+      insert into ops_appointment_line_items values ('${project}','PAD','SF',12,2,24,null,'{${newArea}}');
+      insert into restoration_estimate_lines values ('${project}','BASE','LF',14,3,42,null,null,'{${newArea}}');
+    `)
+    const amounts = async () => (await db.query(`
+      select i.line_total::float as pad, e.line_total::float as base
+        from ops_appointment_line_items i cross join restoration_estimate_lines e
+    `)).rows[0]
+    const wider = await savePlan(placed, {
+      type: 'move',
+      moves: placed.nodes.filter(n => n.x === 34).map(n => ({ id: n.id, x: 36, y: n.y })),
+    })
+    expect(await amounts()).toEqual({ pad: 36, base: 54 })
+    expect(await savePlan(wider, { type: 'undo' })).toEqual(placed)
+    expect(await amounts()).toEqual({ pad: 24, base: 42 })
     const opening = { side: 1, offsetFt: 0.5, widthFt: 2 }
     const withCloset = await savePlan(placed, {
       type: 'closet',

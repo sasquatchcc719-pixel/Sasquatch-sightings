@@ -40,6 +40,12 @@ export async function POST(
       return NextResponse.json({ error: 'project_not_active' }, { status: 409 })
     }
 
+    if (body.area_id != null) {
+      const { data: room } = await supabase.from('restoration_areas')
+        .select('id').eq('project_id', id).eq('id', body.area_id).maybeSingle()
+      if (!room) return NextResponse.json({ error: 'Check the equipment room.' }, { status: 400 })
+    }
+
     /**
      * The DAY it was set down, taken from the visit being worked — not from the
      * clock. Equipment is entered after the fact as often as not, and billing

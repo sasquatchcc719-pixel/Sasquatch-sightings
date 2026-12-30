@@ -86,3 +86,11 @@ describe('a move entered after the fact', () => {
     expect(dayBefore).toMatchObject({ x: 4, y: 4 })
   })
 })
+
+it('keeps room-only assignments on their own visit and carries them forward',()=>{
+  const placed={...fan,area_id:'bed',map_x:null,map_y:null}
+  const assigned=[{...positions[0],area_id:'bath',map_x:null,map_y:null}]
+  const room=(day:string)=>positionForVisit(placed,assigned,{id:null,appointment_date:day}).areaId
+  expect(room('2026-08-29')).toBe('bed')
+  expect(room('2026-09-01')).toBe('bath')
+})

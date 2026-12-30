@@ -36,7 +36,7 @@ export async function GET(
          completed_at, on_my_way_at, arrived_at, assigned_staff_user_id, internal_notes,
          restoration_visit_note,
          ops_appointment_line_items (
-           id, name_snapshot, quantity, unit_price, line_total,
+           id, name_snapshot, quantity, unit_price, line_total, map_room_ids,
            restoration_catalog_code, pricing_unit_snapshot
          )`,
       )
@@ -77,7 +77,8 @@ export async function GET(
           'id, catalog_code, label, placed_at, removed_at, placed_on, removed_on, area_id, map_x, map_y',
         )
         .eq('project_id', id)
-        .order('placed_at'),
+        .order('placed_at')
+        .order('id'),
       supabase
         .from('restoration_area_openings')
         .select(
@@ -95,7 +96,7 @@ export async function GET(
       supabase
         .from('restoration_estimate_lines')
         .select(
-          'id, name_snapshot, quantity, units, days, unit_price, line_total, unit, restoration_catalog_code',
+          'id, name_snapshot, quantity, map_room_ids, units, days, unit_price, line_total, unit, restoration_catalog_code',
         )
         .eq('project_id', id)
         .order('sort_order')
@@ -103,7 +104,7 @@ export async function GET(
       supabase
         .from('restoration_areas')
         .select(
-          'id, name, floor_sqft, affected_sqft, wall_linear_ft, ceiling_height_ft, affected_wall_ceiling_sqft, insets_offsets, geometry, plan_x, plan_y, points, updated_at',
+          'id, name, floor_sqft, plan_perimeter_ft, affected_sqft, wall_linear_ft, ceiling_height_ft, affected_wall_ceiling_sqft, insets_offsets, geometry, plan_x, plan_y, points, updated_at',
         )
         .eq('project_id', id)
         .order('sort_order')
@@ -153,7 +154,7 @@ export async function GET(
       supabase
         .from('restoration_equipment_positions')
         .select(
-          'placement_id, appointment_id, map_x, map_y, moved_at, ops_appointments(appointment_date)',
+          'placement_id, appointment_id, area_id, map_x, map_y, moved_at, ops_appointments(appointment_date)',
         )
         .in(
           'placement_id',
@@ -198,6 +199,7 @@ export async function GET(
         return {
           placement_id: row.placement_id,
           appointment_id: row.appointment_id,
+          area_id: row.area_id,
           map_x: row.map_x,
           map_y: row.map_y,
           moved_at: row.moved_at,

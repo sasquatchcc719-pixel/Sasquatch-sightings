@@ -1,3 +1,5 @@
+import { isDailyBilled } from '@/lib/ops/restoration-daily-billing'
+import { roomSelection } from '@/lib/ops/restoration-room-selection'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -23,7 +25,7 @@ export async function POST(
     const supabase = createAdminClient()
     const body = await request.json()
 
-    const requested: Array<{ concept_code: string; quantity?: number | null }> =
+    const requested: Array<{ concept_code: string; map_room_ids?: string[] | null; quantity?: number | null }> =
       Array.isArray(body.lines) ? body.lines : []
     if (requested.length === 0) {
       return NextResponse.json({ error: 'lines is required' }, { status: 400 })
@@ -68,7 +70,12 @@ export async function POST(
       }
       const quantity = Number(line.quantity ?? 1)
       const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1
+      const rooms = roomSelection.safeParse(line.map_room_ids)
+      if (!rooms.success || (rooms.data && isDailyBilled(hit.description, hit.unit))) {
+        return NextResponse.json({ error: 'Check the rooms selected for this item.' }, { status: 400 })
+      }
       rows.push({
+        map_room_ids: rooms.data ?? null,
         appointment_id: appointmentId,
         // name_snapshot deliberately matches the QuickBooks item name so the
         // existing name-based Product/Service resolution finds the right item.
@@ -92,6 +99,7 @@ export async function POST(
       .insert(rows)
       .select('id, name_snapshot, quantity, unit_price, line_total, restoration_catalog_code, pricing_unit_snapshot')
 
+    if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
     if (error) throw error
     return NextResponse.json({ lines: inserted ?? [], rejected })
   } catch (e) {

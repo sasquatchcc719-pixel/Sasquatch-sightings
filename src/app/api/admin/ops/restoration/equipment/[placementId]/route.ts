@@ -35,16 +35,21 @@ export async function PUT(
 
     const mapX = body.map_x == null ? null : Number(body.map_x)
     const mapY = body.map_y == null ? null : Number(body.map_y)
-    if (
-      mapX == null ||
-      mapY == null ||
-      !Number.isFinite(mapX) ||
-      !Number.isFinite(mapY)
-    ) {
-      return NextResponse.json(
-        { error: 'map_x and map_y are required' },
-        { status: 400 },
-      )
+    const assignRoom = 'area_id' in body && mapX == null && mapY == null
+    if (!assignRoom && (!Number.isFinite(mapX) || !Number.isFinite(mapY))) {
+      return NextResponse.json({ error: 'Choose a room or map position.' }, { status: 400 })
+    }
+
+    const { data: placement } = await supabase.from('restoration_equipment_placements')
+      .select('project_id').eq('id', placementId).maybeSingle()
+    if (!placement) return NextResponse.json({ error: 'Placement not found.' }, { status: 404 })
+    const { data: visit } = await supabase.from('ops_appointments').select('id')
+      .eq('id', appointmentId).eq('restoration_project_id', placement.project_id).maybeSingle()
+    if (!visit) return NextResponse.json({ error: 'Check the selected visit.' }, { status: 400 })
+    if (body.area_id != null) {
+      const { data: area } = await supabase.from('restoration_areas').select('id')
+        .eq('id', body.area_id).eq('project_id', placement.project_id).maybeSingle()
+      if (!area) return NextResponse.json({ error: 'Check the equipment room.' }, { status: 400 })
     }
 
     const { data, error } = await supabase

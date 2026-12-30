@@ -1,3 +1,4 @@
+import { roomSelection } from '@/lib/ops/restoration-room-selection'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -32,6 +33,7 @@ export async function POST(
 
     const requested: Array<{
       concept_code: string
+      map_room_ids?: string[] | null
       quantity?: number | null
       units?: number | null
       days?: number | null
@@ -76,7 +78,12 @@ export async function POST(
       const days = daily ? positive(line.days) ?? 1 : null
       const quantity = units != null ? units * (days ?? 1) : positive(line.quantity) ?? 1
 
+      const rooms = roomSelection.safeParse(line.map_room_ids)
+      if (!rooms.success || (rooms.data && daily)) {
+        return NextResponse.json({ error: 'Check the rooms selected for this item.' }, { status: 400 })
+      }
       rows.push({
+        map_room_ids: rooms.data ?? null,
         project_id: id,
         restoration_catalog_code: hit.code,
         name_snapshot: `${hit.code} - ${hit.description}`,
@@ -100,6 +107,7 @@ export async function POST(
         'id, name_snapshot, quantity, units, days, unit_price, line_total, unit, restoration_catalog_code',
       )
 
+    if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
     if (error) throw error
     return NextResponse.json({ lines: data ?? [], rejected })
   } catch (e) {
@@ -127,7 +135,7 @@ export async function PUT(
     const { data: lines } = await supabase
       .from('restoration_estimate_lines')
       .select(
-        'restoration_catalog_code, name_snapshot, quantity, units, unit_price, line_total, unit',
+        'restoration_catalog_code, name_snapshot, quantity, map_room_ids, units, unit_price, line_total, unit',
       )
       .eq('project_id', id)
       .order('sort_order')
@@ -151,6 +159,7 @@ export async function PUT(
           .from('ops_appointments')
           .select('id')
           .eq('id', targetVisitId)
+          .eq('restoration_project_id', id)
           .maybeSingle()
       : await supabase
           .from('ops_appointments')
@@ -233,12 +242,14 @@ export async function PUT(
           unit_price: line.unit_price,
           line_total: line.line_total,
           pricing_unit_snapshot: line.unit,
+          map_room_ids: line.map_room_ids,
           duration_minutes: 0,
           buffer_minutes: 0,
         })),
       )
       .select('id')
 
+    if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
     if (error) throw error
 
     await supabase

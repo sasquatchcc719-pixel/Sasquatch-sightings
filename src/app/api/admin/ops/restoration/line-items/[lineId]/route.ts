@@ -1,3 +1,4 @@
+import { roomSelection } from '@/lib/ops/restoration-room-selection'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -15,9 +16,13 @@ export async function PATCH(
     const { lineId } = await params
     const supabase = createAdminClient()
     const body = await request.json()
+    const rooms = roomSelection.safeParse(body.map_room_ids)
+    if (!rooms.success || (rooms.data && body.quantity != null)) {
+      return NextResponse.json({ error: 'Check the rooms selected for this item.' }, { status: 400 })
+    }
 
     const quantity = Number(body.quantity)
-    if (!Number.isFinite(quantity) || quantity <= 0) {
+    if (!rooms.data && (!Number.isFinite(quantity) || quantity <= 0)) {
       return NextResponse.json(
         { error: 'quantity must be greater than zero' },
         { status: 400 },
@@ -34,7 +39,8 @@ export async function PATCH(
 
     const { data: updated, error } = await supabase
       .from('ops_appointment_line_items')
-      .update({
+      .update(rooms.data ? { map_room_ids: rooms.data } : {
+        map_room_ids: null,
         quantity,
         line_total: round2(quantity * Number(line.unit_price)),
       })
@@ -42,6 +48,7 @@ export async function PATCH(
       .select('id, quantity, unit_price, line_total')
       .single()
 
+    if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
     if (error) throw error
     return NextResponse.json({ line: updated })
   } catch (e) {

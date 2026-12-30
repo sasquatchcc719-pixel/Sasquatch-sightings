@@ -1,6 +1,11 @@
 'use client'
 
 import { useState } from 'react'
+import { MapQuantityPicker } from './map-quantity-picker'
+import {
+  roomQuantity,
+  type MeasuredRoom,
+} from '@/lib/ops/restoration-map-quantity'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,6 +33,9 @@ export function LineCandidateRow({
   unit,
   unitPrice,
   defaultQuantity,
+  rooms = [],
+  initialRoomIds,
+  onDraft,
   billable = true,
   daily = false,
   defaultDays = 1,
@@ -38,7 +46,10 @@ export function LineCandidateRow({
   label: string
   unit: string
   unitPrice: number
-  defaultQuantity: number
+  defaultQuantity: number | null
+  rooms?: MeasuredRoom[]
+  initialRoomIds?: string[] | null
+  onDraft?: (quantity: number, ids: string[] | null) => void
   billable?: boolean
   /** Priced per 24-hour period — ask for units and days, not a quantity. */
   daily?: boolean
@@ -46,10 +57,17 @@ export function LineCandidateRow({
   onAdd: (
     quantity: number,
     parts?: { units: number; days: number },
+    roomIds?: string[] | null,
   ) => void | Promise<void>
   onDismiss?: () => void
 }) {
-  const [quantity, setQuantity] = useState(String(defaultQuantity))
+  const [manual, setManual] = useState(String(defaultQuantity ?? 1))
+  const [choice, setChoice] = useState(initialRoomIds)
+  const ids =
+    !daily && rooms.length && choice === undefined && defaultQuantity == null
+      ? rooms.map((r) => r.id)
+      : (choice ?? null)
+  const quantity = ids ? String(roomQuantity(rooms, ids)) : manual
   const [days, setDays] = useState(String(defaultDays))
 
   const units = Number(quantity)
@@ -60,11 +78,11 @@ export function LineCandidateRow({
 
   const submit = () => {
     if (!valid) return
-    void onAdd(total, daily ? { units, days: dayCount } : undefined)
+    void onAdd(total, daily ? { units, days: dayCount } : undefined, ids)
   }
 
   return (
-    <div className="hover:bg-muted/40 border-border/60 flex items-center gap-2 border-t px-3 py-2.5 text-sm first:border-t-0">
+    <div className="hover:bg-muted/40 border-border/60 flex flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-2.5 text-sm first:border-t-0">
       <span className="min-w-0 flex-1">
         <span className="leading-snug">
           <code className="font-mono text-xs tracking-tight text-sky-600 dark:text-sky-400">
@@ -82,14 +100,18 @@ export function LineCandidateRow({
         </span>
       </span>
       <Input
-        className="h-9 w-16 text-right"
+        className="h-9 w-20 text-right"
         type="number"
         step="any"
         min={0}
         placeholder={daily ? 'how many' : unit}
         aria-label={daily ? `How many for ${label}` : `Quantity for ${label}`}
         value={quantity}
-        onChange={(e) => setQuantity(e.target.value)}
+        onChange={(e) => {
+          setChoice(null)
+          setManual(e.target.value)
+          onDraft?.(Number(e.target.value), null)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') submit()
         }}
@@ -112,14 +134,37 @@ export function LineCandidateRow({
           <span className="text-muted-foreground text-xs">days</span>
         </>
       ) : null}
-      <Button size="sm" className={ACTION_BUTTON} disabled={!valid} onClick={submit}>
+      <Button
+        size="sm"
+        className={ACTION_BUTTON}
+        disabled={!valid}
+        onClick={submit}
+      >
         Add
       </Button>
       {onDismiss ? (
-        <button type="button" aria-label={`Dismiss ${label}`} onClick={onDismiss}>
+        <button
+          type="button"
+          aria-label={`Dismiss ${label}`}
+          onClick={onDismiss}
+        >
           <Trash2 className="text-muted-foreground h-4 w-4" />
         </button>
       ) : null}
+      {!daily && (
+        <MapQuantityPicker
+          label={label}
+          rooms={rooms}
+          ids={ids}
+          unit={unit}
+          onChange={(next) => {
+            const value = next ? roomQuantity(rooms, next) : units
+            setChoice(next)
+            if (!next) setManual(String(value || ''))
+            onDraft?.(value, next)
+          }}
+        />
+      )}
     </div>
   )
 }

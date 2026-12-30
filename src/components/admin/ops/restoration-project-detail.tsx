@@ -51,7 +51,7 @@ import {
 import type { PlanAction, PlanSnapshot } from '@/lib/ops/restoration-plan-edits'
 import { ClosetEditor } from '@/components/ops/closet-editor'
 import { loopAreaSqft, resolveWalls } from '@/lib/ops/restoration-walls'
-import { outline, measureOutline, type MappedCloset } from '@/lib/ops/restoration-plan-geometry'
+import { roomAt, outline, measureOutline, type MappedCloset } from '@/lib/ops/restoration-plan-geometry'
 import type {
   PlanNode,
   PlanWall,
@@ -70,6 +70,8 @@ import {
   type RoomMeasurements,
 } from '@/components/ops/restoration-room-editor'
 import { CustomerContact } from '@/components/ops/customer-contact'
+import { MapQuantityPicker, SavedQuantity } from '@/components/ops/map-quantity-picker'
+import { measuredRooms, roomQuantity, roomLabel, type RoomSelection } from '@/lib/ops/restoration-map-quantity'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits } from '@/lib/ops/restoration-daily-billing'
 import {
@@ -93,7 +95,7 @@ import {
   readingForVisit,
   visitIsFuture,
 } from '@/lib/ops/restoration-visit-scope'
-import { positionForVisit } from '@/lib/ops/restoration-equipment-position'
+import { positionForVisit, unitsByRoom } from '@/lib/ops/restoration-equipment-position'
 import { LOSS_SOURCES } from '@/lib/ops/restoration-loss-sources'
 import { noteTextFor, noteIsDirty } from '@/lib/ops/restoration-note-scope'
 import {
@@ -116,7 +118,7 @@ import { deleteRestorationChargeAndRefresh } from '@/lib/ops/restoration-charge-
  * are fifteen minutes of work and a drive, done one-handed on a phone.
  */
 
-type Line = {
+type Line = RoomSelection & {
   id: string
   name_snapshot: string
   quantity: number
@@ -211,6 +213,7 @@ type Detail = {
     map_y: number | null
   }>
   equipment_positions: Array<{
+    area_id: string | null
     placement_id: string
     appointment_id: string
     map_x: number | null
@@ -228,7 +231,7 @@ type Detail = {
   }>
   reading_points: ReadingPoint[]
   air_readings: AirReading[]
-  estimate_lines: Array<{
+  estimate_lines: Array<RoomSelection & {
     id: string
     name_snapshot: string
     quantity: number
@@ -242,6 +245,7 @@ type Detail = {
     id: string
     name: string
     floor_sqft: number | null
+    plan_perimeter_ft: number | null
     affected_sqft: number | null
     wall_linear_ft: number | null
     ceiling_height_ft: number | null
@@ -295,7 +299,7 @@ type CatalogItem = {
   group: string
 }
 
-type ParsedLine = {
+type ParsedLine = RoomSelection & {
   conceptCode: string
   label: string
   code: string
@@ -443,6 +447,7 @@ export function RestorationProjectDetail({
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(
     null,
   )
+  const [placeRoom, setPlaceRoom] = useState('')
   const [placeCount, setPlaceCount] = useState('1')
   const [recordedAmount, setRecordedAmount] = useState('')
   const [recordedMethod, setRecordedMethod] = useState('square_other')
@@ -775,8 +780,9 @@ export function RestorationProjectDetail({
     )
   }, [ledger, detail?.equipment_billing])
 
-  const planPins = useMemo<PlanPin[]>(() => {
-    const pins: PlanPin[] = []
+  const equipmentLocations = useMemo(() => {
+    const positions = new Map<string, ReturnType<typeof positionForVisit>>()
+    const rooms = new Map<string, string | null>()
     for (const placement of detail?.equipment ?? []) {
       // Where this unit stood on the visit being viewed. Unlike a reading, a
       // fan nobody moved is still where it was, so an unmoved visit inherits
@@ -789,6 +795,19 @@ export function RestorationProjectDetail({
           appointment_date: activeVisitDate,
         },
       )
+      positions.set(placement.id, at)
+      const areaId = at.x != null && at.y != null
+        ? roomAt(planData.nodes, planData.walls, { x: at.x, y: at.y })
+        : at.areaId
+      rooms.set(placement.id, areaId ?? null)
+    }
+    return { positions, rooms }
+  }, [detail, activeVisitId, activeVisitDate, planData])
+
+  const planPins = useMemo<PlanPin[]>(() => {
+    const pins: PlanPin[] = []
+    for (const placement of detail?.equipment ?? []) {
+      const at = equipmentLocations.positions.get(placement.id)!
       pins.push({
         id: placement.id,
         kind: 'equipment',
@@ -827,7 +846,7 @@ export function RestorationProjectDetail({
       })
     }
     return pins
-  }, [detail, activeVisitId, activeVisitDate])
+  }, [detail, activeVisitId, equipmentLocations])
 
   const selectedPoint = useMemo(
     () => detail?.reading_points.find((p) => p.id === selectedPointId) ?? null,
@@ -882,16 +901,13 @@ export function RestorationProjectDetail({
     return map
   }, [catalog])
 
-  const totalPerimeterFt = useMemo(
-    () =>
-      Math.round(
-        (detail?.areas ?? []).reduce(
-          (sum, a) => sum + Number(a.wall_linear_ft ?? 0),
-          0,
-        ) * 100,
-      ) / 100,
-    [detail],
-  )
+  const measured = useMemo(() => ({
+    SF: measuredRooms(detail?.areas ?? [], 'SF'),
+    LF: measuredRooms(detail?.areas ?? [], 'LF'),
+  }), [detail?.areas])
+  function roomsFor(unit: string | null) {
+    return unit === 'SF' || unit === 'LF' ? measured[unit] : []
+  }
 
   async function call(url: string, init: RequestInit, key: string) {
     setBusy(key)
@@ -959,21 +975,27 @@ export function RestorationProjectDetail({
     [detail?.visits],
   )
 
-  /** Pre-fill from what was measured: area for SF work, perimeter for LF work. */
-  function suggestedQuantity(unit: string): number {
-    if (unit === 'SF') {
-      const affected = (detail?.areas ?? []).reduce((sum, area) => {
-        const sqft = Number(area.affected_sqft)
-        return Number.isFinite(sqft) && sqft > 0 ? sum + sqft : sum
-      }, 0)
-      return Math.round(affected * 100) / 100 || 1
+  function proposedWork(line: ParsedLine) {
+    const rooms = roomsFor(line.unit)
+    const ids = line.map_room_ids !== undefined ? line.map_room_ids
+      : !line.daily && line.quantity == null && rooms.length ? rooms.map(r => r.id) : null
+    return {
+      concept_code: line.conceptCode,
+      quantity: ids ? roomQuantity(rooms, ids) : line.quantity ?? 1,
+      map_room_ids: ids,
     }
-    if (unit === 'LF' && totalPerimeterFt > 0) return totalPerimeterFt
-    return 1
+  }
+
+  function updateDraft(estimate: boolean, index: number) {
+    const setLines = estimate ? setEstimateProposed : setProposed
+    return (quantity: number, map_room_ids: string[] | null) =>
+      setLines(current => current.map((line, i) =>
+        i === index ? { ...line, quantity, map_room_ids } : line,
+      ))
   }
 
   async function addEstimateLines(
-    lines: Array<{
+    lines: Array<RoomSelection & {
       concept_code: string
       quantity: number | null
       units?: number
@@ -981,27 +1003,28 @@ export function RestorationProjectDetail({
     }>,
   ) {
     if (lines.length === 0) return
-    await call(
+    return call(
       `/api/admin/ops/restoration/projects/${projectId}/estimate`,
       { method: 'POST', body: JSON.stringify({ lines }) },
       'add-estimate',
     )
   }
 
-  async function addFromCatalog(item: CatalogItem, quantity: number) {
+  async function addFromCatalog(item: CatalogItem, quantity: number, map_room_ids?: string[] | null) {
     await addLines([
       {
         concept_code: item.concept_code,
         quantity: quantity > 0 ? quantity : 1,
+        map_room_ids,
       },
     ])
   }
 
   async function addLines(
-    lines: Array<{ concept_code: string; quantity: number | null }>,
+    lines: Array<RoomSelection & { concept_code: string; quantity: number | null }>,
   ) {
     if (!activeVisitId || lines.length === 0) return
-    await call(
+    return call(
       `/api/admin/ops/restoration/visits/${activeVisitId}/line-items`,
       { method: 'POST', body: JSON.stringify({ lines }) },
       'add-lines',
@@ -1033,6 +1056,13 @@ export function RestorationProjectDetail({
     () => Object.fromEntries(detail?.areas.map((area) => [area.id, area.name]) ?? []),
     [detail?.areas],
   )
+  function equipmentRoomName(room: string | null) {
+    return room && roomNames[room] ? roomNames[room] : 'Unassigned'
+  }
+  function equipmentRoomSummary(ids: string[]) {
+    return unitsByRoom(ids, equipmentLocations.rooms)
+      .map(group => `${equipmentRoomName(group.room)} × ${group.ids.length}`).join(' · ')
+  }
   const hasAnchorWalls = planData.walls.some((wall) => !wall.isPartialHeight)
   const placingRoom = firstRoomOpen || planTool === 'attach'
   const selectedAttachWall = planData.walls.find((wall) => wall.id === attachWall?.wallId)
@@ -1217,7 +1247,7 @@ export function RestorationProjectDetail({
 
   const address = project.ops_service_addresses
   const customer = project.ops_customers
-  const runningEquipment = detail.equipment.filter((e) => !e.removed_at)
+  const runningEquipment = detail.equipment.filter((e) => !e.removed_at && e.placed_on <= ledgerMoment)
   const closed = project.status === 'closed'
   const financiallyLocked = closed || Boolean(project.invoice_id)
 
@@ -1468,8 +1498,9 @@ export function RestorationProjectDetail({
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={estimateProposed.some(line => !line.daily && !(proposedWork(line).quantity > 0))}
                   onClick={async () => {
-                    await addEstimateLines(
+                    const added = await addEstimateLines(
                       estimateProposed.map((p) => {
                         // "Eight fans" heard on equipment is eight units, and
                         // the days come from the schedule unless they were
@@ -1484,12 +1515,10 @@ export function RestorationProjectDetail({
                             days,
                           }
                         }
-                        return {
-                          concept_code: p.conceptCode,
-                          quantity: p.quantity ?? suggestedQuantity(p.unit),
-                        }
+                        return proposedWork(p)
                       }),
                     )
+                    if (!added) return
                     setEstimateProposed([])
                     setEstimateUnmatched([])
                     setEstimateTranscript('')
@@ -1528,14 +1557,15 @@ export function RestorationProjectDetail({
                     unitPrice={line.unitPrice}
                     daily={line.daily}
                     defaultDays={line.days ?? quotedDryingDays}
-                    defaultQuantity={
-                      line.quantity ??
-                      (line.daily ? 1 : suggestedQuantity(line.unit))
-                    }
-                    onAdd={async (quantity, parts) => {
-                      await addEstimateLines([
-                        { concept_code: line.conceptCode, quantity, ...parts },
+                    defaultQuantity={line.quantity}
+                    rooms={roomsFor(line.unit)}
+                    initialRoomIds={line.map_room_ids}
+                    onDraft={updateDraft(true, index)}
+                    onAdd={async (quantity, parts, map_room_ids) => {
+                      const added = await addEstimateLines([
+                        { concept_code: line.conceptCode, quantity, map_room_ids, ...parts },
                       ])
+                      if (!added) return
                       setEstimateProposed((current) =>
                         current.filter((_, i) => i !== index),
                       )
@@ -1586,14 +1616,14 @@ export function RestorationProjectDetail({
                         billable={item.billable}
                         daily={item.daily}
                         defaultDays={quotedDryingDays}
-                        defaultQuantity={
-                          item.daily ? 1 : suggestedQuantity(item.unit)
-                        }
-                        onAdd={(quantity, parts) =>
+                        defaultQuantity={null}
+                        rooms={roomsFor(item.unit)}
+                        onAdd={(quantity, parts, map_room_ids) =>
                           addEstimateLines([
                             {
                               concept_code: item.concept_code,
                               quantity,
+                              map_room_ids,
                               ...parts,
                             },
                           ])
@@ -1609,9 +1639,9 @@ export function RestorationProjectDetail({
                 {detail.estimate_lines.map((line) => (
                   <div
                     key={line.id}
-                    className="flex items-center gap-2 py-2 text-sm"
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm"
                   >
-                    <span className="min-w-0 flex-1">{line.name_snapshot}</span>
+                    <span className="min-w-0 basis-full sm:flex-1">{line.name_snapshot}</span>
                     {line.units != null ? (
                       // Equipment keeps the two numbers it was quoted with, so a
                       // day added or a fan pulled is one edit, not mental
@@ -1666,29 +1696,15 @@ export function RestorationProjectDetail({
                       </>
                     ) : (
                       <>
-                        <Input
-                          className="h-8 w-20 text-right"
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label="Quantity"
-                          defaultValue={Number(line.quantity)}
-                          onBlur={(e) => {
-                            const quantity = Number(e.target.value)
-                            if (
-                              quantity > 0 &&
-                              quantity !== Number(line.quantity)
-                            ) {
-                              void call(
-                                `/api/admin/ops/restoration/estimate-lines/${line.id}`,
-                                {
-                                  method: 'PATCH',
-                                  body: JSON.stringify({ quantity }),
-                                },
-                                `est-${line.id}`,
-                              )
-                            }
-                          }}
+                        <SavedQuantity
+                          label={line.name_snapshot}
+                          quantity={line.quantity}
+                          disabled={Boolean(project.estimate_signed_at) || financiallyLocked || busy === `qty-${line.id}`}
+                          onSave={quantity => call(
+                            `/api/admin/ops/restoration/estimate-lines/${line.id}`,
+                            { method: 'PATCH', body: JSON.stringify({ quantity }) },
+                            `qty-${line.id}`,
+                          )}
                         />
                         <span className="text-muted-foreground w-10 text-xs">
                           {line.unit}
@@ -1744,6 +1760,16 @@ export function RestorationProjectDetail({
                     >
                       <Trash2 className="text-muted-foreground h-4 w-4" />
                     </button>
+                    {line.units == null && !project.estimate_signed_at && !financiallyLocked && roomsFor(line.unit).length > 0 && (
+                      <MapQuantityPicker saved label={line.name_snapshot} rooms={roomsFor(line.unit)}
+                        unit={line.unit} ids={line.map_room_ids ?? null} disabled={busy !== null}
+                        onChange={ids => void call(
+                          `/api/admin/ops/restoration/estimate-lines/${line.id}`,
+                          { method: 'PATCH', body: JSON.stringify(ids ? { map_room_ids: ids } : { quantity: Number(line.quantity) }) },
+                          `rooms-${line.id}`,
+                        )}
+                      />
+                    )}
                   </div>
                 ))}
                 <div className="flex items-center justify-between pt-2 text-base font-semibold">
@@ -2149,6 +2175,9 @@ export function RestorationProjectDetail({
                         onCancel={() => setEditingRoom(null)}
                         onSave={(fields, dimensions) => saveRoomEdits(area, fields, dimensions)}
                         onRemove={async () => {
+                          const linked = [...detail.estimate_lines, ...detail.visits.flatMap(v => v.ops_appointment_line_items)]
+                            .some(line => line.map_room_ids?.includes(area.id))
+                          if (linked && !window.confirm('Remove this room from linked items? Items with no other rooms will keep their current quantity as Manual.')) return
                           const removed = await call(
                             `/api/admin/ops/restoration/areas/${area.id}`,
                             { method: 'DELETE' },
@@ -2741,6 +2770,7 @@ export function RestorationProjectDetail({
                       method: 'POST',
                       body: JSON.stringify({
                         catalog_code: tool.code,
+                        appointment_id: activeVisitId,
                         count: 1,
                         map_x: xFt,
                         map_y: yFt,
@@ -2992,14 +3022,12 @@ export function RestorationProjectDetail({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy === 'add-lines'}
+                      disabled={busy === 'add-lines' || proposed.some(line => !(proposedWork(line).quantity > 0))}
                       onClick={async () => {
-                        await addLines(
-                          proposed.map((p) => ({
-                            concept_code: p.conceptCode,
-                            quantity: p.quantity ?? suggestedQuantity(p.unit),
-                          })),
+                        const added = await addLines(
+                          proposed.map(proposedWork),
                         )
+                        if (!added) return
                         setProposed([])
                         setUnmatched([])
                         setTranscript('')
@@ -3041,13 +3069,15 @@ export function RestorationProjectDetail({
                         unitPrice={line.unitPrice}
                         // Use a spoken quantity when there was one, otherwise fall
                         // back to what the room measured out at.
-                        defaultQuantity={
-                          line.quantity ?? suggestedQuantity(line.unit)
-                        }
-                        onAdd={async (quantity) => {
-                          await addLines([
-                            { concept_code: line.conceptCode, quantity },
+                        defaultQuantity={line.quantity}
+                        rooms={line.daily ? [] : roomsFor(line.unit)}
+                        initialRoomIds={line.map_room_ids}
+                        onDraft={updateDraft(false, index)}
+                        onAdd={async (quantity, _, map_room_ids) => {
+                          const added = await addLines([
+                            { concept_code: line.conceptCode, quantity, map_room_ids },
                           ])
+                          if (!added) return
                           setProposed((current) =>
                             current.filter((_, i) => i !== index),
                           )
@@ -3109,9 +3139,10 @@ export function RestorationProjectDetail({
                               unit={item.unit}
                               unitPrice={item.unit_price}
                               billable={item.billable}
-                              defaultQuantity={suggestedQuantity(item.unit)}
-                              onAdd={(quantity) =>
-                                addFromCatalog(item, quantity)
+                              defaultQuantity={null}
+                              rooms={item.daily ? [] : roomsFor(item.unit)}
+                              onAdd={(quantity, _, ids) =>
+                                addFromCatalog(item, quantity, ids)
                               }
                             />
                           ))
@@ -3158,11 +3189,10 @@ export function RestorationProjectDetail({
                                     unit={item.unit}
                                     unitPrice={item.unit_price}
                                     billable={item.billable}
-                                    defaultQuantity={suggestedQuantity(
-                                      item.unit,
-                                    )}
-                                    onAdd={(quantity) =>
-                                      addFromCatalog(item, quantity)
+                                    defaultQuantity={null}
+                                    rooms={item.daily ? [] : roomsFor(item.unit)}
+                                    onAdd={(quantity, _, ids) =>
+                                      addFromCatalog(item, quantity, ids)
                                     }
                                   />
                                 ))
@@ -3179,31 +3209,18 @@ export function RestorationProjectDetail({
                 {activeVisit.ops_appointment_line_items.map((line) => (
                   <div
                     key={line.id}
-                    className="flex items-center gap-2 py-2 text-sm"
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm"
                   >
-                    <span className="min-w-0 flex-1">{line.name_snapshot}</span>
-                    <Input
-                      className="h-8 w-20 text-right"
-                      type="number"
-                      min={0}
-                      step="any"
-                      defaultValue={Number(line.quantity)}
-                      onBlur={(e) => {
-                        const quantity = Number(e.target.value)
-                        if (
-                          quantity > 0 &&
-                          quantity !== Number(line.quantity)
-                        ) {
-                          void call(
-                            `/api/admin/ops/restoration/line-items/${line.id}`,
-                            {
-                              method: 'PATCH',
-                              body: JSON.stringify({ quantity }),
-                            },
-                            `qty-${line.id}`,
-                          )
-                        }
-                      }}
+                    <span className="min-w-0 basis-full sm:flex-1">{line.name_snapshot}</span>
+                    <SavedQuantity
+                      label={line.name_snapshot}
+                      quantity={line.quantity}
+                      disabled={busy === `qty-${line.id}`}
+                      onSave={quantity => call(
+                        `/api/admin/ops/restoration/line-items/${line.id}`,
+                        { method: 'PATCH', body: JSON.stringify({ quantity }) },
+                        `qty-${line.id}`,
+                      )}
                     />
                     <span className="text-muted-foreground w-10 text-xs">
                       {line.pricing_unit_snapshot}
@@ -3223,6 +3240,16 @@ export function RestorationProjectDetail({
                         )
                       }
                     />
+                    {roomsFor(line.pricing_unit_snapshot).length > 0 && (
+                      <MapQuantityPicker saved label={line.name_snapshot} rooms={roomsFor(line.pricing_unit_snapshot)}
+                        unit={line.pricing_unit_snapshot} ids={line.map_room_ids ?? null} disabled={busy !== null}
+                        onChange={ids => void call(
+                          `/api/admin/ops/restoration/line-items/${line.id}`,
+                          { method: 'PATCH', body: JSON.stringify(ids ? { map_room_ids: ids } : { quantity: Number(line.quantity) }) },
+                          `rooms-${line.id}`,
+                        )}
+                      />
+                    )}
                   </div>
                 ))}
                 {activeVisit.ops_appointment_line_items.length === 0 ? (
@@ -3279,6 +3306,14 @@ export function RestorationProjectDetail({
               value={placeCount}
               onChange={(e) => setPlaceCount(e.target.value)}
             />
+            {detail.areas.length > 0 && (
+              <select aria-label="Room for new equipment" value={roomNames[placeRoom] ? placeRoom : ''}
+                className="border-input bg-background h-8 max-w-full rounded-md border px-2 text-sm"
+                onChange={e => setPlaceRoom(e.target.value)}>
+                <option value="">Room · Unassigned</option>
+                {detail.areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            )}
             {EQUIPMENT_CODES.map((equipment) => (
               <Button
                 key={equipment.code}
@@ -3296,6 +3331,7 @@ export function RestorationProjectDetail({
                       method: 'POST',
                       body: JSON.stringify({
                         catalog_code: equipment.code,
+                        area_id: roomNames[placeRoom] ? placeRoom : null,
                         count: Math.max(1, Math.floor(Number(placeCount) || 1)),
                         // Set down on the day being worked, not the day it was
                         // typed — equipment gets entered after the fact.
@@ -3320,6 +3356,9 @@ export function RestorationProjectDetail({
           */}
           {detail.equipment_billing.length > 0 ? (
             <div className="flex flex-col divide-y text-sm">
+              <p className="text-muted-foreground pb-2 text-xs">
+                Rooms reflect the selected visit. Each amount covers the full placement.
+              </p>
               {detail.equipment_billing.map((row) => {
                 const line = ledger.find((l) => l.code === row.catalog_code)
                 return (
@@ -3336,12 +3375,23 @@ export function RestorationProjectDetail({
                         {money((line?.unitDays ?? 0) * Number(row.unit_price))}
                       </span>
                     </div>
+                    {line && (
+                      <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                        {unitsByRoom(line.units.map(unit => unit.id), equipmentLocations.rooms).map(group => {
+                          const days = line.units.reduce((sum, unit) => sum + (group.ids.includes(unit.id) ? unit.days : 0), 0)
+                          return (
+                            <span key={group.room ?? 'none'} className="rounded bg-sky-500/10 px-2 py-1 text-sky-800 dark:text-sky-200">
+                              {equipmentRoomName(group.room)} × {group.ids.length} · {money(days * Number(row.unit_price))}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
                     {line ? (
                       <details className="mt-1">
                         <summary className="text-muted-foreground cursor-pointer text-xs">
                           Manage {line.units.length} placement
-                          {line.units.length === 1 ? '' : 's'} — edit dates or
-                          remove one
+                          {line.units.length === 1 ? '' : 's'} — rooms, dates and removal
                         </summary>
                         <div className="mt-2 flex flex-col gap-2">
                           {/*
@@ -3419,29 +3469,47 @@ export function RestorationProjectDetail({
                                   each = {batch.unitDays} unit-day
                                   {batch.unitDays === 1 ? '' : 's'}
                                 </span>
-                                <div className="border-border/60 flex basis-full flex-wrap items-center gap-1 border-t pt-2">
-                                  <span className="text-muted-foreground mr-auto">
-                                    Remove an accidental placement:
-                                  </span>
-                                  {batch.ids.map((placementId, index) => (
-                                    <RestorationChargeRemoveButton
-                                      key={placementId}
-                                      label={`Remove unit ${index + 1}`}
-                                      target={`${row.catalog_code} placement ${index + 1} of ${batch.units}, in ${shortDate(batch.placedOn)}${batch.removedOn ? `, out ${shortDate(batch.removedOn)}` : ', still running'}, ID ${placementId.slice(-8)}`}
-                                      amount={
-                                        batch.days * Number(row.unit_price)
-                                      }
-                                      disabled={busy !== null}
-                                      onRemove={() =>
-                                        removeCharge(
-                                          `/api/admin/ops/restoration/equipment/${placementId}?projectId=${encodeURIComponent(projectId)}`,
-                                          `del-equipment-${placementId}`,
-                                          `Removed one ${row.catalog_code} placement and refreshed the job total.`,
-                                        )
-                                      }
-                                    />
-                                  ))}
-                                </div>
+                                {batch.ids.map((placementId, index) => {
+                                  const at = equipmentLocations.positions.get(placementId)
+                                  const room = equipmentLocations.rooms.get(placementId) ?? null
+                                  return (
+                                    <div key={placementId} className="border-border/60 flex basis-full flex-wrap items-center gap-2 border-t pt-2">
+                                      <span>Unit {index + 1}</span>
+                                      {at?.x != null && at?.y != null ? (
+                                        <span className="mr-auto">{equipmentRoomName(room)} · On map</span>
+                                      ) : (
+                                        <select aria-label={`Room for ${row.catalog_code} unit ${index + 1}`}
+                                          className="border-input bg-background mr-auto h-8 max-w-full rounded-md border px-2"
+                                          value={room ?? ''} disabled={!activeVisitId || busy !== null}
+                                          onChange={e => void call(
+                                            `/api/admin/ops/restoration/equipment/${placementId}`,
+                                            { method: 'PUT', body: JSON.stringify({
+                                              appointment_id: activeVisitId, area_id: e.target.value || null,
+                                            }) },
+                                            `assign-${placementId}`,
+                                          )}>
+                                          <option value="">Unassigned</option>
+                                          {detail.areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                        </select>
+                                      )}
+                                      <RestorationChargeRemoveButton
+                                        label="Remove"
+                                        target={`${row.catalog_code} in ${equipmentRoomName(room)} placement ${index + 1} of ${batch.units}, in ${shortDate(batch.placedOn)}${batch.removedOn ? `, out ${shortDate(batch.removedOn)}` : ', still running'}, ID ${placementId.slice(-8)}`}
+                                        amount={
+                                          batch.days * Number(row.unit_price)
+                                        }
+                                        disabled={busy !== null}
+                                        onRemove={() =>
+                                          removeCharge(
+                                            `/api/admin/ops/restoration/equipment/${placementId}?projectId=${encodeURIComponent(projectId)}`,
+                                            `del-equipment-${placementId}`,
+                                            `Removed one ${row.catalog_code} placement and refreshed the job total.`,
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                  )
+                                })}
                               </div>
                             ))}
                           {line.pulled > 0 ? (
@@ -3476,14 +3544,14 @@ export function RestorationProjectDetail({
                     },
                     {},
                   ),
-                ).map(([code, ids]) => (
-                  <div key={code} className="flex items-center gap-2 text-sm">
+                ).flatMap(([code, all]) => unitsByRoom(all, equipmentLocations.rooms).map(({room, ids}) => (
+                  <div key={code + room} className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="min-w-0 flex-1">
                       <code className="font-mono text-xs text-sky-600 dark:text-sky-400">
                         {code}
                       </code>{' '}
                       <span className="text-muted-foreground">
-                        {ids.length} running
+                        {equipmentRoomName(room)} · {ids.length} running
                       </span>
                     </span>
                     <Button
@@ -3532,7 +3600,7 @@ export function RestorationProjectDetail({
                       Pull all {ids.length}
                     </Button>
                   </div>
-                ))}
+                )))}
               </div>
             </div>
           ) : null}
@@ -4145,6 +4213,7 @@ export function RestorationProjectDetail({
                       <p className="text-muted-foreground mt-0.5 text-xs capitalize">
                         {line.visitType ?? 'visit'} ·{' '}
                         {shortDate(line.appointmentDate)}
+                        {line.mapRoomIds?.length ? ` · ${roomLabel(roomsFor(line.unit), line.mapRoomIds)}` : ''}
                       </p>
                     </div>
                     <div className="flex flex-col items-end">
@@ -4209,6 +4278,9 @@ export function RestorationProjectDetail({
                           {line.description}
                         </p>
                         <p className="text-muted-foreground mt-1 text-xs">
+                          {equipmentRoomSummary(line.batches.flatMap(batch => batch.ids))}
+                        </p>
+                        <p className="text-muted-foreground mt-1 text-xs">
                           {line.running} running
                           {line.pulled > 0 ? ` · ${line.pulled} pulled` : ''}
                         </p>
@@ -4227,6 +4299,7 @@ export function RestorationProjectDetail({
                     <div className="mt-2 flex flex-col gap-2">
                       {line.batches.map((batch, index) => (
                         <div key={batch.ids.join('-')}>
+                          <p className="text-muted-foreground text-xs">{equipmentRoomSummary(batch.ids)}</p>
                           <EquipmentBillingDateEditor
                             id={`equipment-dates-${line.code.replace(/[^a-zA-Z0-9]/g, '-')}-${index}`}
                             code={line.code}
@@ -4259,7 +4332,7 @@ export function RestorationProjectDetail({
                               {batch.ids.map((placementId, unitIndex) => (
                                 <RestorationChargeRemoveButton
                                   key={placementId}
-                                  label={`Remove unit ${unitIndex + 1}`}
+                                  label={`Remove unit ${unitIndex + 1} · ${equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)}`}
                                   target={`${line.code} placement ${unitIndex + 1} of ${batch.units}, in ${shortDate(batch.placedOn)}${batch.removedOn ? `, out ${shortDate(batch.removedOn)}` : ', still running'}, ID ${placementId.slice(-8)}`}
                                   amount={
                                     unitDays(

@@ -15,6 +15,7 @@
 export type EquipmentPosition = {
   placement_id: string
   appointment_id: string
+  area_id?: string | null
   map_x: number | null
   map_y: number | null
   /**
@@ -30,6 +31,7 @@ export type EquipmentPosition = {
 
 export type PositionedPlacement = {
   id: string
+  area_id?: string | null
   map_x: number | null
   map_y: number | null
   placed_at: string
@@ -45,12 +47,12 @@ export function positionForVisit(
   placement: PositionedPlacement,
   positions: EquipmentPosition[],
   visit: { id: string | null; appointment_date: string | null },
-): { x: number | null; y: number | null; movedOnThisVisit: boolean } {
+) {
   const mine = positions.filter((p) => p.placement_id === placement.id)
 
   const onThisVisit = mine.find((p) => p.appointment_id === visit.id)
   if (onThisVisit) {
-    return { x: onThisVisit.map_x, y: onThisVisit.map_y, movedOnThisVisit: true }
+    return { areaId: onThisVisit.area_id ?? null, x: onThisVisit.map_x, y: onThisVisit.map_y, movedOnThisVisit: true }
   }
 
   if (visit.appointment_date) {
@@ -58,11 +60,11 @@ export function positionForVisit(
       .filter((p) => (p.visit_date ?? '') !== '' && p.visit_date! <= visit.appointment_date!)
       .sort((a, b) => (b.visit_date ?? '').localeCompare(a.visit_date ?? ''))[0]
     if (earlier) {
-      return { x: earlier.map_x, y: earlier.map_y, movedOnThisVisit: false }
+      return { areaId: earlier.area_id ?? null, x: earlier.map_x, y: earlier.map_y, movedOnThisVisit: false }
     }
   }
 
-  return { x: placement.map_x, y: placement.map_y, movedOnThisVisit: false }
+  return { areaId: placement.area_id ?? null, x: placement.map_x, y: placement.map_y, movedOnThisVisit: false }
 }
 
 /** How many units were moved on a visit — worth stating in the daily note. */
@@ -72,4 +74,15 @@ export function movesOnVisit(
 ): number {
   if (!visitId) return 0
   return positions.filter((p) => p.appointment_id === visitId).length
+}
+
+export function unitsByRoom(ids: string[], locations: Map<string, string | null>) {
+  const groups = new Map<string | null, string[]>()
+  for (const id of ids) {
+    const room = locations.get(id) ?? null
+    const current = groups.get(room)
+    if (current) current.push(id)
+    else groups.set(room, [id])
+  }
+  return Array.from(groups, ([room, ids]) => ({ room, ids }))
 }

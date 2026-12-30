@@ -1,3 +1,4 @@
+import { roomSelection } from '@/lib/ops/restoration-room-selection'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -46,6 +47,10 @@ export async function PATCH(
     const { lineId } = await params
     const supabase = createAdminClient()
     const body = await request.json()
+    const rooms = roomSelection.safeParse(body.map_room_ids)
+    if (!rooms.success || (rooms.data && body.quantity != null)) {
+      return NextResponse.json({ error: 'Check the rooms selected for this item.' }, { status: 400 })
+    }
 
     const { data: line } = await supabase
       .from('restoration_estimate_lines')
@@ -62,9 +67,12 @@ export async function PATCH(
     const rate = positive(body.unit_price) ?? Number(line.unit_price)
 
     const isDaily = line.units != null || body.units != null
-    let update: Record<string, number>
+    let update: Record<string, unknown>
 
-    if (isDaily) {
+    if (rooms.data) {
+      if (isDaily) return NextResponse.json({ error: 'Equipment uses days.' }, { status: 400 })
+      update = { map_room_ids: rooms.data }
+    } else if (isDaily) {
       const units = positive(body.units) ?? positive(line.units)
       const days = positive(body.days) ?? positive(line.days) ?? 1
       if (units == null) {
@@ -83,7 +91,11 @@ export async function PATCH(
       if (!(quantity > 0)) {
         return NextResponse.json({ error: 'quantity must be greater than zero' }, { status: 400 })
       }
-      update = { quantity, unit_price: rate, line_total: round2(quantity * rate) }
+      // A price-only edit keeps its room selection. The database recalculates
+      // the total from the current quantity even if the map changed meanwhile.
+      update = body.quantity == null
+        ? { unit_price: rate }
+        : { quantity, unit_price: rate, line_total: round2(quantity * rate), map_room_ids: null }
     }
 
     const { data, error } = await supabase
@@ -93,6 +105,7 @@ export async function PATCH(
       .select('id, quantity, units, days, unit_price, line_total')
       .single()
 
+    if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
     if (error) throw error
     return NextResponse.json({ line: data })
   } catch (e) {
