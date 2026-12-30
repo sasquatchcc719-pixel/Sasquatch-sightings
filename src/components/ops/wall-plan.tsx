@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
+import { OffMapEquipment } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
 import {
   centeredOpening, closetCorners, closetEdges, closetFromDiagonal, closetWalls, exposedClosetRuns,
@@ -47,6 +48,7 @@ export type PlanPin = {
   label: string
   /** Two letters on an equipment pin, so a dehu reads differently to a fan. */
   glyph?: string
+  roomName?: string
   /**
    * A dehumidifier is a box on the floor, not a point. Drawn square and larger
    * so the plan reads like the room does — you can see what is standing where.
@@ -89,6 +91,8 @@ type Props = {
   /** Set when the pin tool should drop something on the next tap. */
   armedPin?: { kind: 'equipment' | 'reading'; label: string } | null
   selectedPinId?: string | null
+  positionSaving?: boolean
+  visitId?: string | null
   pinEditor?: React.ReactNode
   onDrawWall?: (segment: { x1: number; y1: number; x2: number; y2: number }) => void
   /** Typed length: move this wall's end node so it measures exactly this. */
@@ -133,6 +137,8 @@ export function WallPlan({
   tool,
   armedPin,
   selectedPinId,
+  positionSaving = false,
+  visitId,
   pinEditor,
   onDrawWall,
   onSetWallLength,
@@ -165,6 +171,15 @@ export function WallPlan({
     preview?: MappedCloset
   } | null>(null)
   const pinsActive = tool === 'pin' || tool === 'move'
+  const canvas = useRef<HTMLDivElement | null>(null)
+  const [selectedUnit, setSelectedUnit] = useState<{ id: string; visitId?: string | null } | null>(null)
+  const offMap = pinsActive && !armedPin && onMovePin
+    ? pins.filter(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null))
+    : []
+  const placing = selectedUnit && selectedUnit.visitId === visitId
+    ? offMap.find(pin => pin.id === selectedUnit.id)
+    : undefined
+  if (selectedUnit && !placing) setSelectedUnit(null)
   if (tool !== 'pivot' && pivotChoices.length) setPivotChoices([])
   const [width, setWidth] = useState(0)
   /**
@@ -310,6 +325,16 @@ export function WallPlan({
     top: (yFt - bounds.minY + PADDING_FT) * scale * zoom + pan.y,
   })
 
+  function placeExisting(id: string, clientX: number, clientY: number) {
+    const rect = canvas.current?.getBoundingClientRect()
+    if (positionSaving || !rect || !scale || clientX < rect.left || clientX >= rect.right ||
+      clientY < rect.top || clientY >= rect.bottom) return
+    if (document.elementFromPoint?.(clientX, clientY)?.closest('[data-equipment-tray]')) return
+    const { xFt, yFt } = toPlan(clientX, clientY, rect)
+    setSelectedUnit(null)
+    onMovePin?.(id, roundFeet(xFt), roundFeet(yFt))
+  }
+
   const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
   const activeCloset = closetDrag?.preview ?? closetDraft
   const visibleClosets = closets.filter(c => c.id !== activeCloset?.id && !walls.some(w => w.areaId === c.areaId && previewWallIds.has(w.id)))
@@ -358,18 +383,20 @@ export function WallPlan({
       aria-busy={saving}
       inert={saving}
       ref={(node) => {
+        canvas.current = node
         if (node && node.clientWidth !== width) setWidth(node.clientWidth)
       }}
       className={`border-border/60 relative touch-none overflow-hidden rounded-lg border bg-slate-50 select-none dark:bg-slate-900 ${
-        ['wall', 'door', 'attach', 'closet', 'pivot', 'detach'].includes(tool) || armedPin
+        ['wall', 'door', 'attach', 'closet', 'pivot', 'detach'].includes(tool) || armedPin || placing
           ? 'cursor-crosshair'
           : tool === 'resize'
             ? 'cursor-move'
             : ''
       }`}
       style={{ height: heightPx }}
+      onKeyDown={event => { if (event.key === 'Escape') setSelectedUnit(null) }}
       onPointerDown={(event) => {
-        if (scale <= 0) return
+        if (scale <= 0 || placing) return
         const rect = event.currentTarget.getBoundingClientRect()
 
         // Track every finger, so two can be told from one.
@@ -603,6 +630,10 @@ export function WallPlan({
         setRoomDrag(null)
       }}
       onClick={(event) => {
+        if (placing) {
+          placeExisting(placing.id, event.clientX, event.clientY)
+          return
+        }
         if (scale <= 0) return
         const rect = event.currentTarget.getBoundingClientRect()
         const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
@@ -1237,7 +1268,7 @@ export function WallPlan({
                   type="button"
                   title={draggable ? `${pin.label} — drag to move it` : pin.label}
                   aria-label={pin.label}
-                  disabled={!pinsActive}
+                  disabled={!pinsActive || Boolean(placing) || (draggable && positionSaving)}
                   onPointerDown={(event) => {
                     event.stopPropagation()
                     if (!draggable) return
@@ -1267,6 +1298,7 @@ export function WallPlan({
                     const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
                     setPinDrag({ ...pinDrag, moved: true, xFt, yFt })
                   }}
+                  onPointerCancel={() => setPinDrag(null)}
                   onPointerUp={(event) => {
                     if (pinDrag?.id !== pin.id) return
                     try {
@@ -1274,13 +1306,7 @@ export function WallPlan({
                     } catch {
                       // Already released.
                     }
-                    if (pinDrag.moved) {
-                      onMovePin?.(
-                        pin.id,
-                        Math.round(pinDrag.xFt * 100) / 100,
-                        Math.round(pinDrag.yFt * 100) / 100,
-                      )
-                    }
+                    if (pinDrag.moved) placeExisting(pin.id, event.clientX, event.clientY)
                     setPinDrag(null)
                   }}
                   onClick={(event) => {
@@ -1300,7 +1326,7 @@ export function WallPlan({
                     pin.kind === 'equipment'
                       ? `bg-sky-600 ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`
                       : BAND_PIN_CLASS[pin.band ?? 'unknown']
-                  } ${!pinsActive ? 'pointer-events-none' : ''}`}
+                  } ${!pinsActive || placing ? 'pointer-events-none' : ''}`}
                   style={{ left: screen.left, top: screen.top }}
                 >
                   {pin.kind === 'equipment' ? (pin.glyph ?? '◈') : (pin.value ?? '?')}
@@ -1309,7 +1335,22 @@ export function WallPlan({
             })
         : null}
 
-      {walls.length === 0 && !draft ? (
+      {offMap.length > 0 && (
+        <OffMapEquipment
+          key={visitId}
+          pins={offMap}
+          selected={placing?.id}
+          onSelect={id => setSelectedUnit(id ? { id, visitId } : null)}
+          onDrop={placeExisting}
+          disabled={positionSaving || Boolean(saving)}
+        />
+      )}
+      {placing && (
+        <span role="status" className="pointer-events-none absolute bottom-1 left-1 max-w-[65%] rounded bg-sky-700 px-2 py-1 text-xs text-white">
+          Tap the map to position {placing.label.toLowerCase()}. Tap the icon again to cancel.
+        </span>
+      )}
+      {walls.length === 0 && !draft && !offMap.length ? (
         <p className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm">
           {tool === 'wall'
             ? 'Drag anywhere here to draw your first wall.'

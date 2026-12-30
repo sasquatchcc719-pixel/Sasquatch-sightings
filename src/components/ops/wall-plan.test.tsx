@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { WallPlan } from './wall-plan'
+import { WallPlan, type PlanPin } from './wall-plan'
 
 const NODES = [
   { id: 'a', x: 0, y: 0 },
@@ -225,4 +225,95 @@ it('previews an automatic opening on an existing closet without saving on touch'
     ...closet, opening: { side: 2, widthFt: 3, offsetFt: 1.75 },
   })
   expect(onPlanEdit).not.toHaveBeenCalled()
+})
+
+describe('off-map equipment', () => {
+  const fan = {
+    kind: 'equipment' as const,
+    label: 'Air mover',
+    glyph: 'AM',
+    xFt: null,
+    yFt: null,
+  }
+  const pins: PlanPin[] = [
+    { ...fan, id: 'first' },
+    { ...fan, id: 'second' },
+    { ...fan, id: 'assigned', roomName: 'Bedroom' },
+    { ...fan, id: 'removed', removed: true },
+    { ...fan, id: 'mapped', xFt: 5, yFt: 6 },
+    { kind: 'reading', id: 'reading', label: 'Reading', xFt: null, yFt: null },
+  ]
+  it('drags one existing unit at a time and never calls the add tool', () => {
+    const onDropPin = vi.fn(),
+      onMovePin = vi.fn()
+    renderPlan({ tool: 'move', pins, onDropPin, onMovePin })
+    const tray = screen.getByRole('group', { name: 'Equipment off map' })
+    expect(tray.querySelectorAll('button')).toHaveLength(2)
+    const fan = screen.getByRole('button', { name: /Air mover.*2 left/ })
+    pointer(fan, 'pointerdown', 640, 75)
+    pointer(fan, 'pointermove', 440, 230)
+    pointer(fan, 'pointerup', 300, 150)
+    expect(onMovePin).toHaveBeenCalledTimes(1)
+    expect(onMovePin).toHaveBeenCalledWith('first', 10, 3)
+    expect(onDropPin).not.toHaveBeenCalled()
+  })
+  it('supports tap to position a room-assigned unit and canceling a selection', () => {
+    const onMovePin = vi.fn()
+    renderPlan({ tool: 'pin', pins, onMovePin })
+    const fan = screen.getByRole('button', { name: /Air mover.*Bedroom/ })
+    fireEvent.click(fan)
+    fireEvent.click(fan)
+    fireEvent.click(screen.getByLabelText('Floor plan canvas'), {
+      clientX: 300,
+      clientY: 150,
+    })
+    expect(onMovePin).not.toHaveBeenCalled()
+    fireEvent.click(fan)
+    fireEvent.click(screen.getByLabelText('Floor plan canvas'), {
+      clientX: 300,
+      clientY: 150,
+    })
+    expect(onMovePin).toHaveBeenCalledWith('assigned', 10, 3)
+  })
+  it('ignores canceled drags and drops outside the canvas', () => {
+    const onMovePin = vi.fn()
+    renderPlan({ tool: 'move', pins, onMovePin })
+    const fan = screen.getByRole('button', { name: /Air mover.*2 left/ })
+    pointer(fan, 'pointerdown', 640, 75)
+    pointer(fan, 'pointermove', 210, 210)
+    fireEvent.pointerCancel(fan)
+    pointer(fan, 'pointerup', 210, 210)
+    pointer(fan, 'pointerdown', 640, 75)
+    pointer(fan, 'pointerup', -50, 210)
+    expect(onMovePin).not.toHaveBeenCalled()
+  })
+  it('clears the pending unit when switching visits', () => {
+    const onMovePin = vi.fn()
+    const props = { tool: 'move' as const, pins, onMovePin }
+    const { rerender } = renderPlan({ ...props, visitId: 'monday' })
+    fireEvent.click(screen.getByRole('button', { name: /Air mover.*2 left/ }))
+    expect(screen.getByRole('status')).toBeTruthy()
+    rerender(
+      <WallPlan
+        nodes={NODES}
+        walls={WALLS}
+        openings={OPENINGS}
+        {...props}
+        visitId="tuesday"
+      />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Floor plan canvas'), {
+      clientX: 300,
+      clientY: 150,
+    })
+    expect(onMovePin).not.toHaveBeenCalled()
+  })
+  it('stays out of the way when drawing walls or adding a new pin', () => {
+    renderPlan({ tool: 'wall', pins, onMovePin: vi.fn() })
+    renderPlan({ tool: 'pin', pins, armedPin: fan, onMovePin: vi.fn() })
+    expect(
+      screen.queryByRole('group', { name: 'Equipment off map' }),
+    ).toBeNull()
+  })
 })

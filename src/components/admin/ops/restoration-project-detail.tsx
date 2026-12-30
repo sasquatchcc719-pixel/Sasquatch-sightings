@@ -807,17 +807,19 @@ export function RestorationProjectDetail({
   const planPins = useMemo<PlanPin[]>(() => {
     const pins: PlanPin[] = []
     for (const placement of detail?.equipment ?? []) {
+      if (activeVisitDate && placement.placed_on > activeVisitDate) continue
       const at = equipmentLocations.positions.get(placement.id)!
       pins.push({
         id: placement.id,
         kind: 'equipment',
-        label: placement.catalog_code,
+        label: EQUIPMENT_CODES.find(e => e.code === placement.catalog_code)?.label ?? placement.catalog_code,
+        roomName: at.areaId ? detail?.areas.find(a => a.id === at.areaId)?.name : undefined,
         glyph: equipmentGlyph(placement.catalog_code),
         // Dehus are boxes on the floor; air movers are points.
         shape: placement.catalog_code.startsWith('DHM') ? 'box' : 'dot',
         xFt: at.x,
         yFt: at.y,
-        removed: Boolean(placement.removed_at),
+        removed: Boolean(placement.removed_at || placement.removed_on),
       })
     }
     for (const point of detail?.reading_points ?? []) {
@@ -846,7 +848,7 @@ export function RestorationProjectDetail({
       })
     }
     return pins
-  }, [detail, activeVisitId, equipmentLocations])
+  }, [detail, activeVisitId, activeVisitDate, equipmentLocations])
 
   const selectedPoint = useMemo(
     () => detail?.reading_points.find((p) => p.id === selectedPointId) ?? null,
@@ -2616,6 +2618,8 @@ export function RestorationProjectDetail({
               walls={planData.walls}
               openings={planData.openings}
               pins={planPins}
+              visitId={activeVisitId}
+              positionSaving={busy?.startsWith('move-')}
               tool={planTool}
               roomNames={roomNames}
               attachWallId={planTool === 'attach' ? attachWall?.wallId : undefined}
@@ -2798,10 +2802,13 @@ export function RestorationProjectDetail({
                   )
                 }
               }}
-              onMovePin={(pinId, xFt, yFt) => {
+              onMovePin={!activeVisitId || financiallyLocked ? undefined : async (pinId, xFt, yFt) => {
                 // The move belongs to the visit being viewed, so moving a fan
                 // on Monday leaves Sunday's layout exactly as it was.
-                void call(
+                setSelectedEquipmentId(null)
+                setSelectedPointId(null)
+                setAttachMessage(null)
+                const moved = await call(
                   `/api/admin/ops/restoration/equipment/${pinId}`,
                   {
                     method: 'PUT',
@@ -2813,6 +2820,7 @@ export function RestorationProjectDetail({
                   },
                   `move-${pinId}`,
                 )
+                if (!moved) setAttachMessage({ text: 'Could not save the equipment position. Try again.', error: true })
               }}
               onPinClick={(pin) => {
                 if (pin.kind === 'equipment') {
@@ -2828,6 +2836,12 @@ export function RestorationProjectDetail({
                 )
               }}
             />
+            {activeVisitId && !financiallyLocked && ['move','pin'].includes(planTool) && !armedTool &&
+              planPins.some(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null)) ? (
+              <p className="mt-2 text-xs font-medium text-sky-700 dark:text-sky-300">
+                Drag an icon onto the map or tap it, then tap a spot. These units are already on the job.
+              </p>
+            ) : null}
             {planTool === 'attach' && placementName ? (
               <Button type="submit" form="room-placement-form" className="mt-2 w-full sm:w-auto"
                 disabled={!roomPreview || attachingRoom}>
