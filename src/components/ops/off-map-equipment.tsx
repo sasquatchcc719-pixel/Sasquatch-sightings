@@ -144,7 +144,7 @@ export function OffMapEquipment({
       {ghost && (
         <span
           aria-hidden
-          className={`pointer-events-none fixed z-50 grid -translate-x-1/2 -translate-y-1/2 place-items-center border-2 border-white bg-sky-600 text-xs font-bold text-white shadow-lg ${ghost.pin.shape === 'box' ? 'size-12 rounded-md' : 'size-8 rounded-full'}`}
+          className={`pointer-events-none fixed z-50 grid -translate-x-1/2 -translate-y-1/2 place-items-center border-2 border-white bg-sky-600 text-xs font-bold text-white shadow-lg ${ghost.pin.shape === 'box' ? 'size-[2.1rem] rounded-md' : 'size-8 rounded-full'}`}
           style={{ left: ghost.x, top: ghost.y }}
         >
           {ghost.pin.glyph}

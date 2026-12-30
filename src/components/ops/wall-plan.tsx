@@ -1316,7 +1316,7 @@ export function WallPlan({
                   }}
                   className={`absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center border-2 font-bold text-white shadow ${
                     pin.shape === 'box'
-                      ? 'h-12 w-12 rounded-md text-xs'
+                      ? 'size-[2.1rem] rounded-md text-xs after:absolute after:size-12'
                       : 'h-6 min-w-6 rounded-full px-1 text-[10px]'
                   } ${
                     selectedPinId === pin.id
