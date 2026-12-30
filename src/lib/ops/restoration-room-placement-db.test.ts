@@ -11,6 +11,14 @@ const migration = readFileSync(
   'utf8',
 )
 
+const saveMigration = readFileSync(
+  new URL(
+    '../../../supabase/migrations/20261230193026_save_restoration_room.sql',
+    import.meta.url,
+  ),
+  'utf8',
+)
+
 const project = '10000000-0000-4000-8000-000000000000'
 const bedroom = '20000000-0000-4000-8000-000000000000'
 const bathroom = '30000000-0000-4000-8000-000000000000'
@@ -27,7 +35,14 @@ it('atomically places and repositions only the bathroom, preserving other walls 
         id uuid primary key,
         project_id uuid references restoration_projects,
         geometry jsonb,
-        affected_sqft numeric
+        affected_sqft numeric,
+        name text,
+        floor_sqft numeric,
+        wall_linear_ft numeric,
+        ceiling_height_ft numeric,
+        affected_wall_ceiling_sqft numeric,
+        insets_offsets integer,
+        updated_at timestamptz default now()
       );
       create table restoration_plan_nodes (
         id uuid primary key default gen_random_uuid(),
@@ -45,10 +60,12 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       );
       create table restoration_area_openings (
         id uuid primary key default gen_random_uuid(),
-        wall_id uuid references restoration_plan_walls on delete cascade
+        wall_id uuid references restoration_plan_walls on delete cascade,
+        offset_ft numeric default 0,
+        width_ft numeric default 2
       );
       insert into restoration_projects values ('${project}');
-      insert into restoration_areas values
+      insert into restoration_areas (id, project_id, geometry, affected_sqft) values
         ('${bedroom}', '${project}', '{"length_ft":15,"width_ft":12}', 180),
         ('${bathroom}', '${project}', null, 12);
       with start_node as (
@@ -150,6 +167,83 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       [bathroom],
     )
     expect(savedArea).toEqual({ sqft: 12, geometry: null })
+
+    await db.exec(saveMigration)
+    const roomId = '40000000-0000-4000-8000-000000000000'
+    const newGeometry = { length_ft: 4, width_ft: 3 }
+    const createRoom = (plan: Awaited<ReturnType<typeof snapshot>>) =>
+      db.query(
+        'select save_restoration_room($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [
+          project,
+          roomId,
+          JSON.stringify(plan.nodes),
+          JSON.stringify(plan.walls),
+          null,
+          JSON.stringify(rectangle),
+          JSON.stringify({ name: 'Laundry', ceilingFt: 8 }),
+          null,
+          JSON.stringify(newGeometry),
+          null,
+        ],
+      )
+    await expect(createRoom(initial)).rejects.toMatchObject({ code: '40001' })
+    expect(
+      (
+        await db.query('select id from restoration_areas where id = $1', [
+          roomId,
+        ])
+      ).rows,
+    ).toEqual([])
+    await createRoom(final)
+    await createRoom(final)
+    const planWithLaundry = await snapshot()
+    expect(planWithLaundry.walls).toHaveLength(final.walls.length + 4)
+    const {
+      rows: [laundry],
+    } = await db.query(
+      'select name, affected_sqft::int as sqft, wall_linear_ft::int as perimeter, geometry from restoration_areas where id = $1',
+      [roomId],
+    )
+    expect(laundry).toEqual({
+      name: 'Laundry',
+      sqft: 12,
+      perimeter: 14,
+      geometry: newGeometry,
+    })
+
+    const originalBathroomIds = new Set(moved.map((node) => node.id))
+    const contracted = planWithLaundry.nodes
+      .filter((node) => originalBathroomIds.has(node.id))
+      .map((node) => ({ ...node, x: node.x / 10, y: node.y / 10 }))
+    const fields = { name: 'Edited Bathroom', affected_sqft: 11 }
+    const editRoom = (corners: typeof contracted | null) =>
+      db.query(
+        'select save_restoration_room($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [
+          project,
+          bathroom,
+          JSON.stringify(planWithLaundry.nodes),
+          JSON.stringify(planWithLaundry.walls),
+          null,
+          corners && JSON.stringify(corners),
+          null,
+          JSON.stringify(fields),
+          null,
+          null,
+        ],
+      )
+    await expect(editRoom(contracted)).rejects.toMatchObject({ code: '22023' })
+    expect(await snapshot()).toEqual(planWithLaundry)
+    await editRoom(null)
+    expect(await snapshot()).toEqual(planWithLaundry)
+    const {
+      rows: [edited],
+    } = await db.query(
+      'select name, affected_sqft::int as sqft from restoration_areas where id = $1',
+      [bathroom],
+    )
+    expect(edited).toEqual({ name: 'Edited Bathroom', sqft: 11 })
   } finally {
     await db.close()
   }

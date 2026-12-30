@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Camera,
   FileText,
+  ChevronDown,
   Ruler,
   MapPin,
   CalendarDays,
@@ -53,9 +54,16 @@ import type {
 } from '@/lib/ops/restoration-walls'
 import {
   buildRoomPlacement,
+  editableRoomDimensions,
   roomDimensions,
+  type RoomDimensions,
   type RoomPlacementRequest,
 } from '@/lib/ops/restoration-room-placement'
+import {
+  RestorationRoomEditor,
+  RoomDimensionFields,
+  type RoomMeasurements,
+} from '@/components/ops/restoration-room-editor'
 import { CustomerContact } from '@/components/ops/customer-contact'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits } from '@/lib/ops/restoration-daily-billing'
@@ -234,6 +242,7 @@ type Detail = {
     affected_wall_ceiling_sqft: number | null
     insets_offsets: number | null
     geometry: { length_ft?: number; width_ft?: number } | null
+    updated_at: string
     plan_x: number | null
     plan_y: number | null
     points: Array<{ x: number; y: number }> | null
@@ -410,8 +419,11 @@ export function RestorationProjectDetail({
   const [attachWall, setAttachWall] = useState<{ wallId: string; offsetFt: number } | null>(null)
   const [attachAreaId, setAttachAreaId] = useState('')
   const [attachRotated, setAttachRotated] = useState(false)
-  const [attachLength, setAttachLength] = useState('')
-  const [attachWidth, setAttachWidth] = useState('')
+  const [firstRoomOpen, setFirstRoomOpen] = useState(false)
+  const [roomsOpen, setRoomsOpen] = useState(false)
+  const [editingRoom, setEditingRoom] = useState<string | null>(null)
+  const [newRoomId, setNewRoomId] = useState('')
+  const [roomDraft, setRoomDraft] = useState({ name: '', lengthFt: '', widthFt: '', ceilingFt: '8' })
   const [attachMessage, setAttachMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [attachingRoom, setAttachingRoom] = useState(false)
   // Common sizes, so the usual case is one tap and anything else is one edit.
@@ -428,6 +440,7 @@ export function RestorationProjectDetail({
   const [placeCount, setPlaceCount] = useState('1')
   const [recordedAmount, setRecordedAmount] = useState('')
   const [recordedMethod, setRecordedMethod] = useState('square_other')
+  const [planReady, setPlanReady] = useState<boolean | null>(null)
   const [planData, setPlanData] = useState<{
     nodes: PlanNode[]
     walls: PlanWall[]
@@ -440,11 +453,6 @@ export function RestorationProjectDetail({
     label: string
     code?: string
   } | null>(null)
-
-  const [areaName, setAreaName] = useState('')
-  const [areaLength, setAreaLength] = useState('')
-  const [areaWidth, setAreaWidth] = useState('')
-  const [areaHeight, setAreaHeight] = useState('8')
 
   const [depositAmount, setDepositAmount] = useState('1000')
   const [finalPaymentAmount, setFinalPaymentAmount] = useState('')
@@ -529,7 +537,7 @@ export function RestorationProjectDetail({
         `/api/admin/ops/restoration/projects/${projectId}/walls`,
         { cache: 'no-store' },
       )
-      if (!response.ok) return false
+      if (!response.ok) throw new Error('Could not read the floor plan.')
       const result = await response.json()
       setPlanData({
         nodes: (result.nodes ?? []).map(
@@ -572,9 +580,10 @@ export function RestorationProjectDetail({
           }),
         ),
       })
+      setPlanReady(true)
       return true
     } catch {
-      // The plan is additive; a failure must not break the screen.
+      setPlanReady((ready) => ready ?? false)
       return false
     }
   }, [projectId])
@@ -995,29 +1004,38 @@ export function RestorationProjectDetail({
     () => Object.fromEntries(detail?.areas.map((area) => [area.id, area.name]) ?? []),
     [detail?.areas],
   )
+  const hasAnchorWalls = planData.walls.some((wall) => !wall.isPartialHeight)
+  const placingRoom = firstRoomOpen || planTool === 'attach'
   const selectedAttachWall = planData.walls.find((wall) => wall.id === attachWall?.wallId)
   const attachOptions = detail?.areas.filter((area) => area.id !== selectedAttachWall?.areaId) ?? []
   const roomToAttach = attachOptions.find((area) => area.id === attachAreaId)
-  const needsDimensions = Boolean(roomToAttach &&
+  const creatingRoom = attachAreaId === 'new' || (!attachAreaId && attachOptions.length === 0)
+  const placementName = creatingRoom ? roomDraft.name.trim() : roomToAttach?.name
+  const placementAreaId = creatingRoom ? newRoomId : roomToAttach?.id
+  const needsDimensions = creatingRoom || Boolean(roomToAttach &&
     !roomDimensions(roomToAttach.geometry) &&
     !planData.walls.some((wall) => wall.areaId === roomToAttach.id))
-  const placementRequest: RoomPlacementRequest | null = attachWall && roomToAttach ? {
+  const enteredDimensions = needsDimensions && roomDimensions({
+    length_ft: Number(roomDraft.lengthFt),
+    width_ft: Number(roomDraft.widthFt),
+  })
+  const newRoom = creatingRoom ? {
+    name: roomDraft.name.trim(),
+    ceilingFt: Number(roomDraft.ceilingFt),
+  } : undefined
+  const placementRequest: RoomPlacementRequest | null = attachWall && placementAreaId ? {
     ...attachWall,
-    areaId: roomToAttach.id,
+    areaId: placementAreaId,
     rotate: attachRotated,
-    ...(needsDimensions && attachLength && attachWidth ? {
-      lengthFt: Number(attachLength),
-      widthFt: Number(attachWidth),
-    } : {}),
+    ...(enteredDimensions || {}),
   } : null
   let roomPreview: ReturnType<typeof buildRoomPlacement> | null = null
   let placementError: string | null = null
-  if (planTool === 'attach' && placementRequest && roomToAttach &&
-    (!needsDimensions || (attachLength && attachWidth))) {
+  if (planTool === 'attach' && placementRequest && (!needsDimensions || enteredDimensions)) {
     try {
-      roomPreview = buildRoomPlacement(planData.nodes, planData.walls, roomToAttach.geometry, placementRequest)
-    } catch (e) {
-      placementError = e instanceof Error ? e.message : 'Could not preview the room.'
+      roomPreview = buildRoomPlacement(planData.nodes, planData.walls, roomToAttach?.geometry ?? null, placementRequest)
+    } catch (error) {
+      placementError = error instanceof Error ? error.message : 'Could not preview the room.'
     }
   }
 
@@ -1025,45 +1043,73 @@ export function RestorationProjectDetail({
     setAttachWall(null)
     setAttachAreaId('')
     setAttachRotated(false)
-    setAttachLength('')
-    setAttachWidth('')
+    setFirstRoomOpen(false)
+    setRoomDraft({ name: '', lengthFt: '', widthFt: '', ceilingFt: '8' })
     setAttachMessage(null)
   }
 
-  async function saveAttachedRoom() {
-    if (!placementRequest || !roomToAttach || !roomPreview || attachingRoom) return
+  function startRoomPlacement() {
+    resetAttachment()
+    setArmedTool(null)
+    setRoomsOpen(false)
+    setEditingRoom(null)
+    setNewRoomId(crypto.randomUUID())
+    setFirstRoomOpen(!hasAnchorWalls)
+    setPlanTool(hasAnchorWalls ? 'attach' : 'move')
+  }
+
+  async function savePlacedRoom() {
+    if (!placementName || !placementAreaId || attachingRoom || (needsDimensions && !enteredDimensions)) return
+    const command = firstRoomOpen
+      ? { first: true, areaId: placementAreaId, ...enteredDimensions }
+      : placementRequest && roomPreview && { ...placementRequest, preview: roomPreview.corners }
+    if (!command) return
+
     setAttachingRoom(true)
     setAttachMessage(null)
     try {
-      const response = await fetch(
-        `/api/admin/ops/restoration/projects/${projectId}/room-placement`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...placementRequest, preview: roomPreview.corners }),
-        },
-      )
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}))
-        if (response.status === 409) await Promise.all([loadPlan(), load()])
-        throw new Error(result.error ?? 'Could not save room placement. Try again.')
-      }
-      const refreshed = await loadPlan()
+      await saveRoomRequest('POST', { ...command, newRoom })
+      const [refreshed] = await Promise.all([loadPlan(), load()])
       resetAttachment()
       setPlanTool('move')
+      setRoomsOpen(false)
+      setEditingRoom(null)
       setAttachMessage({
         text: refreshed
-          ? `${roomToAttach.name} is attached.`
-          : `${roomToAttach.name} was saved. Refresh to see the updated map.`,
+          ? firstRoomOpen ? `${placementName} is on the map.` : `${placementName} is attached.`
+          : `${placementName} was saved. Refresh to see the updated map.`,
       })
-    } catch (e) {
+    } catch (error) {
       setAttachMessage({
-        text: e instanceof Error ? e.message : 'Could not save room placement. Try again.',
+        text: error instanceof Error ? error.message : 'Could not save this room. Try again.',
         error: true,
       })
     } finally {
       setAttachingRoom(false)
     }
+  }
+
+  async function saveRoomRequest(method: 'POST' | 'PATCH', body: object) {
+    const response = await fetch(
+      `/api/admin/ops/restoration/projects/${projectId}/room-placement`,
+      {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    )
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}))
+      if (response.status === 409) await Promise.all([loadPlan(), load()])
+      throw new Error(result.error ?? 'Could not save this room. Try again.')
+    }
+  }
+
+  async function saveRoomEdits(area: Detail['areas'][number], fields: RoomMeasurements, dimensions?: RoomDimensions) {
+    await saveRoomRequest('PATCH', { areaId: area.id, updatedAt: area.updated_at, fields, dimensions })
+    const [refreshed] = await Promise.all([loadPlan(), load()])
+    setEditingRoom(null)
+    setAttachMessage({ text: refreshed ? `${fields.name} was saved.` : 'Room saved. Refresh to see the updated map.' })
   }
 
   if (loading) {
@@ -1945,418 +1991,293 @@ export function RestorationProjectDetail({
         </Card>
       ) : null}
 
-      {/* ── Affected areas ─────────────────────────────────── */}
+      {/* ── Floor plan ─────────────────────────────────────── */}
       {!closed ? (
         <Card className={SECTION_CARD}>
-          <h2 className={`${SECTION_TITLE} mb-1`}>
-            <Ruler className={SECTION_ICON} /> Affected areas
-          </h2>
-          <p className="text-muted-foreground mb-3 text-sm">
-            Measure once. Square footage fills the line items, and the volume
-            sizes the drying equipment.
-          </p>
-
-          {detail.areas.length > 0 ? (
-            <div className="mb-3 flex flex-col divide-y">
-              {detail.areas.map((area) => (
-                <div
-                  key={area.id}
-                  className="flex flex-wrap items-center gap-2 py-2 text-sm"
-                >
-                  <Input
-                    className="h-9 min-w-32 flex-1"
-                    aria-label="Room name"
-                    defaultValue={area.name}
-                    onBlur={(e) => {
-                      const name = e.target.value.trim()
-                      if (name && name !== area.name) {
-                        void call(
-                          `/api/admin/ops/restoration/areas/${area.id}`,
-                          { method: 'PATCH', body: JSON.stringify({ name }) },
-                          `area-${area.id}`,
-                        )
-                      }
-                    }}
-                  />
-                  {(
-                    [
-                      ['affected_sqft', 'SF', area.affected_sqft],
-                      ['wall_linear_ft', 'LF', area.wall_linear_ft],
-                      ['ceiling_height_ft', 'ceil', area.ceiling_height_ft],
-                      [
-                        'affected_wall_ceiling_sqft',
-                        'wall SF',
-                        area.affected_wall_ceiling_sqft,
-                      ],
-                      ['insets_offsets', 'insets', area.insets_offsets],
-                    ] as const
-                  ).map(([field, label, value]) => (
-                    <label key={field} className="flex items-center gap-1">
-                      <Input
-                        className="h-9 w-20 text-right"
-                        type="number"
-                        step="any"
-                        aria-label={`${area.name} ${label}`}
-                        defaultValue={value ?? ''}
-                        onBlur={(e) => {
-                          const next =
-                            e.target.value === ''
-                              ? null
-                              : Number(e.target.value)
-                          if (next !== (value ?? null)) {
-                            void call(
-                              `/api/admin/ops/restoration/areas/${area.id}`,
-                              {
-                                method: 'PATCH',
-                                body: JSON.stringify({ [field]: next }),
-                              },
-                              `area-${area.id}`,
-                            )
-                          }
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className={SECTION_TITLE}><Ruler className={SECTION_ICON} /> Floor plan</h2>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" disabled={!planReady || attachingRoom || placingRoom}
+                onClick={startRoomPlacement}>
+                <Plus className="h-4 w-4" /> {hasAnchorWalls ? 'Attach room' : 'Add first room'}
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={!planReady || placingRoom}
+                aria-expanded={roomsOpen} aria-controls="restoration-room-list"
+                onClick={() => {
+                  setRoomsOpen(!roomsOpen)
+                  setEditingRoom(null)
+                }}>
+                Rooms ({detail.areas.length})
+                <ChevronDown className={`h-4 w-4 transition-transform ${roomsOpen ? 'rotate-180' : ''}`} />
+              </Button>
+            </div>
+          </div>
+          {planReady === false ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <p role="status">The floor plan could not load.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => void loadPlan()}>Retry map</Button>
+            </div>
+          ) : null}
+          {roomsOpen ? (
+            <div id="restoration-room-list" className="border-border/60 mb-3 divide-y rounded-lg border">
+              {detail.areas.length === 0 ? <p className="text-muted-foreground p-3 text-sm">No rooms added yet.</p> : null}
+              {detail.areas.map((area) => {
+                const expanded = editingRoom === area.id
+                const room = expanded ? editableRoomDimensions(planData.nodes, planData.walls, area.id, area.geometry) : null
+                return (
+                  <div key={area.id}>
+                    <button type="button" aria-expanded={expanded}
+                      className="hover:bg-muted/50 flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm font-medium"
+                      onClick={() => setEditingRoom(expanded ? null : area.id)}>
+                      <span>{area.name}</span>
+                      <span className="text-muted-foreground flex items-center gap-2 text-xs">
+                        {area.affected_sqft != null ? `${area.affected_sqft} SF` : null}
+                        <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+                      </span>
+                    </button>
+                    {room ? (
+                      <RestorationRoomEditor key={`${area.id}-${area.updated_at}`} area={area}
+                        dimensions={room.dimensions} custom={room.custom}
+                        onCancel={() => setEditingRoom(null)}
+                        onSave={(fields, dimensions) => saveRoomEdits(area, fields, dimensions)}
+                        onRemove={async () => {
+                          const removed = await call(
+                            `/api/admin/ops/restoration/areas/${area.id}`,
+                            { method: 'DELETE' },
+                            `del-area-${area.id}`,
+                          )
+                          if (!removed) throw new Error('Could not remove this room.')
+                          await loadPlan()
+                          setEditingRoom(null)
                         }}
                       />
-                      <span className="text-muted-foreground text-xs">
-                        {label}
-                      </span>
-                    </label>
-                  ))}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${area.name}`}
-                    onClick={async () => {
-                      await call(
-                        `/api/admin/ops/restoration/areas/${area.id}`,
-                        { method: 'DELETE' },
-                        `del-area-${area.id}`,
-                      )
-                      await loadPlan()
-                    }}
-                  >
-                    <Trash2 className="text-muted-foreground h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-              <p className="text-muted-foreground py-2 text-xs">
-                Every figure here is editable — measured area, wall perimeter,
-                ceiling height, wet wall/ceiling above 2 ft, and insets over 18
-                inches.
-              </p>
+                    ) : null}
+                  </div>
+                )
+              })}
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-32 flex-1">
-              <Label htmlFor="area-name" className="text-xs">
-                Room
-              </Label>
-              <Input
-                id="area-name"
-                className="h-9"
-                value={areaName}
-                onChange={(e) => setAreaName(e.target.value)}
-                placeholder="Basement rec room"
-              />
-            </div>
-            <div className="w-20">
-              <Label htmlFor="area-len" className="text-xs">
-                Length
-              </Label>
-              <Input
-                id="area-len"
-                className="h-9"
-                type="number"
-                step="any"
-                value={areaLength}
-                onChange={(e) => setAreaLength(e.target.value)}
-              />
-            </div>
-            <div className="w-20">
-              <Label htmlFor="area-wid" className="text-xs">
-                Width
-              </Label>
-              <Input
-                id="area-wid"
-                className="h-9"
-                type="number"
-                step="any"
-                value={areaWidth}
-                onChange={(e) => setAreaWidth(e.target.value)}
-              />
-            </div>
-            <div className="w-20">
-              <Label htmlFor="area-hgt" className="text-xs">
-                Ceiling
-              </Label>
-              <Input
-                id="area-hgt"
-                className="h-9"
-                type="number"
-                step="any"
-                value={areaHeight}
-                onChange={(e) => setAreaHeight(e.target.value)}
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={
-                busy === 'add-area' ||
-                !areaName.trim() ||
-                !areaLength ||
-                !areaWidth
-              }
-              onClick={async () => {
-                await call(
-                  `/api/admin/ops/restoration/projects/${projectId}/areas`,
-                  {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      name: areaName.trim(),
-                      length_ft: Number(areaLength),
-                      width_ft: Number(areaWidth),
-                      ceiling_height_ft: Number(areaHeight) || 8,
-                    }),
-                  },
-                  'add-area',
-                )
-                // The room is drawn as it is created, so pull the plan too.
-                await loadPlan()
-                setAreaName('')
-                setAreaLength('')
-                setAreaWidth('')
-              }}
-            >
-              <Plus className="h-4 w-4" /> Add
-            </Button>
-          </div>
-
-          <div className="mt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Label className="text-sm">Floor plan</Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={attachingRoom || !planData.walls.some((wall) => !wall.isPartialHeight) || detail.areas.length === 0}
-                  aria-pressed={planTool === 'attach'}
-                  onClick={() => {
-                    resetAttachment()
-                    setArmedTool(null)
-                    setPlanTool(planTool === 'attach' ? 'move' : 'attach')
-                  }}
-                >
-                  <Plus className="h-4 w-4" /> Attach room
-                </Button>
-                <div className="border-border/60 flex flex-wrap rounded-md border p-0.5">
-                  {(
-                    [
-                      ['move', 'Pan map'],
-                      ['wall', 'Wall'],
-                      ['resize', 'Move or resize room'],
-                      ['corner', 'Corner'],
-                      ['door', 'Door'],
-                      ['pin', 'Place'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={attachingRoom}
-                      onClick={() => {
-                        resetAttachment()
-                        setPlanTool(value)
-                        if (value !== 'pin') setArmedTool(null)
-                      }}
-                      className={`rounded px-2 py-1 text-xs ${
-                        planTool === value
-                          ? 'bg-sky-600 text-white'
-                          : 'text-muted-foreground hover:bg-muted/60'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {detail.areas.length > 0 ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs"
-                    title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
-                    disabled={busy === 'seed-walls' || planTool === 'attach'}
-                    onClick={async () => {
-                      setBusy('seed-walls')
-                      await fetch(
-                        `/api/admin/ops/restoration/projects/${projectId}/walls`,
-                        {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ from_areas: true }),
-                        },
-                      )
-                      await loadPlan()
-                      setBusy(null)
-                    }}
-                  >
-                    Redraw measured rooms
-                  </Button>
-                ) : null}
-                {planData.walls.length > 0 ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground h-7 text-xs"
-                    disabled={busy === 'clear-plan' || planTool === 'attach'}
-                    onClick={async () => {
-                      setBusy('clear-plan')
-                      await fetch(
-                        `/api/admin/ops/restoration/projects/${projectId}/walls`,
-                        { method: 'DELETE' },
-                      )
-                      await loadPlan()
-                      setBusy(null)
-                    }}
-                  >
-                    Clear plan
-                  </Button>
-                ) : null}
-              </div>
-
-              {planTool === 'door' ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      ['doorway', 'Door'],
-                      ['window', 'Window'],
-                    ] as const
-                  ).map(([kind, label]) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      onClick={() => setOpeningKind(kind)}
-                      className={`rounded-full border px-2.5 py-1 text-xs ${
-                        openingKind === kind
-                          ? kind === 'window'
-                            ? 'border-cyan-400 bg-cyan-500 text-white'
-                            : 'border-amber-400 bg-amber-500 text-white'
-                          : 'border-border/60 hover:bg-muted/60'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  {(
-                    [
-                      ['Single', 3],
-                      ['Double', 6],
-                    ] as const
-                  ).map(([label, width]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => setOpeningWidth(width)}
-                      className={`rounded-full border px-2.5 py-1 text-xs ${
-                        openingWidth === width
-                          ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                          : 'border-border/60 hover:bg-muted/60'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  <label className="flex items-center gap-1">
-                    <Input
-                      className="h-7 w-16 text-right"
-                      type="number"
-                      step="any"
-                      min={0.5}
-                      aria-label="Opening width in feet"
-                      value={openingWidth}
-                      onChange={(e) =>
-                        setOpeningWidth(Number(e.target.value) || 3)
-                      }
-                    />
-                    <span className="text-muted-foreground text-xs">ft</span>
-                  </label>
-                  {selectedOpeningId ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive h-7 text-xs"
-                      onClick={async () => {
-                        await fetch(
-                          `/api/admin/ops/restoration/openings/${selectedOpeningId}`,
-                          { method: 'DELETE' },
-                        )
-                        setSelectedOpeningId(null)
-                        await loadPlan()
-                      }}
-                    >
-                      <Trash2 className="mr-1 h-3 w-3" /> Delete selected
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {planTool === 'pin' ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {armedTool ? (
-                    <button
-                      type="button"
-                      className="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white"
-                      onClick={() => setArmedTool(null)}
-                    >
-                      Placing {armedTool.label} — tap the plan (cancel)
-                    </button>
-                  ) : (
-                    <>
-                      {EQUIPMENT_CODES.map((equipment) => (
+          <div>
+            {!placingRoom ? (
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <details>
+                  <summary className="text-muted-foreground hover:text-foreground cursor-pointer py-1 text-sm">
+                    Map tools
+                  </summary>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <div className="border-border/60 flex flex-wrap rounded-md border p-0.5">
+                      {(
+                        [
+                          ['move', 'Pan map'],
+                          ['wall', 'Wall'],
+                          ['resize', 'Move or resize room'],
+                          ['corner', 'Corner'],
+                          ['door', 'Door'],
+                          ['pin', 'Place'],
+                        ] as const
+                      ).map(([value, label]) => (
                         <button
-                          key={equipment.code}
+                          key={value}
                           type="button"
-                          className="border-border/60 hover:bg-muted/60 rounded-full border px-2.5 py-1 text-xs"
-                          onClick={() =>
-                            setArmedTool({
-                              kind: 'equipment',
-                              label: equipment.label,
-                              code: equipment.code,
-                            })
-                          }
+                          disabled={attachingRoom}
+                          onClick={() => {
+                            resetAttachment()
+                            setPlanTool(value)
+                            if (value !== 'pin') setArmedTool(null)
+                          }}
+                          className={`rounded px-2 py-1 text-xs ${
+                            planTool === value
+                              ? 'bg-sky-600 text-white'
+                              : 'text-muted-foreground hover:bg-muted/60'
+                          }`}
                         >
-                          + {equipment.label}
+                          {label}
                         </button>
                       ))}
-                      <span className="flex items-center gap-1">
-                        <select
-                          aria-label="Material for the next reading point"
-                          className="border-input bg-background h-7 rounded-full border px-2 text-xs"
-                          value={pointMaterial}
-                          onChange={(e) => setPointMaterial(e.target.value)}
-                        >
-                          {MATERIALS.map((material) => (
-                            <option key={material} value={material}>
-                              {material}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="rounded-full border border-amber-400 px-2.5 py-1 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
-                          onClick={() =>
-                            setArmedTool({
-                              kind: 'reading',
-                              label: `${pointMaterial} point`,
-                            })
-                          }
-                        >
-                          + Reading point
-                        </button>
-                      </span>
-                    </>
-                  )}
-                </div>
-              ) : null}
-            </div>
+                    </div>
+                    {detail.areas.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
+                        disabled={busy === 'seed-walls'}
+                        onClick={async () => {
+                          setBusy('seed-walls')
+                          await fetch(
+                            `/api/admin/ops/restoration/projects/${projectId}/walls`,
+                            {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ from_areas: true }),
+                            },
+                          )
+                          await loadPlan()
+                          setBusy(null)
+                        }}
+                      >
+                        Redraw measured rooms
+                      </Button>
+                    ) : null}
+                    {planData.walls.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-muted-foreground h-7 text-xs"
+                        disabled={busy === 'clear-plan'}
+                        onClick={async () => {
+                          setBusy('clear-plan')
+                          await fetch(
+                            `/api/admin/ops/restoration/projects/${projectId}/walls`,
+                            { method: 'DELETE' },
+                          )
+                          await loadPlan()
+                          setBusy(null)
+                        }}
+                      >
+                        Clear plan
+                      </Button>
+                    ) : null}
+                  </div>
+                </details>
+
+                {planTool === 'door' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ['doorway', 'Door'],
+                        ['window', 'Window'],
+                      ] as const
+                    ).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => setOpeningKind(kind)}
+                        className={`rounded-full border px-2.5 py-1 text-xs ${
+                          openingKind === kind
+                            ? kind === 'window'
+                              ? 'border-cyan-400 bg-cyan-500 text-white'
+                              : 'border-amber-400 bg-amber-500 text-white'
+                            : 'border-border/60 hover:bg-muted/60'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {(
+                      [
+                        ['Single', 3],
+                        ['Double', 6],
+                      ] as const
+                    ).map(([label, width]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setOpeningWidth(width)}
+                        className={`rounded-full border px-2.5 py-1 text-xs ${
+                          openingWidth === width
+                            ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                            : 'border-border/60 hover:bg-muted/60'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <label className="flex items-center gap-1">
+                      <Input
+                        className="h-7 w-16 text-right"
+                        type="number"
+                        step="any"
+                        min={0.5}
+                        aria-label="Opening width in feet"
+                        value={openingWidth}
+                        onChange={(e) =>
+                          setOpeningWidth(Number(e.target.value) || 3)
+                        }
+                      />
+                      <span className="text-muted-foreground text-xs">ft</span>
+                    </label>
+                    {selectedOpeningId ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive h-7 text-xs"
+                        onClick={async () => {
+                          await fetch(
+                            `/api/admin/ops/restoration/openings/${selectedOpeningId}`,
+                            { method: 'DELETE' },
+                          )
+                          setSelectedOpeningId(null)
+                          await loadPlan()
+                        }}
+                      >
+                        <Trash2 className="mr-1 h-3 w-3" /> Delete selected
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {planTool === 'pin' ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {armedTool ? (
+                      <button
+                        type="button"
+                        className="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white"
+                        onClick={() => setArmedTool(null)}
+                      >
+                        Placing {armedTool.label} — tap the plan (cancel)
+                      </button>
+                    ) : (
+                      <>
+                        {EQUIPMENT_CODES.map((equipment) => (
+                          <button
+                            key={equipment.code}
+                            type="button"
+                            className="border-border/60 hover:bg-muted/60 rounded-full border px-2.5 py-1 text-xs"
+                            onClick={() =>
+                              setArmedTool({
+                                kind: 'equipment',
+                                label: equipment.label,
+                                code: equipment.code,
+                              })
+                            }
+                          >
+                            + {equipment.label}
+                          </button>
+                        ))}
+                        <span className="flex items-center gap-1">
+                          <select
+                            aria-label="Material for the next reading point"
+                            className="border-input bg-background h-7 rounded-full border px-2 text-xs"
+                            value={pointMaterial}
+                            onChange={(e) => setPointMaterial(e.target.value)}
+                          >
+                            {MATERIALS.map((material) => (
+                              <option key={material} value={material}>
+                                {material}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="rounded-full border border-amber-400 px-2.5 py-1 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                            onClick={() =>
+                              setArmedTool({
+                                kind: 'reading',
+                                label: `${pointMaterial} point`,
+                              })
+                            }
+                          >
+                            + Reading point
+                          </button>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {/*
               Which visit everything on this screen is being recorded against.
@@ -2443,67 +2364,89 @@ export function RestorationProjectDetail({
                 {attachMessage.text}
               </p>
             ) : null}
-            {planTool === 'attach' ? (
-              <div className="mb-2 space-y-3 rounded-lg border border-sky-500/40 bg-sky-500/5 p-3">
-                <p className="text-sm font-medium">
-                  {!attachWall
-                    ? 'Tap the wall the rooms share.'
-                    : !selectedAttachWall
-                      ? 'That wall is gone. Tap another wall.'
-                      : roomToAttach
-                        ? 'Tap along the wall to adjust the room’s position.'
-                        : 'Choose the room to attach to the highlighted wall.'}
-                </p>
-                {selectedAttachWall ? (
-                  <div className="space-y-1" id="attach-room-picker">
-                    <Label htmlFor="room-to-attach">Affected area</Label>
-                    <select
-                      id="room-to-attach"
-                      className="border-input bg-background h-10 w-full rounded-md border px-2 text-sm"
-                      value={attachAreaId}
-                      disabled={attachingRoom || attachOptions.length === 0}
-                      onChange={(event) => {
-                        setAttachAreaId(event.target.value)
-                        setAttachRotated(false)
-                        setAttachLength('')
-                        setAttachWidth('')
-                        setAttachMessage(null)
-                      }}
-                    >
-                      <option value="">{attachOptions.length ? 'Choose an existing room' : 'No other affected areas'}</option>
-                      {attachOptions.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
-                    </select>
-                  </div>
+            {placingRoom ? (
+              <form className="mb-2 space-y-3 rounded-lg border border-sky-500/40 bg-sky-500/5 p-3"
+                id="room-placement-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void savePlacedRoom()
+                }}>
+                {!firstRoomOpen ? (
+                  <p className="text-sm font-medium">
+                    {!attachWall
+                      ? 'Tap the wall the rooms share.'
+                      : !selectedAttachWall
+                        ? 'That wall is gone. Tap another wall.'
+                        : roomPreview
+                          ? 'Tap along the wall to adjust the placement.'
+                          : 'Choose an existing room or add a new one.'}
+                  </p>
                 ) : null}
-                {needsDimensions ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-sm">
-                      <span>Length (ft)</span>
-                      <Input type="number" min="0.1" max="1000" step="any" value={attachLength}
-                        disabled={attachingRoom} onChange={(event) => setAttachLength(event.target.value)} />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                      <span>Width (ft)</span>
-                      <Input type="number" min="0.1" max="1000" step="any" value={attachWidth}
-                        disabled={attachingRoom} onChange={(event) => setAttachWidth(event.target.value)} />
-                    </label>
+                {firstRoomOpen || selectedAttachWall ? (
+                  <div className="space-y-3" id="attach-room-picker">
+                    {attachOptions.length ? (
+                      <label className="block space-y-1 text-sm">
+                        <span>Room to place</span>
+                        <select
+                          className="border-input bg-background h-10 w-full rounded-md border px-2 text-sm"
+                          value={attachAreaId}
+                          disabled={attachingRoom}
+                          onChange={(event) => {
+                            setAttachAreaId(event.target.value)
+                            setAttachRotated(false)
+                            setRoomDraft({ name: '', lengthFt: '', widthFt: '', ceilingFt: '8' })
+                            setAttachMessage(null)
+                          }}
+                        >
+                          <option value="">Choose a room</option>
+                          <option value="new">Add new room</option>
+                          {attachOptions.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                        </select>
+                      </label>
+                    ) : null}
+                    {creatingRoom ? (
+                      <label className="block space-y-1 text-sm">
+                        <span>Room name</span>
+                        <Input required maxLength={200} value={roomDraft.name} disabled={attachingRoom}
+                          onChange={(event) => setRoomDraft({ ...roomDraft, name: event.target.value })} />
+                      </label>
+                    ) : null}
+                    {needsDimensions ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" key={attachAreaId}>
+                        <RoomDimensionFields required disabled={attachingRoom}
+                          onChange={(field, value) => setRoomDraft((draft) => ({ ...draft, [field]: value }))} />
+                        {creatingRoom ? (
+                          <label className="space-y-1 text-sm">
+                            <span>Ceiling (ft)</span>
+                            <Input type="number" min="0.1" max="1000" step="any" required
+                              value={roomDraft.ceilingFt} disabled={attachingRoom}
+                              onChange={(event) => setRoomDraft({ ...roomDraft, ceilingFt: event.target.value })} />
+                          </label>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {placementError ? <p role="status" className="text-destructive text-sm">{placementError}</p> : null}
                 <div className="flex flex-wrap gap-2">
-                  {roomToAttach ? (
-                    <Button variant="outline" size="sm" disabled={attachingRoom} onClick={() => setAttachRotated(!attachRotated)}>
+                  {firstRoomOpen ? (
+                    <Button type="submit" size="sm" disabled={attachingRoom || !placementName || (needsDimensions && !enteredDimensions)}>
+                      {attachingRoom ? 'Saving…' : 'Save room'}
+                    </Button>
+                  ) : placementAreaId && (enteredDimensions || roomToAttach) ? (
+                    <Button type="button" variant="outline" size="sm" disabled={attachingRoom}
+                      onClick={() => setAttachRotated(!attachRotated)}>
                       Rotate room
                     </Button>
                   ) : null}
-                  <Button variant="ghost" size="sm" disabled={attachingRoom} onClick={() => {
+                  <Button type="button" variant="ghost" size="sm" disabled={attachingRoom} onClick={() => {
                     resetAttachment()
                     setPlanTool('move')
                   }}>
                     Cancel
                   </Button>
                 </div>
-              </div>
+              </form>
             ) : null}
 
             <WallPlan
@@ -2514,7 +2457,7 @@ export function RestorationProjectDetail({
               tool={planTool}
               roomNames={roomNames}
               attachWallId={planTool === 'attach' ? attachWall?.wallId : undefined}
-              roomPreview={roomPreview && roomToAttach ? { ...roomPreview, name: roomToAttach.name } : undefined}
+              roomPreview={roomPreview ? { ...roomPreview, name: placementName || 'New room' } : undefined}
               onAttachWall={(wallId, offsetFt) => {
                 if (attachingRoom) return
                 setAttachWall({ wallId, offsetFt })
@@ -2525,6 +2468,7 @@ export function RestorationProjectDetail({
                 }
                 if (planData.walls.find((wall) => wall.id === wallId)?.areaId === attachAreaId) {
                   setAttachAreaId('')
+                  setRoomDraft({ name: '', lengthFt: '', widthFt: '', ceilingFt: '8' })
                 }
                 setAttachMessage(null)
               }}
@@ -2796,9 +2740,10 @@ export function RestorationProjectDetail({
                 )
               }}
             />
-            {planTool === 'attach' && roomToAttach ? (
-              <Button className="mt-2 w-full sm:w-auto" disabled={!roomPreview || attachingRoom} onClick={saveAttachedRoom}>
-                {attachingRoom ? 'Attaching…' : `Attach ${roomToAttach.name}`}
+            {planTool === 'attach' && placementName ? (
+              <Button type="submit" form="room-placement-form" className="mt-2 w-full sm:w-auto"
+                disabled={!roomPreview || attachingRoom}>
+                {attachingRoom ? 'Saving…' : `Attach ${placementName}`}
               </Button>
             ) : null}
             <p className="text-muted-foreground mt-1 text-xs">

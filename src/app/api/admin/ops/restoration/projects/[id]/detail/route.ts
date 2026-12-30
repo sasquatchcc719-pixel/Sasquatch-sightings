@@ -103,7 +103,7 @@ export async function GET(
       supabase
         .from('restoration_areas')
         .select(
-          'id, name, floor_sqft, affected_sqft, wall_linear_ft, ceiling_height_ft, affected_wall_ceiling_sqft, insets_offsets, geometry, plan_x, plan_y, points',
+          'id, name, floor_sqft, affected_sqft, wall_linear_ft, ceiling_height_ft, affected_wall_ceiling_sqft, insets_offsets, geometry, plan_x, plan_y, points, updated_at',
         )
         .eq('project_id', id)
         .order('sort_order')

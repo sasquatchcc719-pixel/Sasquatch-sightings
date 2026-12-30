@@ -574,8 +574,8 @@ export function WallPlan({
         )
       }) : null}
 
-      {/* Wall lengths — click one to type an exact figure. */}
-      {scale > 0
+      {/* Reveal wall measurements with the editing tools so room names stay legible. */}
+      {scale > 0 && labelsInteractive
         ? resolved.filter((wall) => !previewWallIds.has(wall.id)).map((wall) => {
             const mid = toScreen(
               (wall.start.x + wall.end.x) / 2,
@@ -991,7 +991,7 @@ export function WallPlan({
         <p className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm">
           {tool === 'wall'
             ? 'Drag anywhere here to draw your first wall.'
-            : 'Switch to the Wall tool and drag to draw.'}
+            : 'Use Add first room to put a room on the map.'}
         </p>
       ) : null}
     </div>

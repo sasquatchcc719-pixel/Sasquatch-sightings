@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildRoomPlacement } from './restoration-room-placement'
+import {
+  buildRoomPlacement,
+  editableRoomDimensions,
+  firstRoomCorners,
+  resizeRoomOutline,
+} from './restoration-room-placement'
 import { rectangleWalls } from './restoration-walls'
 
 function room(id: string, x: number, y: number, length: number, width: number) {
@@ -118,5 +123,63 @@ describe('snapping an affected area to a wall', () => {
         request,
       ),
     ).toThrow('shares corners')
+  })
+})
+
+describe('editing room dimensions', () => {
+  it('creates an outline for the first room with no wall selection', () => {
+    expect(
+      firstRoomCorners([], { lengthFt: 10, widthFt: 12 }).map(({ x, y }) => [
+        x,
+        y,
+      ]),
+    ).toEqual([
+      [0, 0],
+      [10, 0],
+      [10, 12],
+      [0, 12],
+    ])
+  })
+
+  it('resizes an attached rectangle without moving its shared wall', () => {
+    const attached = room('bathroom', 3, -4, 6, 4)
+    const nodes = [...bedroom.nodes, ...attached.nodes]
+    const walls = [...bedroom.walls, ...attached.walls]
+    const geometry = { length_ft: 6, width_ft: 4 }
+    expect(
+      editableRoomDimensions(nodes, walls, 'bathroom', geometry).dimensions,
+    ).toMatchObject({ lengthFt: 6, widthFt: 4 })
+    const result = resizeRoomOutline(nodes, walls, 'bathroom', geometry, {
+      lengthFt: 7,
+      widthFt: 5,
+    })
+    expect(result?.map((corner) => corner.id).sort()).toEqual(
+      attached.nodes.map((node) => node.id),
+    )
+    expect(result?.filter((point) => point.y === 0)).toHaveLength(2)
+    expect(result?.filter((point) => point.y === -5)).toHaveLength(2)
+    expect(() =>
+      resizeRoomOutline(nodes, walls, 'bathroom', geometry, {
+        lengthFt: 16,
+        widthFt: 5,
+      }),
+    ).toThrow('shared wall')
+  })
+
+  it('keeps smaller adjoining rooms connected when changing the larger room', () => {
+    const adjoining = room('bathroom', 3, -4, 6, 4)
+    const result = resizeRoomOutline(
+      [...bedroom.nodes, ...adjoining.nodes],
+      [...bedroom.walls, ...adjoining.walls],
+      'bedroom',
+      { length_ft: 15, width_ft: 12 },
+      { lengthFt: 16, widthFt: 13 },
+    )
+    const seam = result?.filter((corner) => corner.y === 0) ?? []
+    expect(Math.min(...seam.map((corner) => corner.x))).toBeLessThanOrEqual(3)
+    expect(Math.max(...seam.map((corner) => corner.x))).toBeGreaterThanOrEqual(
+      9,
+    )
+    expect(Math.max(...(result ?? []).map((corner) => corner.y))).toBe(13)
   })
 })
