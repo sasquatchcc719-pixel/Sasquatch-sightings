@@ -37,7 +37,11 @@ import {
   hoursSince,
   warningsForLoss,
 } from '@/lib/ops/restoration-material-guidance'
-import { roomAirVolume } from '@/lib/ops/restoration-drying-plan'
+import {
+  buildDryingPlan,
+  type AirflowDensity,
+  type LossClass,
+} from '@/lib/ops/restoration-drying-plan'
 import { GROUP_ORDER } from '@/lib/ops/restoration-catalog-groups'
 import {
   WallPlan,
@@ -455,6 +459,7 @@ export function RestorationProjectDetail({
     walls: PlanWall[]
     openings: WallOpening[]
   }>({ nodes: [], walls: [], openings: [], areas: [], version: '', canUndo: false })
+  const [airflowDensity, setAirflowDensity] = useState<AirflowDensity>('normal')
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [armedTool, setArmedTool] = useState<{
     kind: 'equipment' | 'reading'
@@ -670,24 +675,29 @@ export function RestorationProjectDetail({
     setCheckAmount((prev) => (prev ? prev : balanceDueDollars))
   }, [balanceDueDollars])
 
-  const roomVolumes = useMemo(
+  const dryingPlan = useMemo(
     () =>
-      (detail?.areas ?? []).map((area) => {
-        // A closed outline includes its closets. Count the footprint once.
-        const polygon = outline(planData.nodes, planData.walls, area.id)
-        const mapped = polygon && loopAreaSqft(polygon, polygon.map(n => n.id))
-        const size = roomDimensions(area.geometry)
-        const measured = size && size.lengthFt * size.widthFt
-        const floor = mapped || Number(area.floor_sqft) || measured
-        return {
-          id: area.id,
-          name: area.name,
-          ...roomAirVolume(floor, area.ceiling_height_ft),
-        }
-      }),
-    [detail?.areas, planData],
+      buildDryingPlan(
+        (detail?.areas ?? []).map((area) => {
+          // A closed outline includes its closets. Count the footprint once.
+          const polygon = outline(planData.nodes, planData.walls, area.id)
+          const mapped = polygon && loopAreaSqft(polygon, polygon.map(n => n.id))
+          const size = roomDimensions(area.geometry)
+          const measured = size && size.lengthFt * size.widthFt
+          return {
+            name: area.name,
+            floorSqft: mapped || Number(area.floor_sqft) || measured,
+            ceilingHeightFt: area.ceiling_height_ft,
+          }
+        }),
+        {
+          lossClass: (detail?.project.loss_class ?? 2) as LossClass,
+          density: airflowDensity,
+        },
+      ),
+    [detail?.areas, detail?.project.loss_class, planData, airflowDensity],
   )
-  const totalCubicFt = roomVolumes.reduce((sum, room) => sum + room.cubicFt, 0)
+  const { totalCubicFt, perArea: roomVolumes } = dryingPlan
   const missingFloor = roomVolumes.some(room => room.missingFloor)
   const assumedHeight = roomVolumes.some(room => !room.missingFloor && room.assumedHeight)
 
@@ -2811,11 +2821,64 @@ export function RestorationProjectDetail({
 
           {roomVolumes.length > 0 ? (
             <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/40">
-              <p className="font-medium text-sky-900 dark:text-sky-200">
-                {totalCubicFt > 0
-                  ? `${totalCubicFt.toLocaleString(undefined, { maximumFractionDigits: 2 })} cu ft of air`
-                  : 'Air volume unavailable'}
-              </p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-sky-900 dark:text-sky-200">
+                  {totalCubicFt > 0
+                    ? `${totalCubicFt.toLocaleString()} cu ft of air`
+                    : 'Air volume unavailable'}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="loss-class" className="text-xs">
+                    Class
+                  </Label>
+                  <select
+                    id="loss-class"
+                    className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+                    value={project.loss_class ?? 2}
+                    onChange={(e) =>
+                      void call(
+                        `/api/admin/ops/restoration/projects/${projectId}`,
+                        {
+                          method: 'PATCH',
+                          body: JSON.stringify({
+                            loss_class: Number(e.target.value),
+                          }),
+                        },
+                        'class',
+                      )
+                    }
+                  >
+                    {[1, 2, 3, 4].map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Build-out density"
+                    className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+                    value={airflowDensity}
+                    onChange={(e) =>
+                      setAirflowDensity(e.target.value as AirflowDensity)
+                    }
+                  >
+                    <option value="open">Open</option>
+                    <option value="normal">Normal</option>
+                    <option value="dense">Dense</option>
+                  </select>
+                </div>
+              </div>
+
+              {totalCubicFt > 0 ? (
+                <p className="text-sky-900 dark:text-sky-200">
+                  <strong>{dryingPlan.airMovers} air mover{dryingPlan.airMovers === 1 ? '' : 's'}</strong>
+                  {dryingPlan.suggestedDehu
+                    ? ` · ${dryingPlan.dehuCount} × ${
+                        dryingPlan.suggestedDehu === 'DHM>>' ? 'LGR' : 'small'
+                      } dehumidifier${dryingPlan.dehuCount === 1 ? '' : 's'} (${dryingPlan.dehumidifierPintsPerDay} PPD target)`
+                    : ''}
+                </p>
+              ) : null}
               {missingFloor ? (
                 <p className="mt-1 text-xs">
                   {totalCubicFt > 0 ? 'Partial volume. ' : ''}
@@ -2827,24 +2890,39 @@ export function RestorationProjectDetail({
               ) : null}
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-sky-800 dark:text-sky-300">
-                  Air volume by room
+                  How this was worked out
                 </summary>
                 <div className="text-muted-foreground mt-2 flex flex-col gap-1 text-xs">
-                  {roomVolumes.map(room => (
-                    <div key={room.id} className="border-t border-sky-500/20 py-1">
+                  {totalCubicFt > 0 ? (
+                    <p>Estimate one air mover per {dryingPlan.cubicFtPerMover} cu ft, rounded up in each room.</p>
+                  ) : null}
+                  {roomVolumes.map((room, index) => (
+                    <div key={index} className="border-t border-sky-500/20 py-1">
                       <strong>{room.name}</strong>
                       {room.missingFloor ? (
                         <div>Missing floor dimensions</div>
                       ) : (
                         <div>
                           {room.floorSqft.toLocaleString(undefined, { maximumFractionDigits: 2 })} SF × {room.ceilingHeightFt} ft
-                          {room.assumedHeight ? ' (assumed)' : ''} = {room.cubicFt.toLocaleString(undefined, { maximumFractionDigits: 2 })} cu ft
+                          {room.assumedHeight ? ' (assumed)' : ''} = {room.cubicFt.toLocaleString()} cu ft
+                          {' · '}{room.total} air mover{room.total === 1 ? '' : 's'}
                         </div>
                       )}
                     </div>
                   ))}
+                  {dryingPlan.dehumidifierPintsPerDay ? (
+                    <p className="border-t border-sky-500/20 pt-2">
+                      {totalCubicFt.toLocaleString()} cu ft ÷ {dryingPlan.dehuFactor} (LGR, Class {project.loss_class ?? 2})
+                      {' = '}{dryingPlan.dehumidifierPintsPerDay} pints per day, rounded up.
+                    </p>
+                  ) : null}
                 </div>
               </details>
+              {totalCubicFt > 0 ? (
+                <p className="text-muted-foreground mt-2 text-xs">
+                  Planning estimate only. You choose which equipment to place.
+                </p>
+              ) : null}
             </div>
           ) : null}
         </Card>

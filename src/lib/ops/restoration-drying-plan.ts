@@ -1,24 +1,14 @@
 /**
- * Initial drying plan, per ANSI/IICRC S500.
- *
- * Sources, both read directly rather than recalled:
- *  - Air movers: ANSI/IICRC S500-2021 §12.5.3 "Controlling Airflow", pp. 67-68.
- *  - Dehumidification: IICRC "Initial Dehumidification Recommendation Factors and
- *    Formulas", Imperial, revision 3.1.22.
- *
- * These are INITIAL recommendations. S500 is explicit that the actual number
- * varies with build-out density, obstructions and the materials involved, and
- * that drying is verified by readings rather than by the formula. What gets
- * billed is always the equipment actually placed on the job.
+ * Planning estimates only. The volume allowance for air movers is an app
+ * heuristic, not an S500 air-mover formula or a measured airflow rating.
+ * Dehumidifiers use the IICRC Initial Dehumidification Recommendation
+ * Factors and Formulas, Imperial, revision 3.1.22.
+ * Only equipment placed on the job is billed.
  */
 
 export type LossClass = 1 | 2 | 3 | 4
 export type DehumidifierType = 'lgr' | 'conventional' | 'desiccant'
 
-/**
- * S500 gives a range for air-mover spacing because a cluttered room needs more
- * airflow than an open one. Density picks a point in that range.
- */
 export type AirflowDensity = 'open' | 'normal' | 'dense'
 
 /** IICRC Initial Dehumidification factor chart, Imperial rev 3.1.22. */
@@ -29,28 +19,19 @@ export const DEHU_FACTORS: Record<DehumidifierType, Record<LossClass, number | n
   desiccant: { 1: 1, 2: 2, 3: 3, 4: 3 },
 }
 
-/** S500 §12.5.3: one air mover per 50-70 sf of affected wet floor, per room. */
-const FLOOR_SQFT_PER_AIR_MOVER: Record<AirflowDensity, number> = {
-  open: 70,
-  normal: 60,
-  dense: 50,
+// Convert the original spacing presets to fixed volumes using an 8 ft
+// reference ceiling. Actual ceiling height only enters the room volume.
+const CUBIC_FT_PER_MOVER: Record<AirflowDensity, number> = {
+  open: 70 * 8,
+  normal: 60 * 8,
+  dense: 50 * 8,
 }
-
-/** S500 §12.5.3: one per 100-150 sf of wet ceiling and wall above ~2 ft. */
-const WALL_CEILING_SQFT_PER_AIR_MOVER: Record<AirflowDensity, number> = {
-  open: 150,
-  normal: 125,
-  dense: 100,
-}
-
-/** S500 §12.5.3: a room under 25 sf may need only one air mover. */
-const SMALL_ROOM_SQFT = 25
 
 export type AreaInput = {
   name?: string
   /** Entire room inside the drying chamber. Affected SF remains a separate billing input. */
   floorSqft?: number | null
-  affectedSqft: number | null
+  affectedSqft?: number | null
   ceilingHeightFt: number | null
   /** Wet ceiling and wall above ~2 ft. */
   affectedWallCeilingSqft?: number | null
@@ -66,10 +47,6 @@ export type AreaAirMovers = {
   cubicFt: number
   missingFloor: boolean
   assumedHeight: boolean
-  perRoom: number
-  forFloor: number
-  forWallCeiling: number
-  forInsets: number
   total: number
 }
 
@@ -77,6 +54,7 @@ export type DryingSuggestion = {
   totalFloorSqft: number
   totalAffectedSqft: number
   totalCubicFt: number
+  cubicFtPerMover: number
   airMovers: number
   perArea: AreaAirMovers[]
   /** Null for Class 4 on a conventional unit, which the chart marks N/A. */
@@ -132,8 +110,7 @@ export function buildDryingPlan(
   const dehuType = options.dehuType ?? 'lgr'
   const density = options.density ?? 'normal'
 
-  const floorPer = FLOOR_SQFT_PER_AIR_MOVER[density]
-  const wallPer = WALL_CEILING_SQFT_PER_AIR_MOVER[density]
+  const cubicFtPerMover = CUBIC_FT_PER_MOVER[density]
 
   let totalFloorSqft = 0
   let totalAffectedSqft = 0
@@ -144,32 +121,19 @@ export function buildDryingPlan(
     const wet = Number(area.affectedSqft)
     const sqft = Number.isFinite(wet) && wet > 0 ? wet : 0
     const volume = roomAirVolume(area.floorSqft, area.ceilingHeightFt)
-    const wallCeiling = Math.max(0, Number(area.affectedWallCeilingSqft ?? 0) || 0)
-    const insets = Math.max(0, Math.floor(Number(area.insetsOffsets ?? 0) || 0))
-    if (volume.missingFloor && !sqft && !wallCeiling) continue
 
     totalFloorSqft += volume.floorSqft
     totalAffectedSqft += sqft
     totalCubicFt += volume.cubicFt
 
-    // "install one airmover in each affected room. In addition, add one..."
-    const perRoom = sqft > 0 || wallCeiling > 0 ? 1 : 0
-    // A small room may be adequately served by the single room air mover alone.
-    const isSmallRoom = sqft < SMALL_ROOM_SQFT && wallCeiling === 0 && insets === 0
-    const forFloor = isSmallRoom ? 0 : Math.ceil(sqft / floorPer)
-    const forWallCeiling = wallCeiling > 0 ? Math.ceil(wallCeiling / wallPer) : 0
-    const forInsets = perRoom ? insets : 0
-
+    // Round per room so separate small rooms each get a mover.
+    const cubicFt = Math.round(volume.cubicFt * 100) / 100
     perArea.push({
       name: area.name ?? 'Area',
       affectedSqft: sqft,
       ...volume,
-      cubicFt: Math.round(volume.cubicFt * 100) / 100,
-      perRoom,
-      forFloor,
-      forWallCeiling,
-      forInsets,
-      total: perRoom + forFloor + forWallCeiling + forInsets,
+      cubicFt,
+      total: Math.ceil(cubicFt / cubicFtPerMover),
     })
   }
 
@@ -187,6 +151,7 @@ export function buildDryingPlan(
       totalFloorSqft,
       totalAffectedSqft,
       totalCubicFt,
+      cubicFtPerMover,
       airMovers,
       perArea,
       dehumidifierPintsPerDay: null,
@@ -216,6 +181,7 @@ export function buildDryingPlan(
     totalFloorSqft,
     totalAffectedSqft,
     totalCubicFt,
+    cubicFtPerMover,
     airMovers,
     perArea,
     dehumidifierPintsPerDay: ppd,

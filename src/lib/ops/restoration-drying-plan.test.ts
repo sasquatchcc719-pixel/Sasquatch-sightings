@@ -67,63 +67,48 @@ describe('dehumidification sizing', () => {
   })
 })
 
-describe('air movers, S500 12.5.3', () => {
-  it('installs one per room plus one per 50-70 sf of wet floor', () => {
-    // 300 sf at the normal 60 sf spacing: 1 room + 5 floor = 6.
-    const plan = buildDryingPlan([{ name: 'Basement', affectedSqft: 300, ceilingHeightFt: 8 }])
-    expect(plan.airMovers).toBe(6)
-    expect(plan.perArea[0]).toMatchObject({ perRoom: 1, forFloor: 5, total: 6 })
+describe('volume-based air mover estimates', () => {
+  it('uses the selected volume allowance for each room', () => {
+    const rooms = [{ floorSqft: 187.7, ceilingHeightFt: 8 }]
+    expect(buildDryingPlan(rooms, { density: 'open' }).airMovers).toBe(3)
+    expect(buildDryingPlan(rooms).airMovers).toBe(4)
+    expect(buildDryingPlan(rooms, { density: 'dense' }).cubicFtPerMover).toBe(400)
   })
 
-  it('moves within the published range with build-out density', () => {
-    const area = [{ affectedSqft: 300, ceilingHeightFt: 8 }]
-    expect(buildDryingPlan(area, { density: 'open' }).airMovers).toBe(1 + 5) // 300/70 -> 5
-    expect(buildDryingPlan(area, { density: 'dense' }).airMovers).toBe(1 + 6) // 300/50 -> 6
+  it('responds to ceiling height and rounds up only above each threshold', () => {
+    const estimate = (ceilingHeightFt: number) =>
+      buildDryingPlan([{ floorSqft: 120, ceilingHeightFt }]).airMovers
+    expect(estimate(8)).toBe(2)
+    expect(estimate(8.1)).toBe(3)
+    expect(estimate(16)).toBe(4)
   })
 
-  it('counts wet wall and ceiling separately, at 100-150 sf', () => {
+  it('counts the same air volume equally across different room proportions', () => {
     const plan = buildDryingPlan([
-      { affectedSqft: 300, ceilingHeightFt: 8, affectedWallCeilingSqft: 250 },
+      { floorSqft: 180, ceilingHeightFt: 8 },
+      { floorSqft: 120, ceilingHeightFt: 12 },
     ])
-    // 1 room + 5 floor + ceil(250/125)=2 wall/ceiling
-    expect(plan.perArea[0]).toMatchObject({ forWallCeiling: 2, total: 8 })
+    expect(plan.perArea.map(room => room.total)).toEqual([3, 3])
   })
 
-  it('adds one for each inset or offset over 18 inches', () => {
+  it('rounds up per room so two small rooms each get a mover', () => {
     const plan = buildDryingPlan([
-      { affectedSqft: 300, ceilingHeightFt: 8, insetsOffsets: 3 },
+      { floorSqft: 20, ceilingHeightFt: 8 },
+      { floorSqft: 25, ceilingHeightFt: 8 },
     ])
-    expect(plan.perArea[0]).toMatchObject({ forInsets: 3, total: 9 })
+    expect(plan.airMovers).toBe(2)
   })
 
-  it('rounds fractions up, as the standard requires', () => {
-    // 61 sf at 60 per mover is 1.02 -> 2, plus the room's own = 3.
-    expect(buildDryingPlan([{ affectedSqft: 61, ceilingHeightFt: 8 }]).airMovers).toBe(3)
-  })
-
-  it('serves a small room with a single air mover', () => {
-    // Under 25 sf with no wet upper wall: one is adequate.
-    const plan = buildDryingPlan([{ name: 'Pantry', affectedSqft: 20, ceilingHeightFt: 8 }])
-    expect(plan.airMovers).toBe(1)
-  })
-
-  it('sums across rooms, each getting its own room air mover', () => {
+  it('keeps rooms with missing footprints visible without sizing from wet surfaces', () => {
     const plan = buildDryingPlan([
-      { name: 'Basement', affectedSqft: 300, ceilingHeightFt: 8 },
-      { name: 'Bathroom', affectedSqft: 32, ceilingHeightFt: 8 },
+      { floorSqft: Number.NaN, ceilingHeightFt: 8, affectedSqft: 120 },
+      { floorSqft: -50, ceilingHeightFt: 8, affectedWallCeilingSqft: 200 },
+      { floorSqft: null, ceilingHeightFt: 8 },
     ])
-    expect(plan.airMovers).toBe(6 + 2)
-    expect(plan.perArea).toHaveLength(2)
-  })
-
-  it('ignores nonsense measurements rather than producing NaN', () => {
-    const plan = buildDryingPlan([
-      { affectedSqft: Number.NaN, ceilingHeightFt: 8 },
-      { affectedSqft: -50, ceilingHeightFt: 8 },
-      { affectedSqft: 120, ceilingHeightFt: 8 },
-    ])
-    expect(plan.totalAffectedSqft).toBe(120)
-    expect(Number.isFinite(plan.airMovers)).toBe(true)
+    expect(plan.perArea).toHaveLength(3)
+    expect(plan.airMovers).toBe(0)
+    expect(plan.dehuCount).toBe(0)
+    expect(plan.dehumidifierPintsPerDay).toBeNull()
   })
 })
 
@@ -137,14 +122,14 @@ describe('the lower-wall alternative', () => {
 })
 
 describe('drying chamber volume and wet measurements', () => {
-  it('sizes the LGR for both full rooms while keeping the wet floor for movers and billing', () => {
+  it('sizes both equipment types for the full rooms and tracks affected floor separately', () => {
     const plan = buildDryingPlan([
       { name: 'Bedroom', floorSqft: 202.5, affectedSqft: 12, ceilingHeightFt: 8 },
       { name: 'Bath', floorSqft: 88, affectedSqft: 88, ceilingHeightFt: 8 },
     ], { lossClass: 2 })
     expect(plan).toMatchObject({
       totalFloorSqft: 290.5, totalAffectedSqft: 100, totalCubicFt: 2324,
-      airMovers: 4, dehumidifierPintsPerDay: 47, dehuCount: 1, suggestedDehu: 'DHM>',
+      airMovers: 6, dehumidifierPintsPerDay: 47, dehuCount: 1, suggestedDehu: 'DHM>',
     })
     expect(plan.perArea.map(a => a.cubicFt)).toEqual([1620, 704])
   })
@@ -157,7 +142,7 @@ describe('drying chamber volume and wet measurements', () => {
     ])
     expect(plan.totalCubicFt).toBe(3800)
     expect(plan.totalAffectedSqft).toBe(35)
-    expect(plan.perArea.map(a => a.total)).toEqual([2, 2, 0])
+    expect(plan.perArea.map(a => a.total)).toEqual([3, 4, 2])
     expect(plan.suggestedDehu).toBe('DHM>>')
   })
 
@@ -171,13 +156,48 @@ describe('drying chamber volume and wet measurements', () => {
     expect(plan.perArea[1]).toMatchObject({ missingFloor: true, cubicFt: 0 })
   })
 
-  it('keeps volume independent of wet floor and wall quantities', () => {
+  it('suggests equipment only for the measured portion of a partial plan', () => {
+    const plan = buildDryingPlan([
+      { floorSqft: 80, ceilingHeightFt: 8 },
+      { floorSqft: null, affectedSqft: 1000, ceilingHeightFt: 8 },
+    ])
+    expect(plan.perArea.map(room => room.total)).toEqual([2, 0])
+    expect(plan.dehumidifierPintsPerDay).toBe(13)
+  })
+
+  it('uses the same total volume for dehumidification across density presets', () => {
+    const rooms = [{ floorSqft: 202.5, ceilingHeightFt: 8 }]
+    const open = buildDryingPlan(rooms, { density: 'open' })
+    const dense = buildDryingPlan(rooms, { density: 'dense' })
+    expect([open.airMovers, dense.airMovers]).toEqual([3, 5])
+    expect(open.dehumidifierPintsPerDay).toBe(33)
+    expect(dense.dehumidifierPintsPerDay).toBe(33)
+  })
+
+  it('changes the dehumidifier target independently of the fan count', () => {
+    const rooms = [{ floorSqft: 200, ceilingHeightFt: 8 }]
+    expect(buildDryingPlan(rooms, { lossClass: 1 })).toMatchObject({
+      airMovers: 4, dehumidifierPintsPerDay: 16,
+    })
+    expect(buildDryingPlan(rooms, { lossClass: 3 })).toMatchObject({
+      airMovers: 4, dehumidifierPintsPerDay: 40,
+    })
+  })
+
+  it('keeps both suggestions independent of wet floor, walls and insets', () => {
     for (const wet of [0, 12, 88, 999, null]) {
       const plan = buildDryingPlan([
         { floorSqft: 187.7, affectedSqft: wet, ceilingHeightFt: 8 },
-        { floorSqft: 80, affectedSqft: wet, affectedWallCeilingSqft: wet, ceilingHeightFt: 8 },
+        { floorSqft: 80, affectedSqft: wet, affectedWallCeilingSqft: wet, insetsOffsets: wet, ceilingHeightFt: 8 },
       ])
-      expect(plan.totalCubicFt).toBe(2141.6)
+      expect(plan).toMatchObject({
+        totalCubicFt: 2141.6,
+        airMovers: 6,
+        dehumidifierPintsPerDay: 43,
+        dehuCount: 1,
+        suggestedDehu: 'DHM>',
+      })
+      expect(plan.perArea.map(room => room.total)).toEqual([4, 2])
     }
   })
 

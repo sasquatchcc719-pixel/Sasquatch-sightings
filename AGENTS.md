@@ -197,6 +197,8 @@ Prefer single-file or single-test runs during iteration. Full suites are for the
 
 ## 11. Project Learnings
 
+- Keep mitigation equipment suggestions and the Class and density controls visible under the map. Size the suggestions from full room air volume and preserve affected measurements for billing.
+
 - For Outreach rebuilds, ship and verify the live sales queue, drafts, reply monitoring, and follow-up loop before producing more planning or research material.
 - Treat partner plaques and commercial prospect cards as separate marketing channels; never combine their assignment, tracking, or reporting.
 - Partner plaque reporting must preserve the exact scan-to-appointment link, deduplicate redirect page views, and carry the location partner through online, staff, and agent-created bookings.
