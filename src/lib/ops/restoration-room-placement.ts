@@ -87,7 +87,7 @@ function existingRoom(
 }
 
 /** True if any part of the segment enters the open rectangle. Touching its edge is fine. */
-function crossesRoom(a: Point, b: Point, length: number, depth: number) {
+export function crossesRoom(a: Point, b: Point, length: number, depth: number) {
   let enter = 0
   let exit = 1
   for (const [start, finish, extent] of [

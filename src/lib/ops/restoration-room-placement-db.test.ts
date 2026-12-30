@@ -1,5 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
+import {
+  applyPlanEdit,
+  type PlanSnapshot,
+  type PlanAction,
+} from './restoration-plan-edits'
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it } from 'vitest'
 
@@ -244,6 +249,123 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       [bathroom],
     )
     expect(edited).toEqual({ name: 'Edited Bathroom', sqft: 11 })
+
+    await db.exec(`
+      alter table restoration_plan_nodes add created_at timestamptz default now();
+      alter table restoration_plan_walls add created_at timestamptz default now(),add thickness_in numeric default 4.5,add height_ft numeric,add label text;
+      alter table restoration_area_openings add created_at timestamptz default now(),add area_id uuid,add kind text default 'doorway',add wall_index int default 0,add connects_area_id uuid;
+      update restoration_areas set wall_linear_ft=8,affected_wall_ceiling_sqft=9,insets_offsets=2 where id='${bathroom}';
+    `)
+    await db.exec(
+      readFileSync(
+        new URL(
+          '../../../supabase/migrations/20261230195110_restoration_plan_edits.sql',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    )
+    const read = async () =>
+      (
+        await db.query<{ plan: PlanSnapshot }>(
+          'select read_restoration_plan($1) as plan',
+          [project],
+        )
+      ).rows[0].plan
+    const savePlan = async (plan: PlanSnapshot, action: PlanAction) => {
+      const next = applyPlanEdit(plan, action)
+      await db.query('select edit_restoration_plan($1,$2,$3)', [
+        project,
+        plan.version,
+        next ? JSON.stringify(next) : null,
+      ])
+      return read()
+    }
+    const prior = await read()
+    const divided = await savePlan(prior, {
+      type: 'pivot',
+      wallId: prior.walls.find((w) => w.area_id === roomId)!.id,
+      offsetFt: 1.5,
+    })
+    expect(divided.canUndo).toBe(true)
+    expect(divided.walls.length).toBe(prior.walls.length + 1)
+    await expect(savePlan(prior, { type: 'undo' })).rejects.toMatchObject({
+      code: '40001',
+    })
+    const cleared = await savePlan(divided, { type: 'clear' })
+    expect(cleared.walls).toHaveLength(0)
+    const recovered = await savePlan(cleared, { type: 'undo' })
+    expect(recovered).toEqual(divided)
+    const restored = await savePlan(recovered, { type: 'undo' })
+    expect(restored).toEqual(prior)
+    const detached = await savePlan(restored, {
+      type: 'detach',
+      areaId: bathroom,
+    })
+    expect(detached.nodes).not.toEqual(restored.nodes)
+    await db.exec(
+      `update restoration_areas set affected_sqft=7 where id='${bathroom}'`,
+    )
+    expect(await savePlan(detached, { type: 'undo' })).toEqual(prior)
+    const billing = await db.query(
+      'select affected_sqft::int,wall_linear_ft::int,affected_wall_ceiling_sqft::int,insets_offsets from restoration_areas where id=$1',
+      [bathroom],
+    )
+    expect(billing.rows[0]).toEqual({
+      affected_sqft: 7,
+      wall_linear_ft: 8,
+      affected_wall_ceiling_sqft: 9,
+      insets_offsets: 2,
+    })
+    const beforeAttach = await snapshot()
+    const newArea = crypto.randomUUID()
+    await db.query('select edit_restoration_plan($1,$2,$3,$4)', [
+      project,
+      prior.version,
+      JSON.stringify({
+        floor_sqft: 12,
+        plan_perimeter_ft: 14,
+        plan_closets: [],
+      }),
+      JSON.stringify({
+        target_area: newArea,
+        expected_nodes: beforeAttach.nodes,
+        expected_walls: beforeAttach.walls,
+        new_room: { name: 'Hall', ceilingFt: 8 },
+        new_geometry: { length_ft: 4, width_ft: 3 },
+        corners: [
+          { x: 30, y: 0 },
+          { x: 34, y: 0 },
+          { x: 34, y: 3 },
+          { x: 30, y: 3 },
+        ],
+      }),
+    ])
+    const placed = await read()
+    expect(placed.walls.length).toBe(prior.walls.length + 4)
+    const undone = await savePlan(placed, { type: 'undo' })
+    expect(undone.walls).toEqual(prior.walls)
+    expect(undone.areas.find((a) => a.id === newArea)?.floor_sqft).toBe(12)
+
+    let latest = undone
+    for (let i = 0; i < 11; i++) {
+      latest = await savePlan(latest, {
+        type: 'draw',
+        x1: 60,
+        y1: i * 3,
+        x2: 68,
+        y2: i * 3,
+      })
+    }
+    for (let i = 0; i < 10; i++) {
+      expect(latest.canUndo).toBe(true)
+      latest = await savePlan(latest, { type: 'undo' })
+    }
+    expect(latest.canUndo).toBe(false)
+    expect(latest.walls).toHaveLength(undone.walls.length + 1)
+    await expect(savePlan(latest, { type: 'undo' })).rejects.toMatchObject({
+      code: '40001',
+    })
   } finally {
     await db.close()
   }

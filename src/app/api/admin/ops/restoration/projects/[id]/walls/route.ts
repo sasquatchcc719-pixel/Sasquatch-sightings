@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { applyPlanEdit, planAction, type PlanSnapshot } from '@/lib/ops/restoration-plan-edits'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -13,31 +15,45 @@ export async function GET(
     const { id } = await params
     const supabase = createAdminClient()
 
-    const [{ data: nodes }, { data: walls }] = await Promise.all([
-      supabase.from('restoration_plan_nodes').select('id, x, y').eq('project_id', id),
-      supabase
-        .from('restoration_plan_walls')
-        .select('id, start_node_id, end_node_id, area_id, thickness_in, is_partial_height, label')
-        .eq('project_id', id),
-    ])
-
-    const wallIds = (walls ?? []).map((w) => w.id)
-    const { data: openings } = wallIds.length
-      ? await supabase
-          .from('restoration_area_openings')
-          .select('id, wall_id, kind, offset_ft, width_ft')
-          .in('wall_id', wallIds)
-      : { data: [] as unknown[] }
-
-    return NextResponse.json({
-      nodes: nodes ?? [],
-      walls: walls ?? [],
-      openings: openings ?? [],
-    })
+    const { data, error } = await supabase.rpc('read_restoration_plan', { target_project: id })
+    if (error) throw error
+    return NextResponse.json(data)
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Failed to load plan'
     return NextResponse.json({ error: message }, { status: message === 'Not authorized' ? 403 : 500 })
   }
+}
+
+const edit = z.object({ version: z.string().length(32), action: planAction })
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    await requireAnyRole(['admin', 'owner', 'dispatcher', 'tech'])
+  } catch {
+    return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
+  }
+  const { id } = await params
+  const input = edit.safeParse(await request.json().catch(() => null)).data
+  if (!input || !z.uuid().safeParse(id).success)
+    return NextResponse.json({ error: 'Check the map selection and dimensions.' }, { status: 400 })
+  const stale = () => NextResponse.json({ error: 'The plan changed. Check the refreshed map and try again.' }, { status: 409 })
+  const supabase = createAdminClient()
+  const { data, error } = await supabase.rpc('read_restoration_plan', { target_project: id })
+  if (error) return NextResponse.json({ error: 'Could not load this plan.' }, { status: 500 })
+  const plan = data as PlanSnapshot
+  if (plan.version !== input.version) return stale()
+  let next
+  try {
+    next = applyPlanEdit(plan, input.action)
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Invalid plan edit.' }, { status: 400 })
+  }
+  const saved = await supabase.rpc('edit_restoration_plan', {
+    target_project: id, expected_version: input.version, next_plan: next,
+  })
+  if (saved.error?.code === '40001') return stale()
+  if (saved.error) return NextResponse.json({ error: 'Could not save this plan.' }, { status: 500 })
+  return NextResponse.json({ saved: true })
 }
 
 /**

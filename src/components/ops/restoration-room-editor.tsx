@@ -7,7 +7,7 @@ import type { RoomDimensions } from '@/lib/ops/restoration-room-placement'
 
 const billingFields = [
   ['affected_sqft', 'Affected floor area (SF)'],
-  ['wall_linear_ft', 'Wall perimeter (LF)'],
+  ['wall_linear_ft', 'Affected wall length (LF)'],
   ['affected_wall_ceiling_sqft', 'Wet wall or ceiling above 2 ft (SF)'],
   ['insets_offsets', 'Insets over 18 in'],
 ] as const

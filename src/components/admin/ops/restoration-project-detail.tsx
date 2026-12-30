@@ -17,6 +17,7 @@ import {
   FileText,
   ChevronDown,
   Ruler,
+  Undo2,
   MapPin,
   CalendarDays,
   DollarSign,
@@ -47,6 +48,8 @@ import {
   type PlanPin,
   type WallPlanTool,
 } from '@/components/ops/wall-plan'
+import type { PlanAction, PlanSnapshot } from '@/lib/ops/restoration-plan-edits'
+import { outline, measureOutline } from '@/lib/ops/restoration-plan-geometry'
 import type {
   PlanNode,
   PlanWall,
@@ -441,11 +444,15 @@ export function RestorationProjectDetail({
   const [recordedAmount, setRecordedAmount] = useState('')
   const [recordedMethod, setRecordedMethod] = useState('square_other')
   const [planReady, setPlanReady] = useState<boolean | null>(null)
+  const [mapSaving, setMapSaving] = useState(false)
   const [planData, setPlanData] = useState<{
+    version: string
+    canUndo: boolean
+    areas: PlanSnapshot['areas']
     nodes: PlanNode[]
     walls: PlanWall[]
     openings: WallOpening[]
-  }>({ nodes: [], walls: [], openings: [] })
+  }>({ nodes: [], walls: [], openings: [], areas: [], version: '', canUndo: false })
   const [airflowDensity, setAirflowDensity] = useState<AirflowDensity>('normal')
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [armedTool, setArmedTool] = useState<{
@@ -540,6 +547,9 @@ export function RestorationProjectDetail({
       if (!response.ok) throw new Error('Could not read the floor plan.')
       const result = await response.json()
       setPlanData({
+        version: result.version,
+        canUndo: result.canUndo,
+        areas: result.areas ?? [],
         nodes: (result.nodes ?? []).map(
           (n: { id: string; x: string; y: string }) => ({
             id: n.id,
@@ -583,7 +593,7 @@ export function RestorationProjectDetail({
       setPlanReady(true)
       return true
     } catch {
-      setPlanReady((ready) => ready ?? false)
+      setPlanReady(false)
       return false
     }
   }, [projectId])
@@ -1095,13 +1105,65 @@ export function RestorationProjectDetail({
       {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, version: planData.version }),
       },
     )
     if (!response.ok) {
       const result = await response.json().catch(() => ({}))
       if (response.status === 409) await Promise.all([loadPlan(), load()])
       throw new Error(result.error ?? 'Could not save this room. Try again.')
+    }
+  }
+
+  async function editMap(action: PlanAction) {
+    if (mapSaving || !planReady || placingRoom) return
+    if (editingRoom) {
+      setAttachMessage({ text: 'Save or cancel the room edit first.', error: true })
+      return
+    }
+    setMapSaving(true)
+    setAttachMessage(null)
+    try {
+      const response = await fetch(`/api/admin/ops/restoration/projects/${projectId}/walls`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: planData.version, action }),
+      })
+      if (!response.ok) {
+        if (response.status === 409) await Promise.all([loadPlan(), load()])
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.error || 'Could not save this map edit.')
+      }
+      const [refreshed] = await Promise.all([loadPlan(), load()])
+      if (!refreshed) throw new Error('Edit saved. Refresh to see the latest map.')
+      if (action.type === 'move' && action.moves.length === 1) {
+        const moved = action.moves[0]
+        const areaId = planData.walls.find(w => w.areaId && (w.startNodeId === moved.id || w.endNodeId === moved.id))?.areaId
+        if (areaId) {
+          const loop = outline(planData.nodes.map(n => n.id === moved.id ? moved : n), planData.walls, areaId)
+          if (loop) {
+            const measured = measureOutline(loop, [])
+            setAttachMessage({ text: `${roomNames[areaId]} · ${measured.floor_sqft} SF floor · ${measured.plan_perimeter_ft} LF perimeter` })
+          }
+        }
+      }
+      if (action.type === 'pivot') {
+        setPlanTool('corner')
+        setAttachMessage({ text: 'Pivot added. Drag the new corner to angle the wall.' })
+      }
+      if (action.type === 'detach') {
+        setPlanTool('resize')
+        setAttachMessage({ text: 'Room detached. Drag it into position or use Attach room again.' })
+      }
+      if (action.type === 'undo') {
+        setPlanTool('move')
+        setArmedTool(null)
+        setAttachMessage({ text: 'Last map edit undone. Affected measurements kept.' })
+      }
+    } catch (error) {
+      setAttachMessage({ text: error instanceof Error ? error.message : 'Could not save this map edit.', error: true })
+    } finally {
+      setMapSaving(false)
     }
   }
 
@@ -1997,11 +2059,17 @@ export function RestorationProjectDetail({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className={SECTION_TITLE}><Ruler className={SECTION_ICON} /> Floor plan</h2>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" disabled={!planReady || attachingRoom || placingRoom}
+              <Button type="button" size="sm" variant="outline"
+                title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
+                disabled={!planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
+                onClick={() => void editMap({ type: 'undo' })}>
+                <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
+              </Button>
+              <Button type="button" size="sm" disabled={!planReady || mapSaving || attachingRoom || placingRoom}
                 onClick={startRoomPlacement}>
                 <Plus className="h-4 w-4" /> {hasAnchorWalls ? 'Attach room' : 'Add first room'}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={!planReady || placingRoom}
+              <Button type="button" size="sm" variant="outline" disabled={!planReady || mapSaving || placingRoom}
                 aria-expanded={roomsOpen} aria-controls="restoration-room-list"
                 onClick={() => {
                   setRoomsOpen(!roomsOpen)
@@ -2023,6 +2091,11 @@ export function RestorationProjectDetail({
               {detail.areas.length === 0 ? <p className="text-muted-foreground p-3 text-sm">No rooms added yet.</p> : null}
               {detail.areas.map((area) => {
                 const expanded = editingRoom === area.id
+                const corners = expanded && outline(planData.nodes, planData.walls, area.id)
+                let measured
+                if (corners) {
+                  try { measured = measureOutline(corners, []) } catch { /* Legacy open or crossed outlines have no reliable totals. */ }
+                }
                 const room = expanded ? editableRoomDimensions(planData.nodes, planData.walls, area.id, area.geometry) : null
                 return (
                   <div key={area.id}>
@@ -2031,10 +2104,15 @@ export function RestorationProjectDetail({
                       onClick={() => setEditingRoom(expanded ? null : area.id)}>
                       <span>{area.name}</span>
                       <span className="text-muted-foreground flex items-center gap-2 text-xs">
-                        {area.affected_sqft != null ? `${area.affected_sqft} SF` : null}
+                        {area.affected_sqft != null ? `${area.affected_sqft} SF affected` : null}
                         <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
                       </span>
                     </button>
+                    {expanded && measured ? (
+                      <p className="text-muted-foreground px-3 pb-2 text-sm">
+                        Map · {measured.floor_sqft} SF floor · {measured.plan_perimeter_ft} LF perimeter
+                      </p>
+                    ) : null}
                     {room ? (
                       <RestorationRoomEditor key={`${area.id}-${area.updated_at}`} area={area}
                         dimensions={room.dimensions} custom={room.custom}
@@ -2061,8 +2139,8 @@ export function RestorationProjectDetail({
           <div>
             {!placingRoom ? (
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <details>
-                  <summary className="text-muted-foreground hover:text-foreground cursor-pointer py-1 text-sm">
+                <details open className="w-full">
+                  <summary className="cursor-pointer py-1 text-sm font-semibold">
                     Map tools
                   </summary>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -2072,7 +2150,10 @@ export function RestorationProjectDetail({
                           ['move', 'Pan map'],
                           ['wall', 'Wall'],
                           ['resize', 'Move or resize room'],
+                          ['pivot', 'Add pivot'],
                           ['corner', 'Corner'],
+                          ['closet', 'Closet'],
+                          ['detach', 'Detach'],
                           ['door', 'Door'],
                           ['pin', 'Place'],
                         ] as const
@@ -2080,13 +2161,14 @@ export function RestorationProjectDetail({
                         <button
                           key={value}
                           type="button"
-                          disabled={attachingRoom}
+                          aria-pressed={planTool === value}
+                          disabled={attachingRoom || mapSaving}
                           onClick={() => {
                             resetAttachment()
                             setPlanTool(value)
                             if (value !== 'pin') setArmedTool(null)
                           }}
-                          className={`rounded px-2 py-1 text-xs ${
+                          className={`min-h-9 rounded px-2.5 py-1 text-sm ${
                             planTool === value
                               ? 'bg-sky-600 text-white'
                               : 'text-muted-foreground hover:bg-muted/60'
@@ -2102,19 +2184,11 @@ export function RestorationProjectDetail({
                         variant="outline"
                         className="h-7 text-xs"
                         title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
-                        disabled={busy === 'seed-walls'}
-                        onClick={async () => {
-                          setBusy('seed-walls')
-                          await fetch(
-                            `/api/admin/ops/restoration/projects/${projectId}/walls`,
-                            {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ from_areas: true }),
-                            },
-                          )
-                          await loadPlan()
-                          setBusy(null)
+                        disabled={mapSaving}
+                        onClick={() => {
+                          if (window.confirm('Replace measured outlines and their closets and openings with rectangles?')) {
+                            void editMap({ type: 'redraw' })
+                          }
                         }}
                       >
                         Redraw measured rooms
@@ -2125,15 +2199,11 @@ export function RestorationProjectDetail({
                         size="sm"
                         variant="ghost"
                         className="text-muted-foreground h-7 text-xs"
-                        disabled={busy === 'clear-plan'}
-                        onClick={async () => {
-                          setBusy('clear-plan')
-                          await fetch(
-                            `/api/admin/ops/restoration/projects/${projectId}/walls`,
-                            { method: 'DELETE' },
-                          )
-                          await loadPlan()
-                          setBusy(null)
+                        disabled={mapSaving}
+                        onClick={() => {
+                          if (window.confirm('Clear all walls, closets and doors? Your room entries will stay in Rooms.')) {
+                            void editMap({ type: 'clear' })
+                          }
                         }}
                       >
                         Clear plan
@@ -2203,14 +2273,7 @@ export function RestorationProjectDetail({
                         size="sm"
                         variant="ghost"
                         className="text-destructive h-7 text-xs"
-                        onClick={async () => {
-                          await fetch(
-                            `/api/admin/ops/restoration/openings/${selectedOpeningId}`,
-                            { method: 'DELETE' },
-                          )
-                          setSelectedOpeningId(null)
-                          await loadPlan()
-                        }}
+                        onClick={() => void editMap({ type: 'deleteDoor', id: selectedOpeningId })}
                       >
                         <Trash2 className="mr-1 h-3 w-3" /> Delete selected
                       </Button>
@@ -2449,7 +2512,19 @@ export function RestorationProjectDetail({
               </form>
             ) : null}
 
+            {mapSaving ? <p role="status" className="mb-1 text-xs">Saving map…</p> : null}
+            {planTool === 'pivot' || planTool === 'closet' || planTool === 'detach' ? (
+              <p className="mb-2 text-sm font-medium">
+                {planTool === 'pivot' ? 'Tap a wall to add a pivot, then drag the new corner.'
+                  : planTool === 'detach' ? 'Tap inside the room to move it clear of the other rooms.'
+                  : 'Drag across a room to draw a closet. Drag inside to move it or drag a handle to resize.'}
+              </p>
+            ) : null}
             <WallPlan
+              saving={mapSaving || !planReady}
+              closets={planData.areas.flatMap(area => area.plan_closets.map(c => ({ ...c, areaId: area.id })))}
+              onPlanEdit={editMap}
+              onPlanError={text => setAttachMessage({ text, error: true })}
               nodes={planData.nodes}
               walls={planData.walls}
               openings={planData.openings}
@@ -2475,7 +2550,7 @@ export function RestorationProjectDetail({
               armedPin={armedTool}
               selectedPinId={selectedPointId ?? selectedEquipmentId}
               pinEditor={
-                planTool === 'attach' ? null : selectedEquipment ? (
+                !['move', 'pin'].includes(planTool) ? null : selectedEquipment ? (
                   <EquipmentPinEditor
                     key={selectedEquipment.id}
                     equipment={selectedEquipment}
@@ -2585,93 +2660,18 @@ export function RestorationProjectDetail({
                   />
                 ) : null
               }
-              onDrawWall={async (segment) => {
-                await fetch(
-                  `/api/admin/ops/restoration/projects/${projectId}/walls`,
-                  {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(segment),
-                  },
-                )
-                await loadPlan()
-              }}
-              onMoveRoom={async (moves) => {
-                await fetch(
-                  `/api/admin/ops/restoration/projects/${projectId}/plan-nodes`,
-                  {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ moves }),
-                  },
-                )
-                await loadPlan()
-              }}
-              onSetWallLength={async (_wallId, endNodeId, x, y) => {
-                await fetch(
-                  `/api/admin/ops/restoration/plan-nodes/${endNodeId}`,
-                  {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ x, y }),
-                  },
-                )
-                await loadPlan()
-              }}
-              onMoveNode={async (nodeId, x, y) => {
-                await fetch(`/api/admin/ops/restoration/plan-nodes/${nodeId}`, {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ x, y }),
-                })
-                await loadPlan()
-              }}
-              onDeleteWall={async (wallId) => {
-                await fetch(`/api/admin/ops/restoration/walls/${wallId}`, {
-                  method: 'DELETE',
-                })
-                await loadPlan()
-              }}
+              onDrawWall={segment => void editMap({ type: 'draw', ...segment })}
+              onMoveRoom={moves => void editMap({ type: 'move', moves })}
+              onSetWallLength={(_, id, x, y) => void editMap({ type: 'move', moves: [{ id, x, y }] })}
+              onMoveNode={(id, x, y) => void editMap({ type: 'move', moves: [{ id, x, y }] })}
+              onDeleteWall={wallId => void editMap({ type: 'deleteWall', wallId })}
               openingKind={openingKind}
               openingWidthFt={openingWidth}
               selectedOpeningId={selectedOpeningId}
               onSelectOpening={setSelectedOpeningId}
-              onPlaceDoor={async (wallId, offsetFt) => {
-                await fetch(`/api/admin/ops/restoration/areas/none/openings`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    wall_id: wallId,
-                    kind: openingKind,
-                    offset_ft: offsetFt,
-                    width_ft: openingWidth,
-                  }),
-                })
-                await loadPlan()
-              }}
-              onMoveOpening={async (openingId, wallId, offsetFt) => {
-                await fetch(
-                  `/api/admin/ops/restoration/openings/${openingId}`,
-                  {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      wall_id: wallId,
-                      offset_ft: offsetFt,
-                    }),
-                  },
-                )
-                await loadPlan()
-              }}
-              onDeleteOpening={async (openingId) => {
-                await fetch(
-                  `/api/admin/ops/restoration/openings/${openingId}`,
-                  {
-                    method: 'DELETE',
-                  },
-                )
-                await loadPlan()
-              }}
+              onPlaceDoor={(wallId, offsetFt) => void editMap({ type: 'door', wallId, offsetFt, kind: openingKind, widthFt: openingWidth })}
+              onMoveOpening={(id, wallId, offsetFt) => void editMap({ type: 'moveDoor', id, wallId, offsetFt })}
+              onDeleteOpening={id => void editMap({ type: 'deleteDoor', id })}
               onDropPin={async ({ xFt, yFt }) => {
                 const tool = armedTool
                 if (!tool) return
@@ -2747,14 +2747,14 @@ export function RestorationProjectDetail({
               </Button>
             ) : null}
             <p className="text-muted-foreground mt-1 text-xs">
-              {planTool === 'attach' ? null : planTool === 'move'
+              {['attach', 'pivot', 'detach', 'closet'].includes(planTool) ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'
                   ? 'Drag anywhere to draw a wall — ends snap to nearby corners so rooms close. A wall that closes nothing is a pony wall. Measurements are out of the way while you draw.'
                   : planTool === 'resize'
                     ? 'Drag inside a room to move the whole thing. Tap any measurement to type an exact length.'
                     : planTool === 'corner'
-                      ? 'Drag a corner — every wall meeting there follows. Tap a measurement to delete that wall.'
+                      ? 'Drag a corner to reshape the room. The map recalculates floor area and perimeter. Affected measurements stay as entered.'
                       : planTool === 'door'
                         ? 'Tap a wall to place. Drag one to move it along a wall or onto another. Tap to select, then Delete selected.'
                         : 'Pick equipment or a reading point, then tap the plan.'}

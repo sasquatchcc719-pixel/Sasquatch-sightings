@@ -1,3 +1,8 @@
+import {
+  planWalls,
+  placementMeasurements,
+  type PlanSnapshot,
+} from '@/lib/ops/restoration-plan-edits'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAnyRole } from '@/lib/auth'
@@ -60,40 +65,26 @@ async function readRoomPlan(
   projectId: string,
   areaId: string,
 ) {
-  const [area, nodes, walls] = await Promise.all([
-    supabase
-      .from('restoration_areas')
-      .select('geometry')
-      .eq('project_id', projectId)
-      .eq('id', areaId)
-      .maybeSingle(),
-    supabase
-      .from('restoration_plan_nodes')
-      .select('id, x, y')
-      .eq('project_id', projectId),
-    supabase
-      .from('restoration_plan_walls')
-      .select('id, area_id, start_node_id, end_node_id, is_partial_height')
-      .eq('project_id', projectId),
-  ])
-  if (area.error || nodes.error || walls.error)
-    throw new Error('Could not read the current plan.')
+  const { data, error } = await supabase.rpc('read_restoration_plan', {
+    target_project: projectId,
+  })
+  if (error) throw new Error('Could not read the current plan.')
+  const snapshot = data as PlanSnapshot
   return {
-    area: area.data,
-    nodeRows: nodes.data,
-    wallRows: walls.data,
-    nodes: nodes.data.map((node) => ({
-      id: node.id,
-      x: Number(node.x),
-      y: Number(node.y),
-    })),
-    walls: walls.data.map((wall) => ({
-      id: wall.id,
-      areaId: wall.area_id,
-      startNodeId: wall.start_node_id,
-      endNodeId: wall.end_node_id,
-      isPartialHeight: wall.is_partial_height,
-    })),
+    snapshot,
+    area: snapshot.areas.find((a) => a.id === areaId),
+    nodeRows: snapshot.nodes.map(({ id, x, y }) => ({ id, x, y })),
+    wallRows: snapshot.walls.map(
+      ({ id, area_id, start_node_id, end_node_id, is_partial_height }) => ({
+        id,
+        area_id,
+        start_node_id,
+        end_node_id,
+        is_partial_height,
+      }),
+    ),
+    nodes: snapshot.nodes,
+    walls: planWalls(snapshot),
   }
 }
 
@@ -184,7 +175,8 @@ async function saveRoom(request: NextRequest, params: Promise<{ id: string }>) {
     if (placement?.newRoom && !nextGeometry)
       return reply('Enter the room’s length and width in feet.', 400)
 
-    const { error } = await supabase.rpc('save_restoration_room', {
+    if (raw.version && raw.version !== plan.snapshot.version) return stale()
+    const args = {
       target_project: id,
       target_area: input.areaId,
       expected_nodes: plan.nodeRows,
@@ -195,7 +187,31 @@ async function saveRoom(request: NextRequest, params: Promise<{ id: string }>) {
       area_fields: edit?.fields ?? null,
       new_geometry: nextGeometry,
       expected_updated_at: edit?.updatedAt ?? null,
-    })
+    }
+    let metrics
+    if (corners) {
+      try {
+        metrics = placementMeasurements(
+          plan.snapshot,
+          input.areaId,
+          corners,
+          editing,
+        )
+      } catch (e) {
+        return reply(
+          e instanceof Error ? e.message : 'Check the room outline.',
+          400,
+        )
+      }
+    }
+    const { error } = corners
+      ? await supabase.rpc('edit_restoration_plan', {
+          target_project: id,
+          expected_version: plan.snapshot.version,
+          next_plan: metrics,
+          room_save: args,
+        })
+      : await supabase.rpc('save_restoration_room', args)
     if (error?.code === '40001') return stale()
     if (error?.code === '22023') return reply(error.message, 400)
     if (error) throw error

@@ -197,7 +197,9 @@ export function findLoops(walls: ResolvedWall[]): string[][] {
       { node: startNode, path: [startNode], usedWalls: new Set() },
     ]
 
-    while (stack.length > 0) {
+    // Bound branching searches without cutting off rooms with many pivots.
+    let budget = Math.max(128, walls.length * 4)
+    while (stack.length > 0 && budget-- > 0) {
       const current = stack.pop()!
       for (const edge of adjacency.get(current.node) ?? []) {
         if (current.usedWalls.has(edge.wallId)) continue
@@ -208,7 +210,6 @@ export function findLoops(walls: ResolvedWall[]): string[][] {
           break
         }
         if (current.path.includes(edge.nodeId)) continue
-        if (current.path.length > 12) continue // a room is not a maze
         stack.push({
           node: edge.nodeId,
           path: [...current.path, edge.nodeId],

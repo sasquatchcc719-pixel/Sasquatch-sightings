@@ -185,3 +185,25 @@ describe('attaching a room', () => {
     expect(onDropPin).not.toHaveBeenCalled()
   })
 })
+
+it('turns a tap into a pivot on the nearest wall without drawing or dropping a pin', () => {
+  const onPlanEdit = vi.fn()
+  const onDrawWall = vi.fn()
+  const { container } = renderPlan({ tool: 'pivot', onPlanEdit, onDrawWall })
+  fireEvent.click(container.firstElementChild!, { clientX: 300, clientY: 85 })
+  expect(onPlanEdit).toHaveBeenCalledWith({ type: 'pivot', wallId: 'w1', offsetFt: 10 })
+  expect(onDrawWall).not.toHaveBeenCalled()
+})
+
+it('asks which room owns a pivot on coincident walls', () => {
+  const onPlanEdit = vi.fn()
+  const { container } = renderPlan({
+    tool: 'pivot', onPlanEdit,
+    roomNames: { a: 'Bedroom', b: 'Bathroom' },
+    walls: [{ ...WALLS[0], areaId: 'a' }, { ...WALLS[0], id: 'w2', areaId: 'b' }],
+  })
+  fireEvent.click(container.firstElementChild!, { clientX: 300, clientY: 85 })
+  expect(onPlanEdit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Bathroom' }))
+  expect(onPlanEdit).toHaveBeenCalledWith({ type: 'pivot', wallId: 'w2', offsetFt: 10 })
+})
