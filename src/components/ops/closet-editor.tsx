@@ -67,24 +67,24 @@ export function ClosetEditor({
         <Button
           size="sm"
           type="button"
+          variant={adjusting ? 'default' : 'outline'}
+          aria-pressed={adjusting}
+          onClick={() => onAdjust(true)}
+        >
+          Adjust walls
+        </Button>
+        <Button
+          size="sm"
+          type="button"
           variant={adjusting ? 'outline' : 'default'}
           aria-pressed={!adjusting}
           onClick={() => onAdjust(false)}
         >
           Door opening
         </Button>
-        <Button
-          size="sm"
-          type="button"
-          variant={adjusting ? 'default' : 'outline'}
-          aria-pressed={adjusting}
-          onClick={() => onAdjust(true)}
-        >
-          Move or resize
-        </Button>
       </div>
       {adjusting ? (
-        <p>Drag inside the closet to move it. Drag a corner to resize.</p>
+        <p>Drag a wall to slide just that side. Drag a corner to resize or the center to move the closet.</p>
       ) : door && run ? (
         <>
           <p>

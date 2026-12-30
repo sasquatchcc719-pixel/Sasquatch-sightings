@@ -4,6 +4,7 @@ import {
   loopContains,
   projectOntoWall,
   resolveWalls,
+  snapToGrid,
   type PlanNode,
   type PlanWall,
   type ResolvedWall,
@@ -101,6 +102,56 @@ export function closetEdges(c: Closet): ResolvedWall[] {
 
 type Segment = { start: Point; end: Point }
 export type ClosetRun = { side: number; from: number; to: number }
+
+// Project the drag into the closet's local axes so the opposite edge stays
+// fixed even when the parent room is rotated. Ignore travel along the wall.
+export function slideClosetWall(
+  c: MappedCloset,
+  side: number,
+  drag: Point,
+  boundary: Segment[],
+) {
+  const local = rotate(drag, -c.angle)
+  const horizontal = side % 2 === 0
+  const sign = side === 0 || side === 3 ? -1 : 1
+  const oldSize = horizontal ? c.depth : c.width
+  const change = sign * (horizontal ? local.y : local.x)
+  let size = oldSize + snapToGrid(change, 0.25)
+
+  // Snap the moving edge to a parallel room wall, even off the drawing grid.
+  const edge = closetEdges(c)[side]
+  const project = (p: Point) =>
+    rotate({ x: p.x - edge.start.x, y: p.y - edge.start.y }, -c.angle)
+  let closest = 0.26
+  for (const wall of boundary) {
+    const a = project(wall.start),
+      b = project(wall.end)
+    const normal = horizontal ? a.y : a.x
+    if (Math.abs(normal - (horizontal ? b.y : b.x)) > 0.025) continue
+    const along = horizontal ? [a.x, b.x] : [a.y, b.y]
+    const direction = side < 2 ? 1 : -1
+    const offsets = along.map((n) => n * direction)
+    if (Math.min(...offsets) >= edge.lengthFt || Math.max(...offsets) <= 0)
+      continue
+    const distance = Math.abs(sign * normal - change)
+    if (distance < closest && Math.abs(normal) > 0.005) {
+      size = oldSize + sign * normal
+      closest = distance
+    }
+  }
+  size = roundFeet(Math.max(0.5, Math.min(1000, size)))
+  const shift = rotate(
+    { x: side === 3 ? oldSize - size : 0, y: side === 0 ? oldSize - size : 0 },
+    c.angle,
+  )
+  return {
+    ...c,
+    x: c.x + shift.x,
+    y: c.y + shift.y,
+    width: horizontal ? c.width : size,
+    depth: horizontal ? size : c.depth,
+  }
+}
 
 // The room outline supplies any flush portion, including backs split by a pivot.
 export function exposedClosetRuns(c: Closet, roomWalls: Segment[]) {

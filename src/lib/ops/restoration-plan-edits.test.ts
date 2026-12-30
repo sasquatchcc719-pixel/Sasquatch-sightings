@@ -11,6 +11,8 @@ import {
   closetWalls,
   fitClosetOpening,
   centeredOpening,
+  slideClosetWall,
+  closetCorners,
 } from './restoration-plan-geometry'
 
 function bedroom(): PlanSnapshot {
@@ -233,4 +235,28 @@ it('keeps a custom width and offset through the edit API and rejects invalid sid
       closet: { ...action.closet, opening: { ...opening, side: 4 } },
     }).success,
   ).toBe(false)
+})
+
+it('slides each wall in its local axis and leaves both opposite corners fixed', () => {
+  const c = { ...closet, areaId: 'bed', angle: Math.PI / 4 }
+  const before = closetCorners(c)
+  for (const side of [0, 1, 2, 3]) {
+    const moved = slideClosetWall(c, side, { x: 1, y: 0 }, [])
+    expect(moved.width !== c.width).toBe(side % 2 === 1)
+    expect(moved.depth !== c.depth).toBe(side % 2 === 0)
+    const after = closetCorners(moved)
+    for (const index of [(side + 2) % 4, (side + 3) % 4]) {
+      expect(after[index].x).toBeCloseTo(before[index].x)
+      expect(after[index].y).toBeCloseTo(before[index].y)
+    }
+  }
+})
+
+it('snaps an edge against a room wall and prevents dragging through the opposite edge', () => {
+  const c = { ...closet, areaId: 'bed', x: 0.6 }
+  const moved = slideClosetWall(c, 3, { x: -0.5, y: 2 }, leftWall)
+  expect(moved.x).toBeCloseTo(0)
+  expect(moved.width).toBe(3.1)
+  expect(moved.depth).toBe(6.5)
+  expect(slideClosetWall(moved, 1, { x: -8, y: 1 }, leftWall).width).toBe(0.5)
 })

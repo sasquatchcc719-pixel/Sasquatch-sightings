@@ -50,7 +50,7 @@ import {
 } from '@/components/ops/wall-plan'
 import type { PlanAction, PlanSnapshot } from '@/lib/ops/restoration-plan-edits'
 import { ClosetEditor } from '@/components/ops/closet-editor'
-import { resolveWalls } from '@/lib/ops/restoration-walls'
+import { loopAreaSqft, resolveWalls } from '@/lib/ops/restoration-walls'
 import { outline, measureOutline, type MappedCloset } from '@/lib/ops/restoration-plan-geometry'
 import type {
   PlanNode,
@@ -241,6 +241,7 @@ type Detail = {
   areas: Array<{
     id: string
     name: string
+    floor_sqft: number | null
     affected_sqft: number | null
     wall_linear_ft: number | null
     ceiling_height_ft: number | null
@@ -447,7 +448,8 @@ export function RestorationProjectDetail({
   const [recordedMethod, setRecordedMethod] = useState('square_other')
   const [planReady, setPlanReady] = useState<boolean | null>(null)
   const [closetDraft, setClosetDraft] = useState<MappedCloset | null>(null)
-  const [adjustCloset, setAdjustCloset] = useState(false)
+  const [adjustCloset, setAdjustCloset] = useState(true)
+  const [automaticDoor, setAutomaticDoor] = useState(true)
   const [mapSaving, setMapSaving] = useState(false)
   const [planData, setPlanData] = useState<{
     version: string
@@ -676,20 +678,29 @@ export function RestorationProjectDetail({
   const dryingPlan = useMemo(
     () =>
       buildDryingPlan(
-        (detail?.areas ?? []).map((area) => ({
-          name: area.name,
-          affectedSqft: area.affected_sqft,
-          ceilingHeightFt: area.ceiling_height_ft,
-          affectedWallCeilingSqft: area.affected_wall_ceiling_sqft,
-          insetsOffsets: area.insets_offsets,
-        })),
+        (detail?.areas ?? []).map((area) => {
+          // A closed outline includes the closet already. Earlier plans may
+          // still have only length and width, or a manually entered wet area.
+          const polygon = outline(planData.nodes, planData.walls, area.id)
+          const mapped = polygon && loopAreaSqft(polygon, polygon.map(n => n.id))
+          const size = roomDimensions(area.geometry)
+          const measured = size && size.lengthFt * size.widthFt
+          return {
+            name: area.name,
+            floorSqft: mapped || Number(area.floor_sqft) || measured,
+            affectedSqft: area.affected_sqft,
+            ceilingHeightFt: area.ceiling_height_ft,
+            affectedWallCeilingSqft: area.affected_wall_ceiling_sqft,
+            insetsOffsets: area.insets_offsets,
+          }
+        }),
         {
           lossClass: (detail?.project.loss_class ?? 2) as LossClass,
           dehuType: 'lgr',
           density: airflowDensity,
         },
       ),
-    [detail, airflowDensity],
+    [detail, airflowDensity, planData],
   )
   /** What the next unnamed point will be called, matching the server's rule. */
   const nextPointNumber = useMemo(() => {
@@ -1121,7 +1132,8 @@ export function RestorationProjectDetail({
 
   function closeCloset() {
     setClosetDraft(null)
-    setAdjustCloset(false)
+    setAdjustCloset(true)
+    setAutomaticDoor(true)
     setPlanTool('move')
     setAttachMessage(null)
   }
@@ -2532,7 +2544,7 @@ export function RestorationProjectDetail({
               <p className="mb-2 text-sm font-medium">
                 {planTool === 'pivot' ? 'Tap a wall to add a pivot, then drag the new corner.'
                   : planTool === 'detach' ? 'Tap inside the room to move it clear of the other rooms.'
-                  : 'Drag diagonally to draw a closet or tap an existing one. A doorway will appear on an exposed side.'}
+                  : 'Draw a rough closet or tap a saved one. You can adjust each wall before sizing the door.'}
               </p>
             ) : null}
             {closetDraft ? (
@@ -2541,7 +2553,10 @@ export function RestorationProjectDetail({
                 boundary={resolveWalls(planData.nodes, planData.walls.filter(w => w.areaId === closetDraft.areaId))}
                 busy={mapSaving || !planReady}
                 adjusting={adjustCloset}
-                onAdjust={setAdjustCloset}
+                onAdjust={adjust => {
+                  if (!adjust) setAutomaticDoor(false)
+                  setAdjustCloset(adjust)
+                }}
                 onChange={next => { setClosetDraft(next); setAttachMessage(null) }}
                 onCancel={closeCloset}
                 onSave={() => {
@@ -2558,6 +2573,7 @@ export function RestorationProjectDetail({
             <WallPlan
               closetDraft={closetDraft}
               adjustCloset={adjustCloset}
+              automaticDoor={automaticDoor}
               onClosetDraft={next => { setClosetDraft(next); setAttachMessage(null) }}
               saving={mapSaving || !planReady}
               closets={planData.areas.flatMap(area => area.plan_closets.map(c => ({ ...c, areaId: area.id })))}
@@ -2799,12 +2815,14 @@ export function RestorationProjectDetail({
             </p>
           </div>
 
-          {dryingPlan.totalAffectedSqft > 0 ? (
+          {dryingPlan.perArea.length > 0 ? (
             <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/40">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <p className="font-medium text-sky-900 dark:text-sky-200">
-                  {dryingPlan.totalAffectedSqft} SF ·{' '}
-                  {dryingPlan.totalCubicFt.toLocaleString()} cu ft
+                  {dryingPlan.totalCubicFt.toLocaleString()} cu ft of air
+                  <span className="block text-xs font-normal">
+                    {dryingPlan.totalFloorSqft.toLocaleString()} SF total floor · {dryingPlan.totalAffectedSqft.toLocaleString()} SF wet
+                  </span>
                 </p>
                 <div className="flex items-center gap-2">
                   <Label htmlFor="loss-class" className="text-xs">
@@ -2849,42 +2867,45 @@ export function RestorationProjectDetail({
               </div>
 
               <p className="text-sky-900 dark:text-sky-200">
-                <strong>{dryingPlan.airMovers} air movers</strong>
+                <strong>{dryingPlan.airMovers} air mover{dryingPlan.airMovers === 1 ? '' : 's'}</strong>
                 {dryingPlan.suggestedDehu
                   ? ` · ${dryingPlan.dehuCount} × ${
                       dryingPlan.suggestedDehu === 'DHM>>' ? 'LGR' : 'small'
-                    } dehumidifier`
+                    } dehumidifier${dryingPlan.dehuCount === 1 ? '' : 's'}`
                   : ''}
                 {dryingPlan.dehumidifierPintsPerDay
                   ? ` (${dryingPlan.dehumidifierPintsPerDay} PPD needed)`
                   : ''}
               </p>
 
+              {dryingPlan.perArea.some(area => area.estimatedFloor || area.assumedHeight) ? (
+                <p className="mt-1 text-xs font-medium">Estimated volume. Check missing room measurements below.</p>
+              ) : null}
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-sky-800 dark:text-sky-300">
                   How this was worked out
                 </summary>
                 <div className="text-muted-foreground mt-2 flex flex-col gap-1 text-xs">
-                  {dryingPlan.perArea.map((area) => (
-                    <span key={area.name}>
-                      <strong>{area.name}</strong>: {area.perRoom} for the room
-                      {area.forFloor > 0
-                        ? ` + ${area.forFloor} for wet floor`
-                        : ''}
-                      {area.forWallCeiling > 0
-                        ? ` + ${area.forWallCeiling} for wall/ceiling`
-                        : ''}
-                      {area.forInsets > 0
-                        ? ` + ${area.forInsets} for insets`
-                        : ''}{' '}
-                      = {area.total}
-                    </span>
+                  <p>All listed rooms share one drying space. Air movers use wet surfaces and insets.</p>
+                  {dryingPlan.perArea.map((area, index) => (
+                    <div key={index} className="border-t border-sky-500/20 py-1">
+                      <strong>{area.name}</strong>
+                      <div>
+                        {area.floorSqft} SF {area.estimatedFloor ? '(wet area estimate)' : 'floor'} × {area.ceilingHeightFt} ft
+                        {area.assumedHeight ? ' (assumed)' : ''} = {area.cubicFt.toLocaleString()} cu ft
+                      </div>
+                      <div>
+                        {area.affectedSqft} SF wet · {area.perRoom} for the room
+                        {area.forFloor > 0 ? ` + ${area.forFloor} for wet floor` : ''}
+                        {area.forWallCeiling > 0 ? ` + ${area.forWallCeiling} for wall/ceiling` : ''}
+                        {area.forInsets > 0 ? ` + ${area.forInsets} for insets` : ''}
+                        {' '}= {area.total} air mover{area.total === 1 ? '' : 's'}
+                      </div>
+                    </div>
                   ))}
                   <span>
-                    Dehumidification: {dryingPlan.totalCubicFt.toLocaleString()}{' '}
-                    cu ft ÷ {dryingPlan.dehuFactor ?? '—'} (LGR, Class{' '}
-                    {project.loss_class ?? 2}) ={' '}
-                    {dryingPlan.dehumidifierPintsPerDay ?? '—'} PPD
+                    {dryingPlan.totalCubicFt.toLocaleString()} cu ft ÷ {dryingPlan.dehuFactor ?? '—'} (LGR, Class{' '}
+                    {project.loss_class ?? 2}) = {dryingPlan.dehumidifierPintsPerDay ?? '—'} PPD
                   </span>
                   <span className="mt-1">
                     S500-2021 §12.5.3 and the standard dehumidification factor

@@ -48,6 +48,8 @@ const SMALL_ROOM_SQFT = 25
 
 export type AreaInput = {
   name?: string
+  /** Entire room inside the drying chamber. Affected SF remains a separate billing input. */
+  floorSqft?: number | null
   affectedSqft: number | null
   ceilingHeightFt: number | null
   /** Wet ceiling and wall above ~2 ft. */
@@ -58,6 +60,12 @@ export type AreaInput = {
 
 export type AreaAirMovers = {
   name: string
+  affectedSqft: number
+  floorSqft: number
+  ceilingHeightFt: number
+  cubicFt: number
+  estimatedFloor: boolean
+  assumedHeight: boolean
   perRoom: number
   forFloor: number
   forWallCeiling: number
@@ -66,6 +74,7 @@ export type AreaAirMovers = {
 }
 
 export type DryingSuggestion = {
+  totalFloorSqft: number
   totalAffectedSqft: number
   totalCubicFt: number
   airMovers: number
@@ -105,31 +114,45 @@ export function buildDryingPlan(
   const floorPer = FLOOR_SQFT_PER_AIR_MOVER[density]
   const wallPer = WALL_CEILING_SQFT_PER_AIR_MOVER[density]
 
+  let totalFloorSqft = 0
   let totalAffectedSqft = 0
   let totalCubicFt = 0
   const perArea: AreaAirMovers[] = []
 
   for (const area of areas) {
-    const sqft = Number(area.affectedSqft ?? 0)
-    if (!Number.isFinite(sqft) || sqft <= 0) continue
-
-    const height = Number(area.ceilingHeightFt ?? 8) || 8
-    totalAffectedSqft += sqft
-    totalCubicFt += sqft * height
-
+    const wet = Number(area.affectedSqft)
+    const sqft = Number.isFinite(wet) && wet > 0 ? wet : 0
+    const floor = Number(area.floorSqft)
+    const estimatedFloor = !Number.isFinite(floor) || floor <= 0
+    const floorSqft = estimatedFloor ? sqft : floor
     const wallCeiling = Math.max(0, Number(area.affectedWallCeilingSqft ?? 0) || 0)
     const insets = Math.max(0, Math.floor(Number(area.insetsOffsets ?? 0) || 0))
+    if (!floorSqft && !wallCeiling) continue
+
+    const ceiling = Number(area.ceilingHeightFt)
+    const assumedHeight = !Number.isFinite(ceiling) || ceiling <= 0
+    const height = assumedHeight ? 8 : ceiling
+    const cubicFt = floorSqft * height
+    totalFloorSqft += floorSqft
+    totalAffectedSqft += sqft
+    totalCubicFt += cubicFt
 
     // "install one airmover in each affected room. In addition, add one..."
-    const perRoom = 1
+    const perRoom = sqft > 0 || wallCeiling > 0 ? 1 : 0
     // A small room may be adequately served by the single room air mover alone.
     const isSmallRoom = sqft < SMALL_ROOM_SQFT && wallCeiling === 0 && insets === 0
     const forFloor = isSmallRoom ? 0 : Math.ceil(sqft / floorPer)
     const forWallCeiling = wallCeiling > 0 ? Math.ceil(wallCeiling / wallPer) : 0
-    const forInsets = insets
+    const forInsets = perRoom ? insets : 0
 
     perArea.push({
       name: area.name ?? 'Area',
+      affectedSqft: sqft,
+      floorSqft,
+      ceilingHeightFt: height,
+      cubicFt: Math.round(cubicFt * 100) / 100,
+      estimatedFloor,
+      assumedHeight,
       perRoom,
       forFloor,
       forWallCeiling,
@@ -138,8 +161,9 @@ export function buildDryingPlan(
     })
   }
 
+  totalFloorSqft = Math.round(totalFloorSqft * 100) / 100
   totalAffectedSqft = Math.round(totalAffectedSqft * 100) / 100
-  totalCubicFt = Math.round(totalCubicFt)
+  totalCubicFt = Math.round(totalCubicFt * 100) / 100
   const airMovers = perArea.reduce((sum, a) => sum + a.total, 0)
 
   const factor = DEHU_FACTORS[dehuType][lossClass]
@@ -148,6 +172,7 @@ export function buildDryingPlan(
     // Cubic Footage x ACH / 60 = Total CFM
     const cfm = factor ? Math.ceil((totalCubicFt * factor) / 60) : null
     return {
+      totalFloorSqft,
       totalAffectedSqft,
       totalCubicFt,
       airMovers,
@@ -176,6 +201,7 @@ export function buildDryingPlan(
   }
 
   return {
+    totalFloorSqft,
     totalAffectedSqft,
     totalCubicFt,
     airMovers,

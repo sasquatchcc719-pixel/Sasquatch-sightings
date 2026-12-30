@@ -135,3 +135,35 @@ describe('the lower-wall alternative', () => {
     expect(airMoversByWallLength(0)).toBe(0)
   })
 })
+
+describe('drying chamber volume and wet measurements', () => {
+  it('sizes the LGR for both full rooms while keeping the wet floor for movers and billing', () => {
+    const plan = buildDryingPlan([
+      { name: 'Bedroom', floorSqft: 202.5, affectedSqft: 12, ceilingHeightFt: 8 },
+      { name: 'Bath', floorSqft: 88, affectedSqft: 88, ceilingHeightFt: 8 },
+    ], { lossClass: 2 })
+    expect(plan).toMatchObject({
+      totalFloorSqft: 290.5, totalAffectedSqft: 100, totalCubicFt: 2324,
+      airMovers: 4, dehumidifierPintsPerDay: 47, dehuCount: 1, suggestedDehu: 'DHM>',
+    })
+    expect(plan.perArea.map(a => a.cubicFt)).toEqual([1620, 704])
+  })
+
+  it('uses each height independently and includes rooms with only wet walls', () => {
+    const plan = buildDryingPlan([
+      { floorSqft: 120, ceilingHeightFt: 10, affectedSqft: 0, affectedWallCeilingSqft: 60 },
+      { floorSqft: 225, ceilingHeightFt: 8, affectedSqft: 35 },
+      { floorSqft: 100, ceilingHeightFt: 8, affectedSqft: null },
+    ])
+    expect(plan.totalCubicFt).toBe(3800)
+    expect(plan.totalAffectedSqft).toBe(35)
+    expect(plan.perArea.map(a => a.total)).toEqual([2, 2, 0])
+    expect(plan.suggestedDehu).toBe('DHM>>')
+  })
+
+  it('flags estimates when room dimensions or height are missing', () => {
+    const plan = buildDryingPlan([{ affectedSqft: 30, ceilingHeightFt: null }])
+    expect(plan.totalCubicFt).toBe(240)
+    expect(plan.perArea[0]).toMatchObject({ estimatedFloor: true, assumedHeight: true })
+  })
+})
