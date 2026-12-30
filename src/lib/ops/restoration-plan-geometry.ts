@@ -6,10 +6,14 @@ import {
   resolveWalls,
   type PlanNode,
   type PlanWall,
+  type ResolvedWall,
 } from './restoration-walls'
 
 export type Point = { x: number; y: number }
+export type ClosetOpening = { side: number; offsetFt: number; widthFt: number }
+export type MappedCloset = Closet & { areaId: string }
 export type Closet = Point & {
+  opening?: ClosetOpening | null
   id: string
   width: number
   depth: number
@@ -82,6 +86,127 @@ const cross = (a: Point, b: Point, p: Point) =>
 const edgeList = (points: Point[]) =>
   points.map((a, i) => ({ start: a, end: points[(i + 1) % points.length] }))
 
+// Keep the sides in local order so moving or rotating a room takes its
+// doorway with it. Offsets are measured clockwise from the first corner.
+export function closetEdges(c: Closet): ResolvedWall[] {
+  return edgeList(closetCorners(c)).map(({ start, end }, side) => ({
+    start,
+    end,
+    id: String(side),
+    startNodeId: String(side),
+    endNodeId: String((side + 1) % 4),
+    lengthFt: side % 2 ? c.depth : c.width,
+  }))
+}
+
+type Segment = { start: Point; end: Point }
+export type ClosetRun = { side: number; from: number; to: number }
+
+// The room outline supplies any flush portion, including backs split by a pivot.
+export function exposedClosetRuns(c: Closet, roomWalls: Segment[]) {
+  const runs: ClosetRun[] = []
+  for (const [side, edge] of closetEdges(c).entries()) {
+    const { start, end, lengthFt: length } = edge
+    if (!length) continue
+    const ux = (end.x - start.x) / length,
+      uy = (end.y - start.y) / length
+    const along = (p: Point) => (p.x - start.x) * ux + (p.y - start.y) * uy
+    const away = (p: Point) =>
+      Math.abs((p.x - start.x) * uy - (p.y - start.y) * ux)
+    const covered: [number, number][] = []
+    for (const wall of roomWalls) {
+      if (away(wall.start) > 0.025 || away(wall.end) > 0.025) continue
+      const a = along(wall.start),
+        b = along(wall.end)
+      const lo = Math.max(0, Math.min(a, b)),
+        hi = Math.min(length, Math.max(a, b))
+      if (hi - lo > 0.005) covered.push([lo, hi])
+    }
+    let cursor = 0
+    covered.sort((a, b) => a[0] - b[0])
+    covered.push([length, length])
+    for (const [from, to] of covered) {
+      if (from - cursor > 0.005)
+        runs.push({ side, from: roundFeet(cursor), to: roundFeet(from) })
+      cursor = Math.max(cursor, to)
+    }
+  }
+  return runs
+}
+
+export function centeredOpening(
+  run: ClosetRun,
+  width: number,
+  center = (run.from + run.to) / 2,
+) {
+  const widthFt = roundFeet(Math.min(width, run.to - run.from))
+  return {
+    side: run.side,
+    widthFt,
+    offsetFt: roundFeet(
+      Math.max(run.from, Math.min(run.to - widthFt, center - widthFt / 2)),
+    ),
+  }
+}
+
+export function openingRun(runs: ClosetRun[], opening?: ClosetOpening | null) {
+  return (
+    opening &&
+    runs.find(
+      (run) =>
+        run.side === opening.side &&
+        opening.offsetFt >= run.from &&
+        roundFeet(opening.offsetFt + opening.widthFt) <= run.to,
+    )
+  )
+}
+
+// Only default while creating or editing. Rendering a legacy plan must never
+// invent an unmeasured opening on a customer's report.
+export function fitClosetOpening(c: Closet, roomWalls: Segment[]) {
+  const runs = exposedClosetRuns(c, roomWalls)
+  const old = c.opening
+  if (old && openingRun(runs, old)) return old
+  const longest = runs.sort((a, b) => b.to - b.from - (a.to - a.from))[0]
+  if (!longest) return null
+  const run = runs.find((r) => r.side === old?.side) ?? longest
+  return centeredOpening(
+    run,
+    old?.widthFt ?? Math.min(3, (run.to - run.from) * 0.8),
+  )
+}
+
+// Both the canvas and drying report use the same cut wall segments.
+export function closetWalls(c: Closet, roomWalls: Segment[]) {
+  const walls: Segment[] = []
+  let lengthFt = 0
+  let gap: Segment | undefined
+  const edges = closetEdges(c)
+  const runs = exposedClosetRuns(c, roomWalls)
+  const door = c.opening
+  const doorRun = openingRun(runs, door)
+  for (const run of runs) {
+    const { start, end, lengthFt: length } = edges[run.side]
+    const point = (n: number) => ({
+      x: start.x + ((end.x - start.x) * n) / length,
+      y: start.y + ((end.y - start.y) * n) / length,
+    })
+    const add = (a: number, b: number) => {
+      if (b - a <= 0.005) return
+      walls.push({ start: point(a), end: point(b) })
+      lengthFt += b - a
+    }
+    if (door && doorRun === run) {
+      const from = door.offsetFt,
+        to = from + door.widthFt
+      gap = { start: point(from), end: point(to) }
+      add(run.from, from)
+      add(to, run.to)
+    } else add(run.from, run.to)
+  }
+  return { walls, gap, lengthFt: roundFeet(lengthFt) }
+}
+
 export function measureOutline(points: Point[], closets: Closet[]) {
   const edges = edgeList(points)
   const nodes = points.map(({ x, y }, i) => ({ x, y, id: String(i) }))
@@ -122,6 +247,11 @@ export function measureOutline(points: Point[], closets: Closet[]) {
   if (!twiceArea)
     throw new Error('Keep the room outline open enough to measure.')
   for (const closet of closets) {
+    if (
+      closet.opening &&
+      !openingRun(exposedClosetRuns(closet, edges), closet.opening)
+    )
+      throw new Error('Keep the doorway on an exposed closet wall.')
     const corners = closetCorners(closet)
     // Also test each room edge against the interior of the rectangle.
     // Four inside corners alone would allow a closet across a concave notch.

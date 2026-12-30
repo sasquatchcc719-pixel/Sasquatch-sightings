@@ -207,3 +207,22 @@ it('asks which room owns a pivot on coincident walls', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Bathroom' }))
   expect(onPlanEdit).toHaveBeenCalledWith({ type: 'pivot', wallId: 'w2', offsetFt: 10 })
 })
+
+it('previews an automatic opening on an existing closet without saving on touch', () => {
+  const onPlanEdit = vi.fn()
+  const onClosetDraft = vi.fn()
+  const closet = { id: 'c', areaId: 'a', x: 2, y: 0, width: 6.5, depth: 2.5, angle: 0 }
+  const { container } = renderPlan({
+    tool: 'closet', onPlanEdit, onClosetDraft, closets: [closet],
+    walls: [{ ...WALLS[0], areaId: 'a' }],
+  })
+  const canvas = container.firstElementChild!
+  pointer(canvas, 'pointerdown', 180, 112)
+  pointer(canvas, 'pointerup', 180, 112)
+  expect(onClosetDraft).not.toHaveBeenCalled()
+  fireEvent.click(canvas, { clientX: 180, clientY: 112 })
+  expect(onClosetDraft).toHaveBeenCalledWith({
+    ...closet, opening: { side: 2, widthFt: 3, offsetFt: 1.75 },
+  })
+  expect(onPlanEdit).not.toHaveBeenCalled()
+})

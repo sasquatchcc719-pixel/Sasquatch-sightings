@@ -7,6 +7,7 @@ import {
   type PlanWall,
   type WallOpening,
 } from '@/lib/ops/restoration-walls'
+import { closetWalls, type Closet } from '@/lib/ops/restoration-plan-geometry'
 import { ledgerBatches } from '@/lib/ops/restoration-equipment-ledger'
 
 const VISIT_LABELS: Record<string, string> = {
@@ -96,6 +97,7 @@ export async function buildDryingReportData(
     { data: photos },
     { data: nodes },
     { data: walls },
+    { data: planAreas },
     { data: placements },
   ] = await Promise.all([
     supabase
@@ -144,8 +146,12 @@ export async function buildDryingReportData(
     supabase
       .from('restoration_plan_walls')
       .select(
-        'id, start_node_id, end_node_id, thickness_in, is_partial_height, label',
+        'id, area_id, start_node_id, end_node_id, thickness_in, is_partial_height, label',
       )
+      .eq('project_id', projectId),
+    supabase
+      .from('restoration_areas')
+      .select('id, plan_closets')
       .eq('project_id', projectId),
     supabase
       .from('restoration_equipment_placements')
@@ -219,6 +225,7 @@ export async function buildDryingReportData(
   }))
   const planWalls: PlanWall[] = (walls ?? []).map((w) => ({
     id: w.id,
+    areaId: w.area_id,
     startNodeId: w.start_node_id,
     endNodeId: w.end_node_id,
     thicknessIn: w.thickness_in ?? undefined,
@@ -253,10 +260,16 @@ export async function buildDryingReportData(
     }
   }
 
+  const partitions = (planAreas ?? []).flatMap(area => {
+    const boundary = resolvedWalls.filter(w => w.areaId === area.id)
+    if (!boundary.length) return []
+    return ((area.plan_closets ?? []) as Closet[]).flatMap(c => closetWalls(c, boundary).walls)
+  })
+
   const floorPlan =
     planNodes.length > 0
       ? {
-          walls: resolvedWalls.map((w) => ({
+          walls: [...resolvedWalls, ...partitions].map((w) => ({
             x1: w.start.x,
             y1: w.start.y,
             x2: w.end.x,

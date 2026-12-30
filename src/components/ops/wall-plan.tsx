@@ -2,7 +2,10 @@
 
 import { useMemo, useRef, useState } from 'react'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
-import { closetCorners, closetFromDiagonal, roomAt, rotate, type Closet, type Point } from '@/lib/ops/restoration-plan-geometry'
+import {
+  centeredOpening, closetCorners, closetEdges, closetFromDiagonal, closetWalls, exposedClosetRuns,
+  fitClosetOpening, roomAt, rotate, roundFeet, type ClosetOpening, type ClosetRun, type MappedCloset, type Point,
+} from '@/lib/ops/restoration-plan-geometry'
 import { BAND_PIN_CLASS, type MoistureBand } from '@/lib/ops/restoration-moisture'
 import {
   draftLengthFt,
@@ -65,10 +68,11 @@ export type PlanPin = {
  */
 export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach' | 'pivot' | 'detach' | 'closet'
 
-type MappedCloset = Closet & { areaId: string }
-
 type Props = {
   closets?: MappedCloset[]
+  closetDraft?: MappedCloset | null
+  adjustCloset?: boolean
+  onClosetDraft?: (draft: MappedCloset) => void
   saving?: boolean
   onPlanEdit?: (action: PlanAction) => void
   onPlanError?: (message: string) => void
@@ -110,6 +114,9 @@ const PADDING_FT = 4
 
 export function WallPlan({
   closets = [],
+  closetDraft,
+  adjustCloset,
+  onClosetDraft,
   saving,
   onPlanEdit,
   onPlanError,
@@ -142,6 +149,12 @@ export function WallPlan({
   onMovePin,
 }: Props) {
   const [pivotChoices, setPivotChoices] = useState<Array<{ wallId: string; offsetFt: number; name: string }>>([])
+  const [doorDrag, setDoorDrag] = useState<{
+    run: ClosetRun
+    opening: ClosetOpening
+    part: 'start' | 'end' | 'middle'
+    down: number
+  } | null>(null)
   const [closetDrag, setClosetDrag] = useState<{
     start: Point
     original?: MappedCloset
@@ -271,15 +284,47 @@ export function WallPlan({
     top: (yFt - bounds.minY + PADDING_FT) * scale * zoom + pan.y,
   })
 
-  const visibleClosets = closets.filter(c => !walls.some(w => w.areaId === c.areaId && previewWallIds.has(w.id)))
+  const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
+  const activeCloset = closetDrag?.preview ?? closetDraft
+  const visibleClosets = closets.filter(c => c.id !== activeCloset?.id && !walls.some(w => w.areaId === c.areaId && previewWallIds.has(w.id)))
     .map(c => {
-      if (closetDrag?.preview?.id === c.id) return closetDrag.preview
       if (roomDrag && walls.some(w => w.areaId === c.areaId && roomDrag.ids.includes(w.startNodeId))) {
         return { ...c, x: c.x + roomDrag.dx, y: c.y + roomDrag.dy }
       }
       return c
     })
-  if (closetDrag?.preview && !closetDrag.preview.id) visibleClosets.push(closetDrag.preview)
+  if (activeCloset) visibleClosets.push(activeCloset)
+
+  function closetAt(x: number, y: number) {
+    const slop = 4 / (scale * zoom)
+    return (closetDraft ? [closetDraft] : closets).find(c => {
+      const p = rotate({ x: x - c.x, y: y - c.y }, -c.angle)
+      return p.x >= -slop && p.y >= -slop && p.x <= c.width + slop && p.y <= c.depth + slop
+    })
+  }
+
+  function startOpeningDrag(c: MappedCloset, x: number, y: number) {
+    const edges = closetEdges(c)
+    const hit = wallNear(edges, x, y, 20 / (scale * zoom))
+    if (!hit) return
+    const side = Number(hit.wall.id)
+    const at = hit.offsetFt
+    const run = exposedClosetRuns(c, boundaryFor(c.areaId)).find(r => r.side === side && at >= r.from && at <= r.to)
+    if (!run) {
+      onPlanError?.('Tap an exposed closet side. A shared room wall stays intact.')
+      return
+    }
+    const old = c.opening
+    const handle = Math.min(11 / (scale * zoom), (old?.widthFt ?? 0) / 3)
+    let part: 'start' | 'end' | 'middle' = 'middle'
+    let opening = centeredOpening(run, old?.widthFt ?? 3, at)
+    if (old && old.side === side && at >= old.offsetFt - handle && at <= old.offsetFt + old.widthFt + handle) {
+      opening = old
+      if (Math.abs(at - old.offsetFt) <= handle) part = 'start'
+      else if (Math.abs(at - old.offsetFt - old.widthFt) <= handle) part = 'end'
+    } else onClosetDraft?.({ ...c, opening })
+    setDoorDrag({ run, opening, part, down: at })
+  }
 
   return (
     <div
@@ -330,12 +375,14 @@ export function WallPlan({
 
         if (tool === 'closet') {
           const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
-          const start = { x: snapToGrid(xFt), y: snapToGrid(yFt) }
-          const original = closets.find(c => {
-            const p = rotate({ x: xFt - c.x, y: yFt - c.y }, -c.angle)
-            return p.x >= 0 && p.y >= 0 && p.x <= c.width && p.y <= c.depth
-          })
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Optional in embedded browsers. */ }
+          if (closetDraft && !adjustCloset) {
+            startOpeningDrag(closetDraft, xFt, yFt)
+            return
+          }
+          const start = { x: snapToGrid(xFt), y: snapToGrid(yFt) }
+          const original = closetAt(xFt, yFt)
+          if (Boolean(closetDraft) !== Boolean(original)) return
           setClosetDrag({ start, original })
           return
         }
@@ -398,13 +445,28 @@ export function WallPlan({
           return
         }
 
+        if (doorDrag && closetDraft) {
+          const { xFt, yFt } = toPlan(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
+          const { opening, part, run, down } = doorDrag
+          const { offsetFt } = projectOntoWall(closetEdges(closetDraft)[run.side], xFt, yFt)
+          const delta = snapToGrid(offsetFt - down, 0.25)
+          const left = opening.offsetFt, right = left + opening.widthFt
+          const min = Math.min(0.5, opening.widthFt)
+          const from = part === 'start' ? Math.max(run.from, Math.min(right - min, left + delta)) : left
+          const to = part === 'end' ? Math.min(run.to, Math.max(left + min, right + delta)) : right
+          const next = part === 'middle'
+            ? centeredOpening(run, opening.widthFt, (left + right) / 2 + delta)
+            : { side: run.side, offsetFt: roundFeet(from), widthFt: roundFeet(to - from) }
+          onClosetDraft?.({ ...closetDraft, opening: next })
+          return
+        }
         if (closetDrag) {
           const { xFt, yFt } = toPlan(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
           const end = { x: snapToGrid(xFt), y: snapToGrid(yFt) }
           const { start, original, fixed } = closetDrag
           const preview = original && !fixed
             ? { ...original, x: original.x + end.x - start.x, y: original.y + end.y - start.y }
-            : { ...closetFromDiagonal(fixed ?? start, end, original?.angle ?? 0), id: original?.id ?? '', areaId: original?.areaId ?? '' }
+            : { ...original, ...closetFromDiagonal(fixed ?? start, end, original?.angle ?? 0), id: original?.id ?? '', areaId: original?.areaId ?? '' }
           setClosetDrag({ ...closetDrag, preview })
           return
         }
@@ -434,20 +496,23 @@ export function WallPlan({
         } catch {
           // Already released.
         }
+        if (doorDrag) {
+          setDoorDrag(null)
+          return
+        }
         if (closetDrag) {
-          const { preview } = closetDrag
+          const preview = closetDrag.preview
           setClosetDrag(null)
           if (!preview) return
-          const { id, areaId, ...rect } = preview
           const corners = closetCorners(preview)
-          const owner = areaId || roomAt(nodes, walls, {
+          const owner = preview.areaId || roomAt(nodes, walls, {
             x: (corners[0].x + corners[2].x) / 2,
             y: (corners[0].y + corners[2].y) / 2,
           })
-          if (!owner || rect.width < 0.5 || rect.depth < 0.5) {
+          if (!owner || preview.width < 0.5 || preview.depth < 0.5) {
             onPlanError?.('Drag diagonally inside a saved room to draw a closet at least six inches wide and deep.')
           } else {
-            onPlanEdit?.({ type: 'closet', areaId: owner, closet: { ...rect, id: id || undefined } })
+            onClosetDraft?.({ ...preview, areaId: owner, opening: fitClosetOpening(preview, boundaryFor(owner)) })
           }
           return
         }
@@ -485,6 +550,7 @@ export function WallPlan({
         panStartRef.current = null
         setDraft(null)
         setClosetDrag(null)
+        setDoorDrag(null)
         setNodeDrag(null)
         setRoomDrag(null)
       }}
@@ -493,6 +559,13 @@ export function WallPlan({
         const rect = event.currentTarget.getBoundingClientRect()
         const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
 
+        if (tool === 'closet' && !closetDraft) {
+          // Wait for the tap to complete before inserting the editor. Otherwise
+          // the phone can deliver the click to a newly rendered Save or Cancel.
+          const c = closetAt(xFt, yFt)
+          if (c) onClosetDraft?.({ ...c, opening: fitClosetOpening(c, boundaryFor(c.areaId)) })
+          return
+        }
         if (tool === 'move') {
           // Tap a wall to select it; tap the empty plan to let it go.
           const hit = wallNear(resolved, xFt, yFt, 1.5 / zoom)
@@ -597,19 +670,37 @@ export function WallPlan({
           <rect width="100%" height="100%" fill="url(#ft-grid)" />
 
           {visibleClosets.map(c => {
-            const corners = closetCorners(c).map(p => toScreen(p.x, p.y))
+            const active = c === activeCloset
+            const { walls: partitions, gap } = closetWalls(c, boundaryFor(c.areaId))
+            const handles = active && !adjustCloset && gap ? [gap.start, gap.end].map(p => toScreen(p.x, p.y)) : []
             return (
-              <g key={c.id} aria-label="Closet outline">
-                <polygon points={corners.map(p => `${p.left},${p.top}`).join(' ')}
-                  className="fill-teal-400/20 stroke-teal-500" strokeWidth={3}
-                  strokeDasharray={closetDrag?.preview?.id === c.id ? '5 3' : undefined} />
-                <text x={(corners[0].left + corners[2].left) / 2} y={(corners[0].top + corners[2].top) / 2}
-                  dominantBaseline="central" textAnchor="middle" className="fill-teal-800 text-[11px] font-semibold dark:fill-teal-200">
-                  {tool === 'closet' ? `${c.width}′ × ${c.depth}′` : 'Closet'}
-                </text>
+              <g key={c.id} aria-label={active ? 'Closet preview' : 'Closet walls'}>
+                {partitions.map((wall, i) => {
+                  const a = toScreen(wall.start.x, wall.start.y)
+                  const b = toScreen(wall.end.x, wall.end.y)
+                  return <line key={i} x1={a.left} y1={a.top} x2={b.left} y2={b.top}
+                    strokeWidth={7} strokeLinecap="butt"
+                    className={active ? 'stroke-teal-500' : 'stroke-slate-700 dark:stroke-slate-300'} />
+                })}
+                {/* Round only joined corners. The doorway ends stay square and full width. */}
+                {partitions.map(({ end }, i) => {
+                  if (!partitions.some(({ start }) => Math.hypot(start.x - end.x, start.y - end.y) < 0.005)) return null
+                  const p = toScreen(end.x, end.y)
+                  return <circle key={`join-${i}`} cx={p.left} cy={p.top} r={3.5}
+                    className={active ? 'fill-teal-500' : 'fill-slate-700 dark:fill-slate-300'} />
+                })}
+                {handles.length === 2 ? (
+                  <g aria-label="Door opening handles">
+                    <line x1={handles[0].left} y1={handles[0].top} x2={handles[1].left} y2={handles[1].top}
+                      className="stroke-amber-500" strokeDasharray="3 4" strokeWidth={2} />
+                    {handles.map((p, i) => <circle key={i} cx={p.left} cy={p.top} r={7} strokeWidth={2}
+                      className="fill-amber-500 stroke-white" />)}
+                  </g>
+                ) : null}
               </g>
             )
           })}
+
           {roomPreview ? (
             <polygon
               aria-label={`${roomPreview.name} placement preview`}
@@ -674,12 +765,8 @@ export function WallPlan({
           <button type="button" className="px-2 py-1" onClick={() => setPivotChoices([])}>Cancel</button>
         </div>
       ) : null}
-      {scale > 0 && tool === 'closet' ? visibleClosets.filter(c => c.id).map(c => {
-        const corners = closetCorners(c)
-        const top = toScreen(corners[1].x, corners[1].y)
-        return (
-          <div key={c.id}>
-            {corners.map((p, i) => {
+      {scale > 0 && adjustCloset && activeCloset
+        ? closetCorners(activeCloset).map((p, i, corners) => {
               const position = toScreen(p.x, p.y)
               return (
                 <button key={i} type="button" aria-label="Resize closet"
@@ -688,18 +775,11 @@ export function WallPlan({
                   onPointerDown={event => {
                     event.stopPropagation()
                     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Optional in embedded browsers. */ }
-                    setClosetDrag({ start: p, original: c, fixed: corners[(i + 2) % 4] })
+                    setClosetDrag({ start: p, original: activeCloset, fixed: corners[(i + 2) % 4] })
                   }} />
               )
-            })}
-            <button type="button" aria-label="Remove closet"
-              className="absolute z-10 h-7 w-7 rounded-full bg-red-700 text-white"
-              style={{ left: top.left + 8, top: top.top - 34 }}
-              onPointerDown={event => event.stopPropagation()}
-              onClick={() => onPlanEdit?.({ type: 'removeCloset', areaId: c.areaId, id: c.id })}>×</button>
-          </div>
-        )
-      }) : null}
+            })
+        : null}
 
       {/* Live length while a wall is being dragged out. */}
       {scale > 0 && draft ? (

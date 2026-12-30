@@ -343,6 +343,16 @@ it('atomically places and repositions only the bathroom, preserving other walls 
     ])
     const placed = await read()
     expect(placed.walls.length).toBe(prior.walls.length + 4)
+    const opening = { side: 1, offsetFt: 0.5, widthFt: 2 }
+    const withCloset = await savePlan(placed, {
+      type: 'closet',
+      areaId: newArea,
+      closet: { x: 30, y: 0, width: 1.5, depth: 3, angle: 0, opening },
+    })
+    expect(
+      withCloset.areas.find((a) => a.id === newArea)?.plan_closets[0].opening,
+    ).toEqual(opening)
+    expect(await savePlan(withCloset, { type: 'undo' })).toEqual(placed)
     const undone = await savePlan(placed, { type: 'undo' })
     expect(undone.walls).toEqual(prior.walls)
     expect(undone.areas.find((a) => a.id === newArea)?.floor_sqft).toBe(12)

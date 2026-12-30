@@ -2,10 +2,16 @@
 import { expect, it } from 'vitest'
 import {
   applyPlanEdit,
+  planAction,
   placementMeasurements,
   type PlanSnapshot,
 } from './restoration-plan-edits'
-import { measureOutline } from './restoration-plan-geometry'
+import {
+  measureOutline,
+  closetWalls,
+  fitClosetOpening,
+  centeredOpening,
+} from './restoration-plan-geometry'
 
 function bedroom(): PlanSnapshot {
   const nodes = [
@@ -152,4 +158,79 @@ it('retains a closed room and totals past thirteen corners', () => {
     moves: [{ id: plan.nodes[7].id, x: 4, y: 14.5 }],
   })!
   expect(changed.areas[0].floor_sqft).toBe(203.5)
+})
+
+const leftWall = [
+  { start: { x: 0, y: 13.5 }, end: { x: 0, y: 8 } },
+  { start: { x: 0, y: 8 }, end: { x: 0, y: 0 } },
+]
+const closet = { id: 'closet', x: 0, y: 4.5, width: 2.5, depth: 6.5, angle: 0 }
+
+it('centers the door opposite a shared wall, including when that wall has a pivot', () => {
+  const opening = fitClosetOpening(closet, leftWall)
+  expect(opening).toEqual({ side: 1, offsetFt: 1.75, widthFt: 3 })
+  const { walls, gap, lengthFt } = closetWalls({ ...closet, opening }, leftWall)
+  expect(lengthFt).toBe(8.5)
+  expect(gap).toEqual({ start: { x: 2.5, y: 6.25 }, end: { x: 2.5, y: 9.25 } })
+  expect(walls).toEqual([
+    { start: { x: 0, y: 4.5 }, end: { x: 2.5, y: 4.5 } },
+    { start: { x: 2.5, y: 4.5 }, end: { x: 2.5, y: 6.25 } },
+    { start: { x: 2.5, y: 9.25 }, end: { x: 2.5, y: 11 } },
+    { start: { x: 2.5, y: 11 }, end: { x: 0, y: 11 } },
+  ])
+  expect(closetWalls(closet, leftWall).gap).toBeUndefined()
+})
+
+it('fits small, rotated and resized openings without cutting through a room wall', () => {
+  const small = { ...closet, width: 1, depth: 2, angle: Math.PI / 2 }
+  const opening = fitClosetOpening(small, [])
+  expect(opening).toEqual({ side: 1, offsetFt: 0.2, widthFt: 1.6 })
+  const moved = fitClosetOpening({ ...closet, opening }, [
+    { start: { x: 2.5, y: 0 }, end: { x: 2.5, y: 14 } },
+  ])
+  expect(moved).toMatchObject({ side: 3, widthFt: 1.6 })
+  expect(centeredOpening({ side: 1, from: 1, to: 6 }, 4, 5)).toEqual({
+    side: 1,
+    offsetFt: 2,
+    widthFt: 4,
+  })
+  const initial = bedroom()
+  expect(() =>
+    applyPlanEdit(initial, {
+      type: 'closet',
+      areaId: 'bed',
+      closet: {
+        ...closet,
+        id: undefined,
+        opening: { side: 3, widthFt: 3, offsetFt: 1 },
+      },
+    }),
+  ).toThrow(/exposed/)
+})
+
+it('keeps a custom width and offset through the edit API and rejects invalid sides', () => {
+  const initial = bedroom()
+  const areaId = crypto.randomUUID()
+  initial.areas[0].id = areaId
+  initial.walls.forEach((w) => (w.area_id = areaId))
+  const opening = { side: 1, widthFt: 4.5, offsetFt: 1 }
+  const action = {
+    type: 'closet',
+    areaId,
+    closet: { ...closet, id: undefined, opening },
+  }
+  const result = applyPlanEdit(initial, planAction.parse(action))!
+  expect(result.areas[0].plan_closets[0].opening).toEqual(opening)
+  expect(closetWalls(result.areas[0].plan_closets[0], leftWall).lengthFt).toBe(
+    7,
+  )
+  expect(result.walls).toEqual(initial.walls)
+  expect(result.areas[0].plan_perimeter_ft).toBe(57)
+  expect(result.areas[0].floor_sqft).toBe(202.5)
+  expect(
+    planAction.safeParse({
+      ...action,
+      closet: { ...action.closet, opening: { ...opening, side: 4 } },
+    }).success,
+  ).toBe(false)
 })

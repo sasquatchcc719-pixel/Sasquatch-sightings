@@ -49,7 +49,9 @@ import {
   type WallPlanTool,
 } from '@/components/ops/wall-plan'
 import type { PlanAction, PlanSnapshot } from '@/lib/ops/restoration-plan-edits'
-import { outline, measureOutline } from '@/lib/ops/restoration-plan-geometry'
+import { ClosetEditor } from '@/components/ops/closet-editor'
+import { resolveWalls } from '@/lib/ops/restoration-walls'
+import { outline, measureOutline, type MappedCloset } from '@/lib/ops/restoration-plan-geometry'
 import type {
   PlanNode,
   PlanWall,
@@ -444,6 +446,8 @@ export function RestorationProjectDetail({
   const [recordedAmount, setRecordedAmount] = useState('')
   const [recordedMethod, setRecordedMethod] = useState('square_other')
   const [planReady, setPlanReady] = useState<boolean | null>(null)
+  const [closetDraft, setClosetDraft] = useState<MappedCloset | null>(null)
+  const [adjustCloset, setAdjustCloset] = useState(false)
   const [mapSaving, setMapSaving] = useState(false)
   const [planData, setPlanData] = useState<{
     version: string
@@ -1115,6 +1119,13 @@ export function RestorationProjectDetail({
     }
   }
 
+  function closeCloset() {
+    setClosetDraft(null)
+    setAdjustCloset(false)
+    setPlanTool('move')
+    setAttachMessage(null)
+  }
+
   async function editMap(action: PlanAction) {
     if (mapSaving || !planReady || placingRoom) return
     if (editingRoom) {
@@ -1134,8 +1145,11 @@ export function RestorationProjectDetail({
         const result = await response.json().catch(() => ({}))
         throw new Error(result.error || 'Could not save this map edit.')
       }
+      const closetSaved = action.type === 'closet' || action.type === 'removeCloset'
+      if (closetSaved) closeCloset()
       const [refreshed] = await Promise.all([loadPlan(), load()])
       if (!refreshed) throw new Error('Edit saved. Refresh to see the latest map.')
+      if (closetSaved) setAttachMessage({ text: action.type === 'closet' ? 'Closet saved.' : 'Closet removed.' })
       if (action.type === 'move' && action.moves.length === 1) {
         const moved = action.moves[0]
         const areaId = planData.walls.find(w => w.areaId && (w.startNodeId === moved.id || w.endNodeId === moved.id))?.areaId
@@ -2061,15 +2075,15 @@ export function RestorationProjectDetail({
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline"
                 title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
-                disabled={!planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
+                disabled={!!closetDraft || !planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
                 onClick={() => void editMap({ type: 'undo' })}>
                 <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
               </Button>
-              <Button type="button" size="sm" disabled={!planReady || mapSaving || attachingRoom || placingRoom}
+              <Button type="button" size="sm" disabled={!!closetDraft || !planReady || mapSaving || attachingRoom || placingRoom}
                 onClick={startRoomPlacement}>
                 <Plus className="h-4 w-4" /> {hasAnchorWalls ? 'Attach room' : 'Add first room'}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={!planReady || mapSaving || placingRoom}
+              <Button type="button" size="sm" variant="outline" disabled={!!closetDraft || !planReady || mapSaving || placingRoom}
                 aria-expanded={roomsOpen} aria-controls="restoration-room-list"
                 onClick={() => {
                   setRoomsOpen(!roomsOpen)
@@ -2162,9 +2176,10 @@ export function RestorationProjectDetail({
                           key={value}
                           type="button"
                           aria-pressed={planTool === value}
-                          disabled={attachingRoom || mapSaving}
+                          disabled={!!closetDraft || attachingRoom || mapSaving || (value === 'closet' && !!editingRoom)}
                           onClick={() => {
                             resetAttachment()
+                            if (value === 'closet') setRoomsOpen(false)
                             setPlanTool(value)
                             if (value !== 'pin') setArmedTool(null)
                           }}
@@ -2184,7 +2199,7 @@ export function RestorationProjectDetail({
                         variant="outline"
                         className="h-7 text-xs"
                         title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
-                        disabled={mapSaving}
+                        disabled={!!closetDraft || mapSaving}
                         onClick={() => {
                           if (window.confirm('Replace measured outlines and their closets and openings with rectangles?')) {
                             void editMap({ type: 'redraw' })
@@ -2199,7 +2214,7 @@ export function RestorationProjectDetail({
                         size="sm"
                         variant="ghost"
                         className="text-muted-foreground h-7 text-xs"
-                        disabled={mapSaving}
+                        disabled={!!closetDraft || mapSaving}
                         onClick={() => {
                           if (window.confirm('Clear all walls, closets and doors? Your room entries will stay in Rooms.')) {
                             void editMap({ type: 'clear' })
@@ -2513,14 +2528,37 @@ export function RestorationProjectDetail({
             ) : null}
 
             {mapSaving ? <p role="status" className="mb-1 text-xs">Saving map…</p> : null}
-            {planTool === 'pivot' || planTool === 'closet' || planTool === 'detach' ? (
+            {planTool === 'pivot' || (planTool === 'closet' && !closetDraft) || planTool === 'detach' ? (
               <p className="mb-2 text-sm font-medium">
                 {planTool === 'pivot' ? 'Tap a wall to add a pivot, then drag the new corner.'
                   : planTool === 'detach' ? 'Tap inside the room to move it clear of the other rooms.'
-                  : 'Drag across a room to draw a closet. Drag inside to move it or drag a handle to resize.'}
+                  : 'Drag diagonally to draw a closet or tap an existing one. A doorway will appear on an exposed side.'}
               </p>
             ) : null}
+            {closetDraft ? (
+              <ClosetEditor
+                draft={closetDraft}
+                boundary={resolveWalls(planData.nodes, planData.walls.filter(w => w.areaId === closetDraft.areaId))}
+                busy={mapSaving || !planReady}
+                adjusting={adjustCloset}
+                onAdjust={setAdjustCloset}
+                onChange={next => { setClosetDraft(next); setAttachMessage(null) }}
+                onCancel={closeCloset}
+                onSave={() => {
+                  const { areaId, id, ...shape } = closetDraft
+                  void editMap({ type: 'closet', areaId, closet: { ...shape, id: id || undefined } })
+                }}
+                onRemove={() => {
+                  if (window.confirm('Remove this closet and its doorway?')) {
+                    void editMap({ type: 'removeCloset', areaId: closetDraft.areaId, id: closetDraft.id })
+                  }
+                }}
+              />
+            ) : null}
             <WallPlan
+              closetDraft={closetDraft}
+              adjustCloset={adjustCloset}
+              onClosetDraft={next => { setClosetDraft(next); setAttachMessage(null) }}
               saving={mapSaving || !planReady}
               closets={planData.areas.flatMap(area => area.plan_closets.map(c => ({ ...c, areaId: area.id })))}
               onPlanEdit={editMap}

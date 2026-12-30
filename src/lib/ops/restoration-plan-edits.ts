@@ -6,6 +6,7 @@ import {
   type RoomGeometry,
 } from './restoration-room-placement'
 import {
+  fitClosetOpening,
   measureOutline,
   outline,
   rotate,
@@ -29,6 +30,13 @@ export const planAction = z.discriminatedUnion('type', [
       width: size,
       depth: size,
       angle: z.number(),
+      opening: z
+        .object({
+          side: z.number().int().min(0).max(3),
+          offsetFt: z.number().nonnegative(),
+          widthFt: z.number().positive().max(1000),
+        })
+        .nullish(),
     }),
   }),
   z.object({ type: z.literal('removeCloset'), areaId: id, id }),
@@ -255,12 +263,19 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
       const list = area.plan_closets
       if (action.type === 'removeCloset')
         area.plan_closets = list.filter((c) => c.id !== action.id)
-      else if (action.closet.id)
-        Object.assign(
-          required(list.find((c) => c.id === action.closet.id)),
-          action.closet,
+      else {
+        const closet = { ...action.closet, id: action.closet.id ?? newId() }
+        const boundary = resolveWalls(
+          nodes,
+          planWalls(plan).filter((w) => w.areaId === area.id),
         )
-      else list.push({ ...action.closet, id: newId() })
+        closet.opening ??= fitClosetOpening(closet, boundary)
+        if (!closet.opening)
+          throw new Error('Leave an exposed side for the closet doorway.')
+        if (action.closet.id)
+          Object.assign(required(list.find((c) => c.id === closet.id)), closet)
+        else list.push(closet)
+      }
       touched.add(area.id)
       break
     }
