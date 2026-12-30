@@ -20,7 +20,7 @@ describe('IICRC dehumidification factor chart', () => {
 })
 
 describe('dehumidification sizing', () => {
-  const room = [{ affectedSqft: 500, ceilingHeightFt: 8 }] // 4,000 cu ft
+  const room = [{ floorSqft: 500, affectedSqft: 500, ceilingHeightFt: 8 }] // 4,000 cu ft
 
   it('applies the class factor: 4,000 cu ft Class 2 LGR needs 80 PPD', () => {
     const plan = buildDryingPlan(room, { lossClass: 2, dehuType: 'lgr' })
@@ -44,7 +44,7 @@ describe('dehumidification sizing', () => {
   })
 
   it('adds units when one large dehumidifier cannot cover the load', () => {
-    const big = buildDryingPlan([{ affectedSqft: 3000, ceilingHeightFt: 9 }], {
+    const big = buildDryingPlan([{ floorSqft: 3000, affectedSqft: 3000, ceilingHeightFt: 9 }], {
       lossClass: 3,
     })
     // 27,000 cu ft / 40 = 675 PPD; 675 / 110 = 7 units.
@@ -161,9 +161,29 @@ describe('drying chamber volume and wet measurements', () => {
     expect(plan.suggestedDehu).toBe('DHM>>')
   })
 
-  it('flags estimates when room dimensions or height are missing', () => {
-    const plan = buildDryingPlan([{ affectedSqft: 30, ceilingHeightFt: null }])
-    expect(plan.totalCubicFt).toBe(240)
-    expect(plan.perArea[0]).toMatchObject({ estimatedFloor: true, assumedHeight: true })
+  it('never substitutes wet area for a missing floor measurement', () => {
+    const plan = buildDryingPlan([
+      { floorSqft: 187.7, affectedSqft: 12, ceilingHeightFt: 8 },
+      { floorSqft: null, affectedSqft: 88, ceilingHeightFt: 8 },
+    ])
+    expect(plan.totalCubicFt).toBe(1501.6)
+    expect(plan.totalAffectedSqft).toBe(100)
+    expect(plan.perArea[1]).toMatchObject({ missingFloor: true, cubicFt: 0 })
+  })
+
+  it('keeps volume independent of wet floor and wall quantities', () => {
+    for (const wet of [0, 12, 88, 999, null]) {
+      const plan = buildDryingPlan([
+        { floorSqft: 187.7, affectedSqft: wet, ceilingHeightFt: 8 },
+        { floorSqft: 80, affectedSqft: wet, affectedWallCeilingSqft: wet, ceilingHeightFt: 8 },
+      ])
+      expect(plan.totalCubicFt).toBe(2141.6)
+    }
+  })
+
+  it('flags a missing height and uses the standard 8 ft ceiling', () => {
+    const plan = buildDryingPlan([{ floorSqft: 100, affectedSqft: 30, ceilingHeightFt: null }])
+    expect(plan.totalCubicFt).toBe(800)
+    expect(plan.perArea[0]).toMatchObject({ missingFloor: false, assumedHeight: true })
   })
 })
