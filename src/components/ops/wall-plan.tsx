@@ -1,6 +1,7 @@
 'use client'
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useInsetCorner } from './inset-corner'
 import { Minus, Plus, Scan } from 'lucide-react'
 import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
@@ -16,6 +17,7 @@ import {
   findNodeNear,
   formatFeetInches,
   loopAt,
+  loopContains,
   offsetNodes,
   openingPosition,
   projectOntoWall,
@@ -69,10 +71,12 @@ export type PlanPin = {
  * lead meant Charles drew walls across a finished plan while trying to reach a
  * reading point on a phone.
  */
-export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach' | 'pivot' | 'detach' | 'closet'
+export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach' | 'pivot' | 'inset' | 'detach' | 'closet'
 
 type Props = {
   fullScreen?: boolean
+  planVersion?: string
+  onCancelInset?: () => void
   closets?: MappedCloset[]
   closetDraft?: MappedCloset | null
   adjustCloset?: boolean
@@ -119,6 +123,8 @@ type Props = {
 
 export function WallPlan({
   fullScreen = false,
+  planVersion,
+  onCancelInset,
   closets = [],
   closetDraft,
   adjustCloset,
@@ -263,12 +269,23 @@ export function WallPlan({
       const [loop] = findLoops(resolved.filter((wall) => wall.areaId === id))
       if (!loop) return []
       const points = loop.map((nodeId) => liveNodes.find((node) => node.id === nodeId)!)
-      return [{
-        id,
-        name,
-        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
-        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
-      }]
+      const y = points.reduce((sum, p) => sum + p.y, 0) / points.length
+      let x = points.reduce((sum, p) => sum + p.x, 0) / points.length
+      // A deep inset can put the average vertex inside the cutout. Center
+      // the label on the widest stretch of floor at this height instead.
+      if (!loopContains(points, loop, x, y)) {
+        const hits = points.flatMap((a, i) => {
+          const b = points[(i + 1) % points.length]
+          return (a.y > y) === (b.y > y) ? [] : [a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)]
+        }).sort((a, b) => a - b)
+        let widest = 0
+        for (let i = 0; i + 1 < hits.length; i += 2) {
+          if (hits[i + 1] - hits[i] <= widest) continue
+          widest = hits[i + 1] - hits[i]
+          x = hits[i] + widest / 2
+        }
+      }
+      return [{ id, name, x, y }]
     })
   }, [liveNodes, resolved, roomNames])
 
@@ -363,6 +380,11 @@ export function WallPlan({
     onMovePin?.(id, roundFeet(xFt), roundFeet(yFt))
   }
 
+  const inset = useInsetCorner({
+    active: tool === 'inset', version: planVersion, nodes, walls, openings, closets, roomNames,
+    pixelsPerFt: scale * zoom, toScreen, saving, onPlanEdit, onCancelInset,
+  })
+
   const equipmentDrag = useEquipmentDrag(canvas, placeExisting, positionSaving, visitId)
 
   const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
@@ -408,6 +430,8 @@ export function WallPlan({
   }
 
   return (
+    <>
+    {inset?.controls}
     <div
       aria-label="Floor plan canvas"
       aria-busy={saving}
@@ -429,7 +453,7 @@ export function WallPlan({
         // Track every finger, so two can be told from one.
         pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
 
-        if (tool === 'move') {
+        if (tool === 'move' || tool === 'inset') {
           try {
             event.currentTarget.setPointerCapture(event.pointerId)
           } catch {
@@ -509,7 +533,7 @@ export function WallPlan({
         setDraft({ x1, y1, x2: x1, y2: y1 })
       }}
       onPointerMove={(event) => {
-        if (tool === 'move') {
+        if (tool === 'move' || tool === 'inset') {
           if (!pointersRef.current.has(event.pointerId)) return
           pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           const points = [...pointersRef.current.values()]
@@ -824,7 +848,7 @@ export function WallPlan({
               strokeDasharray="6 3"
             />
           ) : null}
-          {resolved.filter((wall) => !previewWallIds.has(wall.id)).map((wall) => {
+          {resolved.filter((wall) => !previewWallIds.has(wall.id) && !inset?.trimmed.includes(wall.id)).map((wall) => {
             const a = toScreen(wall.start.x, wall.start.y)
             const b = toScreen(wall.end.x, wall.end.y)
             return (
@@ -862,6 +886,7 @@ export function WallPlan({
         </svg>
       ) : null}
 
+      {inset?.layer}
       {tool === 'pivot' && pivotChoices.length > 0 ? (
         <div className="bg-background absolute inset-x-2 top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm shadow"
           onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
@@ -930,7 +955,7 @@ export function WallPlan({
         </span>
       ) : null}
 
-      {scale > 0 && tool !== 'closet' ? [
+      {scale > 0 && tool !== 'closet' && tool !== 'inset' ? [
         ...roomLabels.filter(({ id }) => !walls.some((wall) => wall.areaId === id && previewWallIds.has(wall.id))),
         ...(roomPreview ? [{
           id: 'placement-preview',
@@ -1324,7 +1349,7 @@ export function WallPlan({
             })
         : null}
 
-      {fullScreen && !closetDraft && !placing && (
+      {fullScreen && !closetDraft && !placing && (tool !== 'inset' || height > 320) && (
         <div data-map-zoom role="group" aria-label="Map zoom"
           className="bg-background/95 absolute bottom-2 left-2 z-10 flex rounded-lg border shadow-lg"
           onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
@@ -1360,5 +1385,6 @@ export function WallPlan({
         </p>
       ) : null}
     </div>
+    </>
   )
 }

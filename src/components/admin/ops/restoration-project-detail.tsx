@@ -1240,6 +1240,10 @@ export function RestorationProjectDetail({
           }
         }
       }
+      if (action.type === 'inset') {
+        setPlanTool('move')
+        setAttachMessage({ text: 'Inset saved. Affected measurements kept.' })
+      }
       if (action.type === 'pivot') {
         setPlanTool('corner')
         setAttachMessage({ text: 'Pivot added. Drag the new corner to angle the wall.' })
@@ -2276,6 +2280,7 @@ export function RestorationProjectDetail({
                           ['resize', 'Move or resize room'],
                           ['pivot', 'Add pivot'],
                           ['corner', 'Corner'],
+                          ['inset', 'Inset corner'],
                           ['closet', 'Closet'],
                           ['detach', 'Detach'],
                           ['door', 'Door'],
@@ -2286,7 +2291,7 @@ export function RestorationProjectDetail({
                           key={value}
                           type="button"
                           aria-pressed={planTool === value}
-                          disabled={!!closetDraft || attachingRoom || mapSaving || (value === 'closet' && !!editingRoom)}
+                          disabled={!!closetDraft || attachingRoom || mapSaving || ((value === 'closet' || value === 'inset') && !!editingRoom)}
                           onClick={() => {
                             resetAttachment()
                             if (value === 'closet') setRoomsOpen(false)
@@ -2674,6 +2679,8 @@ export function RestorationProjectDetail({
           </div>
             <WallPlan
               fullScreen={fullPlan}
+              planVersion={planData.version}
+              onCancelInset={() => { setPlanTool('move'); setAttachMessage(null) }}
               closetDraft={closetDraft}
               adjustCloset={adjustCloset}
               automaticDoor={automaticDoor}
@@ -2917,7 +2924,7 @@ export function RestorationProjectDetail({
               </Button>
             ) : null}
             <p hidden={fullPlan} className="text-muted-foreground mt-1 text-xs">
-              {['attach', 'pivot', 'detach', 'closet'].includes(planTool) ? null : planTool === 'move'
+              {['attach', 'pivot', 'detach', 'closet', 'inset'].includes(planTool) ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'
                   ? 'Drag anywhere to draw a wall — ends snap to nearby corners so rooms close. A wall that closes nothing is a pony wall. Measurements are out of the way while you draw.'

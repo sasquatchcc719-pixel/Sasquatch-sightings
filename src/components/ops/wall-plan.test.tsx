@@ -356,3 +356,101 @@ describe('off-map equipment', () => {
     ).toBeNull()
   })
 })
+
+describe('inset corner', () => {
+  const nodes = [...NODES, { id: 'c', x: 20, y: 12 }, { id: 'd', x: 0, y: 12 }]
+  const walls = nodes.map((n, i) => ({
+    id: 'w' + i,
+    startNodeId: n.id,
+    endNodeId: nodes[(i + 1) % 4].id,
+    areaId: 'bed',
+  }))
+  const props = {
+    tool: 'inset',
+    nodes,
+    walls,
+    openings: [],
+    roomNames: { bed: 'Bedroom' },
+  }
+  it('previews a drag, allows exact edits and submits one action only on Save', () => {
+    const onPlanEdit = vi.fn()
+    renderPlan({ ...props, onPlanEdit })
+    const handle = screen.getAllByRole('button', {
+      name: /Inset corner of Bedroom/,
+    })[0]
+    pointer(handle, 'pointerdown', 86, 86, 'touch')
+    pointer(handle, 'pointermove', 193, 172, 'touch')
+    pointer(handle, 'pointerup', 193, 172, 'touch')
+    expect(
+      (screen.getByLabelText('Width (ft)') as HTMLInputElement).value,
+    ).toBe('5')
+    expect(
+      (screen.getByLabelText('Depth (ft)') as HTMLInputElement).value,
+    ).toBe('4')
+    expect(screen.getByText(/220 SF/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Width (ft)'), {
+      target: { value: '5.25' },
+    })
+    expect(screen.getByText(/219 SF/)).toBeTruthy()
+    expect(onPlanEdit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save inset' }))
+    expect(onPlanEdit).toHaveBeenCalledOnce()
+    expect(onPlanEdit).toHaveBeenCalledWith({
+      type: 'inset',
+      areaId: 'bed',
+      nodeId: 'a',
+      widthFt: 5.25,
+      depthFt: 4,
+    })
+  })
+  it('rejects a cut through a door and lets the user cancel without writing', () => {
+    const onPlanEdit = vi.fn(),
+      onCancelInset = vi.fn()
+    renderPlan({
+      ...props,
+      onPlanEdit,
+      onCancelInset,
+      openings: [{ ...OPENINGS[0], wallId: 'w0' }],
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /Inset corner of Bedroom/ })[0],
+    )
+    fireEvent.change(screen.getByLabelText('Width (ft)'), {
+      target: { value: '9' },
+    })
+    expect(screen.getByRole('alert').textContent).toMatch(/door/)
+    expect(
+      (screen.getByRole('button', { name: 'Save inset' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onCancelInset).toHaveBeenCalledOnce()
+    expect(onPlanEdit).not.toHaveBeenCalled()
+  })
+})
+
+it('keeps the room label on the floor when a deep inset removes the center', () => {
+  const nodes = [
+    [0, 0],
+    [5, 0],
+    [5, 10],
+    [20, 10],
+    [20, 12],
+    [0, 12],
+  ].map(([x, y], i) => ({ x, y, id: String(i) }))
+  const walls = nodes.map((n, i) => ({
+    id: String(i),
+    areaId: 'bed',
+    startNodeId: n.id,
+    endNodeId: nodes[(i + 1) % nodes.length].id,
+  }))
+  renderPlan({
+    tool: 'move',
+    nodes,
+    walls,
+    openings: [],
+    roomNames: { bed: 'Bedroom' },
+  })
+  const label = screen.getByText('Bedroom')
+  expect(parseFloat(label.style.left)).toBeCloseTo(((4 + 2.5) * 600) / 28)
+})

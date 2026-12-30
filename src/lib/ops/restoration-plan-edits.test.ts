@@ -260,3 +260,111 @@ it('snaps an edge against a room wall and prevents dragging through the opposite
   expect(moved.depth).toBe(6.5)
   expect(slideClosetWall(moved, 1, { x: -8, y: 1 }, leftWall).width).toBe(0.5)
 })
+
+it('insets only the selected room, keeping shared corners, openings and field measurements', () => {
+  const plan = bedroom()
+  const manual = {
+    affected_sqft: 12,
+    wall_linear_ft: 8,
+    ceiling_height_ft: 9,
+    affected_wall_ceiling_sqft: 25,
+    insets_offsets: 2,
+  }
+  Object.assign(plan.areas[0], manual)
+  plan.nodes.push({ id: 'other', x: -7, y: 0 })
+  plan.walls.push({
+    ...plan.walls[0],
+    id: 'otherwall',
+    area_id: 'bath',
+    end_node_id: 'other',
+  })
+  const next = applyPlanEdit(plan, {
+    type: 'inset',
+    areaId: 'bed',
+    nodeId: '0',
+    widthFt: 5.25,
+    depthFt: 4,
+  })!
+  expect(next.areas[0]).toMatchObject({
+    ...manual,
+    floor_sqft: 181.5,
+    plan_perimeter_ft: 57,
+  })
+  expect(next.walls).toContainEqual(plan.walls[4])
+  expect(next.nodes).toContainEqual(plan.nodes[0])
+  expect(next.nodes).toContainEqual(expect.objectContaining({ x: 5.25, y: 4 }))
+  expect(next.openings[0]).toMatchObject({ wall_id: 'wall0', offset_ft: 4.75 })
+  expect(plan.openings[0].offset_ft).toBe(10)
+  expect(next.walls.filter((w) => w.area_id === 'bed')).toHaveLength(6)
+})
+
+it('rejects cuts through openings, past a wall, across a closet or into an existing inside corner', () => {
+  const plan = bedroom()
+  const cut = {
+    type: 'inset' as const,
+    areaId: 'bed',
+    nodeId: '1',
+    widthFt: 4,
+    depthFt: 3,
+  }
+  expect(() => applyPlanEdit(plan, cut)).toThrow(/door|window/i)
+  expect(() =>
+    applyPlanEdit(plan, { ...cut, nodeId: '0', depthFt: 14 }),
+  ).toThrow(/depth/i)
+  const one = applyPlanEdit(plan, { ...cut, nodeId: '0' })!
+  const inside = one.nodes.find((n) => n.x === 4 && n.y === 3)!
+  expect(() => applyPlanEdit(one, { ...cut, nodeId: inside.id })).toThrow(
+    /outside corner/i,
+  )
+  plan.areas[0].plan_closets.push({
+    id: 'c',
+    x: 0,
+    y: 0,
+    width: 2,
+    depth: 2,
+    angle: 0,
+  })
+  expect(() => applyPlanEdit(plan, { ...cut, nodeId: '0' })).toThrow(/closet/i)
+})
+
+it('follows the two local wall directions on an angled corner regardless of wall order', () => {
+  const plan = bedroom()
+  plan.nodes[3].x = 4
+  plan.nodes[3].y = 3
+  plan.walls.reverse()
+  const next = applyPlanEdit(plan, {
+    type: 'inset',
+    areaId: 'bed',
+    nodeId: '0',
+    widthFt: 3,
+    depthFt: 2.5,
+  })!
+  expect(next.nodes).toContainEqual(expect.objectContaining({ x: 5, y: 1.5 }))
+  expect(next.nodes).not.toContainEqual(plan.nodes[0])
+  expect(next.areas[0].floor_sqft).toBe(
+    measureOutline(plan.nodes, []).floor_sqft - 4.5,
+  )
+})
+
+it('cuts every outside corner and can add a second inset without redrawing the first', () => {
+  for (const nodeId of ['0', '1', '2', '3']) {
+    const plan = bedroom()
+    plan.openings = []
+    const cut = {
+      type: 'inset' as const,
+      areaId: 'bed',
+      nodeId,
+      widthFt: 4,
+      depthFt: 3.25,
+    }
+    const next = applyPlanEdit(plan, cut)!
+    expect(next.areas[0].floor_sqft).toBe(189.5)
+    expect(next.nodes).toHaveLength(6)
+    const twice = applyPlanEdit(next, {
+      ...cut,
+      nodeId: String((Number(nodeId) + 2) % 4),
+    })!
+    expect(twice.areas[0].floor_sqft).toBe(176.5)
+    expect(twice.nodes).toHaveLength(8)
+  }
+})

@@ -282,6 +282,24 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       return read()
     }
     const prior = await read()
+    const inset = await savePlan(prior, {
+      type: 'inset',
+      areaId: roomId,
+      nodeId: prior.walls.find((w) => w.area_id === roomId)!.start_node_id,
+      widthFt: 2,
+      depthFt: 1,
+    })
+    expect(inset.areas.find((a) => a.id === roomId)?.floor_sqft).toBe(10)
+    expect(inset.walls).toHaveLength(prior.walls.length + 2)
+    expect(
+      (
+        await db.query(
+          'select affected_sqft::int,wall_linear_ft::int from restoration_areas where id=$1',
+          [roomId],
+        )
+      ).rows[0],
+    ).toEqual({ affected_sqft: 12, wall_linear_ft: 14 })
+    expect(await savePlan(inset, { type: 'undo' })).toEqual(prior)
     const divided = await savePlan(prior, {
       type: 'pivot',
       wallId: prior.walls.find((w) => w.area_id === roomId)!.id,

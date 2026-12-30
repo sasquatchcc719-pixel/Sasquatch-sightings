@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { insetCorners, insetPreview } from './restoration-inset'
 import { findNodeNear, resolveWalls, type PlanNode } from './restoration-walls'
 import {
   roomDimensions,
@@ -20,6 +21,13 @@ const point = z.object({ x: number, y: number })
 const id = z.uuid()
 const size = z.number().min(0.5).max(1000)
 export const planAction = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('inset'),
+    areaId: id,
+    nodeId: id,
+    widthFt: size,
+    depthFt: size,
+  }),
   z.object({ type: z.literal('pivot'), wallId: id, offsetFt: number }),
   z.object({ type: z.literal('detach'), areaId: id }),
   z.object({
@@ -176,6 +184,50 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
     plan.nodes = nodes.filter((n) => !ends.has(n.id) || kept.has(n.id))
   }
   switch (action.type) {
+    case 'inset': {
+      const { areaId, nodeId, widthFt, depthFt } = action
+      const area = required(areas.find((a) => a.id === areaId))
+      const corner = insetCorners(nodes, planWalls(plan), areaId).find(
+        (c) => c.origin.id === nodeId,
+      )
+      if (!corner) throw new Error('Select an outside corner of a closed room.')
+      const openings = plan.openings.map((o) => ({
+        wallId: o.wall_id,
+        offsetFt: o.offset_ft,
+        widthFt: o.width_ft,
+      }))
+      const { a, b, inside } = insetPreview(
+        corner,
+        widthFt,
+        depthFt,
+        openings,
+        area.plan_closets,
+      )
+      // Shorten only this room's edges. Leave a shared node at the original
+      // location for the neighbouring room and any attached freehand wall.
+      function trim(wallId: string, point: Point, distance: number) {
+        const wall = required(plan.walls.find((w) => w.id === wallId))
+        const end = addNode(point)
+        if (wall.start_node_id === nodeId) {
+          wall.start_node_id = end
+          for (const o of plan.openings.filter((o) => o.wall_id === wallId))
+            o.offset_ft = roundFeet(o.offset_ft - distance)
+        } else wall.end_node_id = end
+        moved.add(end)
+        return end
+      }
+      const inner = addNode(inside)
+      addWall(trim(corner.width.id, a, widthFt), inner, areaId)
+      addWall(inner, trim(corner.depth.id, b, depthFt), areaId)
+      if (
+        !plan.walls.some(
+          (w) => w.start_node_id === nodeId || w.end_node_id === nodeId,
+        )
+      )
+        plan.nodes = nodes.filter((n) => n.id !== nodeId)
+      touched.add(areaId)
+      break
+    }
     case 'pivot': {
       const w = required(plan.walls.find((w) => w.id === action.wallId))
       const a = node(w.start_node_id),
