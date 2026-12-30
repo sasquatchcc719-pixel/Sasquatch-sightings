@@ -169,3 +169,19 @@ describe('tapping where a door already is', () => {
     expect(onPlaceDoor).toHaveBeenCalled()
   })
 })
+
+describe('attaching a room', () => {
+  it('treats a wall tap as an attachment target rather than placing a door or pin', () => {
+    const onAttachWall = vi.fn()
+    const onPlaceDoor = vi.fn()
+    const onDropPin = vi.fn()
+    renderPlan({ tool: 'attach', onAttachWall, onPlaceDoor, onDropPin })
+
+    const wallLabel = screen.getByRole('button', { name: 'Wall 20 feet' })
+    fireEvent.click(wallLabel.parentElement!, { clientX: 300, clientY: 86, detail: 1 })
+
+    expect(onAttachWall).toHaveBeenCalledWith('w1', 10)
+    expect(onPlaceDoor).not.toHaveBeenCalled()
+    expect(onDropPin).not.toHaveBeenCalled()
+  })
+})

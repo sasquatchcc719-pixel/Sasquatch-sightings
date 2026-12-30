@@ -5,6 +5,7 @@ import { BAND_PIN_CLASS, type MoistureBand } from '@/lib/ops/restoration-moistur
 import {
   draftLengthFt,
   endPointForLength,
+  findLoops,
   findNodeNear,
   formatFeetInches,
   loopAt,
@@ -59,13 +60,17 @@ export type PlanPin = {
  * lead meant Charles drew walls across a finished plan while trying to reach a
  * reading point on a phone.
  */
-export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin'
+export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach'
 
 type Props = {
   nodes: PlanNode[]
   walls: PlanWall[]
   openings: WallOpening[]
   pins: PlanPin[]
+  roomNames?: Record<string, string>
+  attachWallId?: string
+  roomPreview?: { corners: Array<{ x: number; y: number }>; wallIds: string[]; name: string }
+  onAttachWall?: (wallId: string, offsetFt: number) => void
   tool: WallPlanTool
   /** Set when the pin tool should drop something on the next tap. */
   armedPin?: { kind: 'equipment' | 'reading'; label: string } | null
@@ -99,6 +104,10 @@ export function WallPlan({
   walls,
   openings,
   pins,
+  roomNames,
+  attachWallId,
+  roomPreview,
+  onAttachWall,
   tool,
   armedPin,
   selectedPinId,
@@ -143,7 +152,7 @@ export function WallPlan({
   // Only the editing tools claim taps on a length label. Under the Wall tool a
   // label sitting mid-room would otherwise block the exact spot you want to
   // start a wall from — which is usually the middle of a room.
-  const labelsInteractive = tool === 'resize' || tool === 'corner'
+  const labelsInteractive = tool === 'resize' || tool === 'corner' || tool === 'attach'
 
   /**
    * A door being touched. `grabFt` is where along the door you took hold of it,
@@ -193,9 +202,26 @@ export function WallPlan({
   }, [nodes, nodeDrag, roomDrag])
   const resolved = useMemo(() => resolveWalls(liveNodes, walls), [liveNodes, walls])
 
+  const previewWallIds = new Set(roomPreview?.wallIds)
+  const roomLabels = useMemo(() => {
+    if (!roomNames) return []
+    return Object.entries(roomNames).flatMap(([id, name]) => {
+      const [loop] = findLoops(resolved.filter((wall) => wall.areaId === id))
+      if (!loop) return []
+      const points = loop.map((nodeId) => liveNodes.find((node) => node.id === nodeId)!)
+      return [{
+        id,
+        name,
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+      }]
+    })
+  }, [liveNodes, resolved, roomNames])
+
   const bounds = useMemo(() => {
-    const xs = liveNodes.map((n) => n.x)
-    const ys = liveNodes.map((n) => n.y)
+    const points = [...liveNodes, ...(roomPreview?.corners ?? [])]
+    const xs = points.map((n) => n.x)
+    const ys = points.map((n) => n.y)
     if (xs.length === 0) return { minX: 0, minY: 0, maxX: 30, maxY: 20 }
     return {
       minX: Math.min(...xs, 0),
@@ -203,7 +229,7 @@ export function WallPlan({
       maxX: Math.max(...xs, 20),
       maxY: Math.max(...ys, 15),
     }
-  }, [liveNodes])
+  }, [liveNodes, roomPreview])
 
   const planWidthFt = bounds.maxX - bounds.minX + PADDING_FT * 2
   const planHeightFt = bounds.maxY - bounds.minY + PADDING_FT * 2
@@ -229,7 +255,7 @@ export function WallPlan({
         if (node && node.clientWidth !== width) setWidth(node.clientWidth)
       }}
       className={`border-border/60 relative touch-none overflow-hidden rounded-lg border bg-slate-50 select-none dark:bg-slate-900 ${
-        tool === 'wall' || tool === 'door' || armedPin
+        tool === 'wall' || tool === 'door' || tool === 'attach' || armedPin
           ? 'cursor-crosshair'
           : tool === 'resize'
             ? 'cursor-move'
@@ -398,6 +424,13 @@ export function WallPlan({
           return
         }
 
+        if (tool === 'attach' && onAttachWall) {
+          const candidates = resolved.filter((wall) => !wall.isPartialHeight && !previewWallIds.has(wall.id))
+          const hit = wallNear(candidates, xFt, yFt, 20 / (scale * zoom))
+          if (hit) onAttachWall(hit.wall.id, hit.offsetFt)
+          return
+        }
+
         if (tool === 'door' && onPlaceDoor) {
           const hit = wallNear(resolved, xFt, yFt)
           if (hit) {
@@ -457,7 +490,19 @@ export function WallPlan({
           </defs>
           <rect width="100%" height="100%" fill="url(#ft-grid)" />
 
-          {resolved.map((wall) => {
+          {roomPreview ? (
+            <polygon
+              aria-label={`${roomPreview.name} placement preview`}
+              points={roomPreview.corners.map(({ x, y }) => {
+                const point = toScreen(x, y)
+                return `${point.left},${point.top}`
+              }).join(' ')}
+              className="fill-sky-400/20 stroke-sky-500"
+              strokeWidth={3}
+              strokeDasharray="6 3"
+            />
+          ) : null}
+          {resolved.filter((wall) => !previewWallIds.has(wall.id)).map((wall) => {
             const a = toScreen(wall.start.x, wall.start.y)
             const b = toScreen(wall.end.x, wall.end.y)
             return (
@@ -471,9 +516,11 @@ export function WallPlan({
                 strokeLinecap="round"
                 strokeDasharray={wall.isPartialHeight ? '10 5' : undefined}
                 className={
-                  wall.id === selectedWallId
-                    ? 'stroke-red-500'
-                    : 'stroke-slate-700 dark:stroke-slate-300'
+                  wall.id === attachWallId
+                    ? 'stroke-sky-500'
+                    : wall.id === selectedWallId && tool === 'move'
+                      ? 'stroke-red-500'
+                      : 'stroke-slate-700 dark:stroke-slate-300'
                 }
               />
             )
@@ -506,9 +553,30 @@ export function WallPlan({
         </span>
       ) : null}
 
+      {scale > 0 ? [
+        ...roomLabels.filter(({ id }) => !walls.some((wall) => wall.areaId === id && previewWallIds.has(wall.id))),
+        ...(roomPreview ? [{
+          id: 'placement-preview',
+          name: roomPreview.name,
+          x: roomPreview.corners.reduce((sum, point) => sum + point.x, 0) / 4,
+          y: roomPreview.corners.reduce((sum, point) => sum + point.y, 0) / 4,
+        }] : []),
+      ].map(({ id, name, x, y }) => {
+        const point = toScreen(x, y)
+        return (
+          <span
+            key={id}
+            className="bg-background/90 pointer-events-none absolute max-w-36 -translate-x-1/2 -translate-y-1/2 truncate rounded px-1.5 py-0.5 text-xs font-semibold"
+            style={{ left: point.left, top: point.top }}
+          >
+            {name}
+          </span>
+        )
+      }) : null}
+
       {/* Wall lengths — click one to type an exact figure. */}
       {scale > 0
-        ? resolved.map((wall) => {
+        ? resolved.filter((wall) => !previewWallIds.has(wall.id)).map((wall) => {
             const mid = toScreen(
               (wall.start.x + wall.end.x) / 2,
               (wall.start.y + wall.end.y) / 2,
@@ -552,9 +620,11 @@ export function WallPlan({
                 title={
                   tool === 'corner'
                     ? 'Tap to delete this wall'
-                    : 'Tap to type an exact length'
+                    : tool === 'attach'
+                      ? 'Attach a room to this wall'
+                      : 'Tap to type an exact length'
                 }
-                aria-hidden={!labelsInteractive}
+                aria-hidden={!labelsInteractive || (tool === 'attach' && wall.isPartialHeight)}
                 aria-label={`Wall ${wall.lengthFt} feet`}
                 className={`bg-background/90 text-muted-foreground absolute -translate-x-1/2 -translate-y-1/2 rounded px-1 text-[10px] tabular-nums ${
                   labelsInteractive
@@ -562,10 +632,17 @@ export function WallPlan({
                     : 'pointer-events-none opacity-70'
                 }`}
                 style={{ left: mid.left, top: mid.top }}
-                tabIndex={labelsInteractive ? 0 : -1}
+                tabIndex={labelsInteractive && !(tool === 'attach' && wall.isPartialHeight) ? 0 : -1}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   if (!labelsInteractive) return
+                  if (tool === 'attach') {
+                    if (event.detail === 0 && !wall.isPartialHeight) {
+                      event.stopPropagation()
+                      onAttachWall?.(wall.id, wall.lengthFt / 2)
+                    }
+                    return
+                  }
                   event.stopPropagation()
                   // Corner is the destructive tool; Resize edits the number.
                   if (tool === 'corner') {
@@ -590,7 +667,7 @@ export function WallPlan({
                 ? { ...opening, wallId: openingDrag.wallId, offsetFt: openingDrag.offsetFt }
                 : opening
             const wall = resolved.find((w) => w.id === live.wallId)
-            if (!wall) return null
+            if (!wall || previewWallIds.has(wall.id)) return null
             const pos = openingPosition(wall, live)
             if (!pos) return null
             const screen = toScreen(pos.x, pos.y)
@@ -838,6 +915,7 @@ export function WallPlan({
                   type="button"
                   title={draggable ? `${pin.label} — drag to move it` : pin.label}
                   aria-label={pin.label}
+                  disabled={tool === 'attach'}
                   onPointerDown={(event) => {
                     event.stopPropagation()
                     if (!draggable) return
@@ -900,7 +978,7 @@ export function WallPlan({
                     pin.kind === 'equipment'
                       ? `bg-sky-600 ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`
                       : BAND_PIN_CLASS[pin.band ?? 'unknown']
-                  }`}
+                  } ${tool === 'attach' ? 'pointer-events-none' : ''}`}
                   style={{ left: screen.left, top: screen.top }}
                 >
                   {pin.kind === 'equipment' ? (pin.glyph ?? '◈') : (pin.value ?? '?')}

@@ -17,7 +17,7 @@ export async function GET(
       supabase.from('restoration_plan_nodes').select('id, x, y').eq('project_id', id),
       supabase
         .from('restoration_plan_walls')
-        .select('id, start_node_id, end_node_id, thickness_in, is_partial_height, label')
+        .select('id, start_node_id, end_node_id, area_id, thickness_in, is_partial_height, label')
         .eq('project_id', id),
     ])
 

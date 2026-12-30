@@ -22,6 +22,7 @@ export type PlanWall = {
   id: string
   startNodeId: string
   endNodeId: string
+  areaId?: string | null
   thicknessIn?: number
   isPartialHeight?: boolean
   label?: string | null

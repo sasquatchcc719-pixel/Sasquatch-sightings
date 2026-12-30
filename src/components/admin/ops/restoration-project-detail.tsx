@@ -51,6 +51,11 @@ import type {
   PlanWall,
   WallOpening,
 } from '@/lib/ops/restoration-walls'
+import {
+  buildRoomPlacement,
+  roomDimensions,
+  type RoomPlacementRequest,
+} from '@/lib/ops/restoration-room-placement'
 import { CustomerContact } from '@/components/ops/customer-contact'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits } from '@/lib/ops/restoration-daily-billing'
@@ -402,6 +407,13 @@ export function RestorationProjectDetail({
   // and having Wall lead meant walls got drawn across a finished plan while
   // trying to reach a reading point on a phone.
   const [planTool, setPlanTool] = useState<WallPlanTool>('move')
+  const [attachWall, setAttachWall] = useState<{ wallId: string; offsetFt: number } | null>(null)
+  const [attachAreaId, setAttachAreaId] = useState('')
+  const [attachRotated, setAttachRotated] = useState(false)
+  const [attachLength, setAttachLength] = useState('')
+  const [attachWidth, setAttachWidth] = useState('')
+  const [attachMessage, setAttachMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const [attachingRoom, setAttachingRoom] = useState(false)
   // Common sizes, so the usual case is one tap and anything else is one edit.
   const [openingKind, setOpeningKind] = useState<'doorway' | 'window'>(
     'doorway',
@@ -517,7 +529,7 @@ export function RestorationProjectDetail({
         `/api/admin/ops/restoration/projects/${projectId}/walls`,
         { cache: 'no-store' },
       )
-      if (!response.ok) return
+      if (!response.ok) return false
       const result = await response.json()
       setPlanData({
         nodes: (result.nodes ?? []).map(
@@ -532,12 +544,14 @@ export function RestorationProjectDetail({
             id: string
             start_node_id: string
             end_node_id: string
+            area_id: string | null
             is_partial_height: boolean
             label: string | null
           }) => ({
             id: w.id,
             startNodeId: w.start_node_id,
             endNodeId: w.end_node_id,
+            areaId: w.area_id,
             isPartialHeight: w.is_partial_height,
             label: w.label,
           }),
@@ -558,8 +572,10 @@ export function RestorationProjectDetail({
           }),
         ),
       })
+      return true
     } catch {
       // The plan is additive; a failure must not break the screen.
+      return false
     }
   }, [projectId])
 
@@ -972,6 +988,81 @@ export function RestorationProjectDetail({
       setError(e instanceof Error ? e.message : 'Could not read that')
     } finally {
       setBusy(null)
+    }
+  }
+
+  const roomNames = useMemo(
+    () => Object.fromEntries(detail?.areas.map((area) => [area.id, area.name]) ?? []),
+    [detail?.areas],
+  )
+  const selectedAttachWall = planData.walls.find((wall) => wall.id === attachWall?.wallId)
+  const attachOptions = detail?.areas.filter((area) => area.id !== selectedAttachWall?.areaId) ?? []
+  const roomToAttach = attachOptions.find((area) => area.id === attachAreaId)
+  const needsDimensions = Boolean(roomToAttach &&
+    !roomDimensions(roomToAttach.geometry) &&
+    !planData.walls.some((wall) => wall.areaId === roomToAttach.id))
+  const placementRequest: RoomPlacementRequest | null = attachWall && roomToAttach ? {
+    ...attachWall,
+    areaId: roomToAttach.id,
+    rotate: attachRotated,
+    ...(needsDimensions && attachLength && attachWidth ? {
+      lengthFt: Number(attachLength),
+      widthFt: Number(attachWidth),
+    } : {}),
+  } : null
+  let roomPreview: ReturnType<typeof buildRoomPlacement> | null = null
+  let placementError: string | null = null
+  if (planTool === 'attach' && placementRequest && roomToAttach &&
+    (!needsDimensions || (attachLength && attachWidth))) {
+    try {
+      roomPreview = buildRoomPlacement(planData.nodes, planData.walls, roomToAttach.geometry, placementRequest)
+    } catch (e) {
+      placementError = e instanceof Error ? e.message : 'Could not preview the room.'
+    }
+  }
+
+  function resetAttachment() {
+    setAttachWall(null)
+    setAttachAreaId('')
+    setAttachRotated(false)
+    setAttachLength('')
+    setAttachWidth('')
+    setAttachMessage(null)
+  }
+
+  async function saveAttachedRoom() {
+    if (!placementRequest || !roomToAttach || !roomPreview || attachingRoom) return
+    setAttachingRoom(true)
+    setAttachMessage(null)
+    try {
+      const response = await fetch(
+        `/api/admin/ops/restoration/projects/${projectId}/room-placement`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...placementRequest, preview: roomPreview.corners }),
+        },
+      )
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        if (response.status === 409) await Promise.all([loadPlan(), load()])
+        throw new Error(result.error ?? 'Could not save room placement. Try again.')
+      }
+      const refreshed = await loadPlan()
+      resetAttachment()
+      setPlanTool('move')
+      setAttachMessage({
+        text: refreshed
+          ? `${roomToAttach.name} is attached.`
+          : `${roomToAttach.name} was saved. Refresh to see the updated map.`,
+      })
+    } catch (e) {
+      setAttachMessage({
+        text: e instanceof Error ? e.message : 'Could not save room placement. Try again.',
+        error: true,
+      })
+    } finally {
+      setAttachingRoom(false)
     }
   }
 
@@ -2042,13 +2133,26 @@ export function RestorationProjectDetail({
           <div className="mt-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Label className="text-sm">Plan</Label>
-                <div className="border-border/60 flex rounded-md border p-0.5">
+                <Label className="text-sm">Floor plan</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={attachingRoom || !planData.walls.some((wall) => !wall.isPartialHeight) || detail.areas.length === 0}
+                  aria-pressed={planTool === 'attach'}
+                  onClick={() => {
+                    resetAttachment()
+                    setArmedTool(null)
+                    setPlanTool(planTool === 'attach' ? 'move' : 'attach')
+                  }}
+                >
+                  <Plus className="h-4 w-4" /> Attach room
+                </Button>
+                <div className="border-border/60 flex flex-wrap rounded-md border p-0.5">
                   {(
                     [
-                      ['move', 'Move'],
+                      ['move', 'Pan map'],
                       ['wall', 'Wall'],
-                      ['resize', 'Resize'],
+                      ['resize', 'Move or resize room'],
                       ['corner', 'Corner'],
                       ['door', 'Door'],
                       ['pin', 'Place'],
@@ -2057,7 +2161,9 @@ export function RestorationProjectDetail({
                     <button
                       key={value}
                       type="button"
+                      disabled={attachingRoom}
                       onClick={() => {
+                        resetAttachment()
                         setPlanTool(value)
                         if (value !== 'pin') setArmedTool(null)
                       }}
@@ -2077,7 +2183,7 @@ export function RestorationProjectDetail({
                     variant="outline"
                     className="h-7 text-xs"
                     title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
-                    disabled={busy === 'seed-walls'}
+                    disabled={busy === 'seed-walls' || planTool === 'attach'}
                     onClick={async () => {
                       setBusy('seed-walls')
                       await fetch(
@@ -2100,7 +2206,7 @@ export function RestorationProjectDetail({
                     size="sm"
                     variant="ghost"
                     className="text-muted-foreground h-7 text-xs"
-                    disabled={busy === 'clear-plan'}
+                    disabled={busy === 'clear-plan' || planTool === 'attach'}
                     onClick={async () => {
                       setBusy('clear-plan')
                       await fetch(
@@ -2329,16 +2435,103 @@ export function RestorationProjectDetail({
               </div>
             ) : null}
 
+            {attachMessage ? (
+              <p
+                role={attachMessage.error ? 'alert' : 'status'}
+                className={`mb-2 text-sm ${attachMessage.error ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-300'}`}
+              >
+                {attachMessage.text}
+              </p>
+            ) : null}
+            {planTool === 'attach' ? (
+              <div className="mb-2 space-y-3 rounded-lg border border-sky-500/40 bg-sky-500/5 p-3">
+                <p className="text-sm font-medium">
+                  {!attachWall
+                    ? 'Tap the wall the rooms share.'
+                    : !selectedAttachWall
+                      ? 'That wall is gone. Tap another wall.'
+                      : roomToAttach
+                        ? 'Tap along the wall to adjust the room’s position.'
+                        : 'Choose the room to attach to the highlighted wall.'}
+                </p>
+                {selectedAttachWall ? (
+                  <div className="space-y-1" id="attach-room-picker">
+                    <Label htmlFor="room-to-attach">Affected area</Label>
+                    <select
+                      id="room-to-attach"
+                      className="border-input bg-background h-10 w-full rounded-md border px-2 text-sm"
+                      value={attachAreaId}
+                      disabled={attachingRoom || attachOptions.length === 0}
+                      onChange={(event) => {
+                        setAttachAreaId(event.target.value)
+                        setAttachRotated(false)
+                        setAttachLength('')
+                        setAttachWidth('')
+                        setAttachMessage(null)
+                      }}
+                    >
+                      <option value="">{attachOptions.length ? 'Choose an existing room' : 'No other affected areas'}</option>
+                      {attachOptions.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                    </select>
+                  </div>
+                ) : null}
+                {needsDimensions ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-sm">
+                      <span>Length (ft)</span>
+                      <Input type="number" min="0.1" max="1000" step="any" value={attachLength}
+                        disabled={attachingRoom} onChange={(event) => setAttachLength(event.target.value)} />
+                    </label>
+                    <label className="space-y-1 text-sm">
+                      <span>Width (ft)</span>
+                      <Input type="number" min="0.1" max="1000" step="any" value={attachWidth}
+                        disabled={attachingRoom} onChange={(event) => setAttachWidth(event.target.value)} />
+                    </label>
+                  </div>
+                ) : null}
+                {placementError ? <p role="status" className="text-destructive text-sm">{placementError}</p> : null}
+                <div className="flex flex-wrap gap-2">
+                  {roomToAttach ? (
+                    <Button variant="outline" size="sm" disabled={attachingRoom} onClick={() => setAttachRotated(!attachRotated)}>
+                      Rotate room
+                    </Button>
+                  ) : null}
+                  <Button variant="ghost" size="sm" disabled={attachingRoom} onClick={() => {
+                    resetAttachment()
+                    setPlanTool('move')
+                  }}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
             <WallPlan
               nodes={planData.nodes}
               walls={planData.walls}
               openings={planData.openings}
               pins={planPins}
               tool={planTool}
+              roomNames={roomNames}
+              attachWallId={planTool === 'attach' ? attachWall?.wallId : undefined}
+              roomPreview={roomPreview && roomToAttach ? { ...roomPreview, name: roomToAttach.name } : undefined}
+              onAttachWall={(wallId, offsetFt) => {
+                if (attachingRoom) return
+                setAttachWall({ wallId, offsetFt })
+                if (!attachWall) {
+                  requestAnimationFrame(() =>
+                    document.getElementById('attach-room-picker')?.scrollIntoView({ block: 'nearest' }),
+                  )
+                }
+                if (planData.walls.find((wall) => wall.id === wallId)?.areaId === attachAreaId) {
+                  setAttachAreaId('')
+                }
+                setAttachMessage(null)
+              }}
               armedPin={armedTool}
               selectedPinId={selectedPointId ?? selectedEquipmentId}
               pinEditor={
-                selectedEquipment ? (
+                planTool === 'attach' ? null : selectedEquipment ? (
                   <EquipmentPinEditor
                     key={selectedEquipment.id}
                     equipment={selectedEquipment}
@@ -2603,8 +2796,13 @@ export function RestorationProjectDetail({
                 )
               }}
             />
+            {planTool === 'attach' && roomToAttach ? (
+              <Button className="mt-2 w-full sm:w-auto" disabled={!roomPreview || attachingRoom} onClick={saveAttachedRoom}>
+                {attachingRoom ? 'Attaching…' : `Attach ${roomToAttach.name}`}
+              </Button>
+            ) : null}
             <p className="text-muted-foreground mt-1 text-xs">
-              {planTool === 'move'
+              {planTool === 'attach' ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'
                   ? 'Drag anywhere to draw a wall — ends snap to nearby corners so rooms close. A wall that closes nothing is a pony wall. Measurements are out of the way while you draw.'
