@@ -39,6 +39,61 @@ it('appends once, keeps saved notes and clears only the scanned text', () => {
     'Initial inspection.\n\nRemoved baseboard.',
   )
   expect(result.current.draft.proposed).toHaveLength(2)
+  expect(result.current.ready).toHaveLength(1)
+  expect(result.current.matches).toHaveLength(1)
+})
+
+it('offers missing work once and flags saved variants on the selected visit', () => {
+  const saved = {
+    restoration_catalog_code: 'ESRV',
+    quantity: 1,
+    map_room_ids: null,
+  }
+  const fee = {
+    ...line,
+    conceptCode: 'ESRVD',
+    code: 'ESRVD',
+    unit: 'EA',
+    label: 'Emergency service call',
+    quantity: 1,
+    variantCodes: ['ESRVD', 'ESRV'],
+  }
+  const { result, rerender } = renderHook((v) => useVisitDictation(v), {
+    initialProps: { ...mitigation, ops_appointment_line_items: [saved] },
+  })
+  act(() => result.current.scanned({ ...scan, lines: [fee, line, line] }))
+  expect(result.current.ready.map((l) => l.code)).toEqual(['BASE'])
+  expect(result.current.matches.map((m) => m.saved)).toEqual([[saved], []])
+  expect(result.current.draft.note).toContain('Removed baseboard.')
+  act(() => result.current.removeLines(result.current.ready))
+  expect(result.current.ready).toEqual([])
+  rerender({ ...monitor, ops_appointment_line_items: [] })
+  act(() => result.current.scanned({ lines: [fee], unmatched: [] }))
+  expect(result.current.ready.map((l) => l.code)).toEqual(['ESRVD'])
+  rerender({ ...monitor, ops_appointment_line_items: [saved] })
+  expect(result.current.ready).toEqual([])
+  expect(result.current.matches).toHaveLength(1)
+})
+
+it('keeps measured work separate until the user chooses to review an additional line', () => {
+  const visit = {
+    ...mitigation,
+    ops_appointment_line_items: [
+      {
+        restoration_catalog_code: 'BASE',
+        quantity: 14,
+        map_room_ids: ['bedroom'],
+      },
+    ],
+  }
+  const { result } = renderHook(() => useVisitDictation(visit))
+  act(() => result.current.scanned(scan))
+  expect(result.current.ready).toEqual([])
+  expect(result.current.matches[0].saved[0].map_room_ids).toEqual(['bedroom'])
+  act(() => result.current.reviewSeparately(result.current.matches[0].line))
+  expect(result.current.ready[0].quantity).toBe(8)
+  expect(result.current.matches).toEqual([])
+  expect(visit.ops_appointment_line_items[0].quantity).toBe(14)
 })
 
 it('routes delayed results to their visit and preserves typing and edits during requests', () => {
@@ -115,7 +170,12 @@ it('adding items keeps new dictation and an unsaved note until the explicit save
   const { result } = renderHook(() => useVisitDictation(mitigation))
   act(() => result.current.scanned(scan))
   const first = result.current.draft.proposed[0]
-  act(() => result.current.scanned(scan))
+  act(() =>
+    result.current.scanned({
+      ...scan,
+      lines: [{ ...line, conceptCode: 'PAD', code: 'PAD' }],
+    }),
+  )
   act(() => result.current.change({ transcript: 'another item' }))
   act(() => result.current.removeLines([first]))
   expect(result.current.draft.proposed).toHaveLength(1)

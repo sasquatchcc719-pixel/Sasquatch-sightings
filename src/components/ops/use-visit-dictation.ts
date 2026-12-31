@@ -2,8 +2,16 @@ import { useState } from 'react'
 import type { ParsedLine } from '@/lib/ops/restoration-line-entry'
 import type { RoomSelection } from '@/lib/ops/restoration-map-quantity'
 
-type Visit = { id: string; restoration_visit_note: string | null }
-type WorkLine = ParsedLine & RoomSelection & { key: string }
+type SavedLine = RoomSelection & {
+  restoration_catalog_code: string | null
+  quantity: number
+}
+type Visit = {
+  id: string
+  restoration_visit_note: string | null
+  ops_appointment_line_items?: SavedLine[]
+}
+type WorkLine = ParsedLine & RoomSelection & { key: string; separate?: boolean }
 type Draft = {
   transcript: string
   proposed: WorkLine[]
@@ -17,6 +25,38 @@ const empty: Draft = {
   proposed: [],
   unmatched: [],
   noteTranscript: '',
+}
+
+function sameRequest(a: WorkLine, b: WorkLine) {
+  return (
+    a.conceptCode === b.conceptCode &&
+    a.quantity === b.quantity &&
+    a.heard === b.heard &&
+    a.days === b.days
+  )
+}
+
+// Recheck on every visit refresh, including manual additions between Scan and
+// Add all. A different quantity or room may be intentional, so keep it for review.
+function compareWork(lines: WorkLine[], existing: SavedLine[]) {
+  const ready: WorkLine[] = []
+  const matches: { line: WorkLine; saved: SavedLine[] }[] = []
+  const pending = new Set<string>()
+  for (const line of lines) {
+    const codes = line.variantCodes ?? [line.code, line.conceptCode]
+    const saved = existing.filter(
+      (item) =>
+        item.restoration_catalog_code &&
+        codes.includes(item.restoration_catalog_code),
+    )
+    if (!line.separate && (saved.length || pending.has(line.conceptCode))) {
+      matches.push({ line, saved })
+    } else {
+      pending.add(line.conceptCode)
+      ready.push(line)
+    }
+  }
+  return { ready, matches }
 }
 
 function appendNote(current: string, additions: string[]) {
@@ -42,6 +82,10 @@ export function useVisitDictation(visit: Visit | null) {
   const [byVisit, setByVisit] = useState<Record<string, Draft>>({})
   const draft = visit ? (byVisit[visit.id] ?? empty) : empty
   const savedNote = visit?.restoration_visit_note ?? ''
+  const { ready, matches } = compareWork(
+    draft.proposed,
+    visit?.ops_appointment_line_items ?? [],
+  )
 
   function change(
     patch: Partial<Draft> | ((current: Draft) => Partial<Draft>),
@@ -54,21 +98,24 @@ export function useVisitDictation(visit: Visit | null) {
     })
   }
 
-  function scanned({
-    lines = [],
-    unmatched = [],
-    visitNote = [],
-  }: {
-    lines: ParsedLine[]
-    unmatched: string[]
-    visitNote?: string[]
-  }) {
+  function scanned(
+    {
+      lines = [],
+      unmatched = [],
+      visitNote = [],
+    }: {
+      lines: ParsedLine[]
+      unmatched: string[]
+      visitNote?: string[]
+    },
+    refreshed = visit,
+  ) {
     const proposals = lines.map((line) => ({
       ...line,
       key: crypto.randomUUID(),
     }))
     change((current) => {
-      const existing = current.note ?? savedNote
+      const existing = current.note ?? refreshed?.restoration_visit_note ?? ''
       const note = appendNote(existing, visitNote)
       const useful = lines.length || visitNote.length
       return {
@@ -76,7 +123,13 @@ export function useVisitDictation(visit: Visit | null) {
           useful && draft.transcript === current.transcript
             ? ''
             : current.transcript,
-        proposed: [...current.proposed, ...proposals],
+        // Keep different room descriptions and quantities available for review.
+        proposed: [
+          ...current.proposed,
+          ...proposals.filter(
+            (next) => !matches.some(({ line }) => sameRequest(line, next)),
+          ),
+        ],
         unmatched,
         note: note === existing ? current.note : note,
         feedback:
@@ -112,10 +165,37 @@ export function useVisitDictation(visit: Visit | null) {
 
   function removeLines(lines: WorkLine[]) {
     const keys = new Set(lines.map((line) => line.key))
+    // Dismissing or adding a pending suggestion must not promote a repeat.
+    for (const { line, saved } of matches) {
+      if (
+        !saved.length &&
+        ready.some((item) => keys.has(item.key) && sameRequest(item, line))
+      ) {
+        keys.add(line.key)
+      }
+    }
     change((current) => ({
       proposed: current.proposed.filter((line) => !keys.has(line.key)),
     }))
   }
 
-  return { draft, change, scanned, written, saved, removeLines }
+  function reviewSeparately(line: WorkLine) {
+    change((current) => ({
+      proposed: current.proposed.map((item) =>
+        item.key === line.key ? { ...item, separate: true } : item,
+      ),
+    }))
+  }
+
+  return {
+    draft,
+    ready,
+    matches,
+    change,
+    scanned,
+    written,
+    saved,
+    removeLines,
+    reviewSeparately,
+  }
 }

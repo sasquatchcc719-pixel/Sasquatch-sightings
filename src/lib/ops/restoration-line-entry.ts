@@ -24,6 +24,8 @@ import { isDailyBilled } from '@/lib/ops/restoration-daily-billing'
 
 export type ParsedLine = {
   conceptCode: string
+  /** Other prices for the same work may already be on the visit. */
+  variantCodes?: string[]
   label: string
   code: string
   unit: string
@@ -247,6 +249,13 @@ function resolveScan(
     }
     lines.push({
       conceptCode: entry.concept_id,
+      ...(params.includeVisitNote
+        ? {
+            variantCodes: items
+              .filter((item) => item.concept_code === entry.concept_id)
+              .map((item) => item.code),
+          }
+        : {}),
       label: hit.concept_label,
       code: hit.code,
       unit: hit.unit,

@@ -83,6 +83,11 @@ describe('Work scan', () => {
         visitNote: [],
       })
       expect(create).toHaveBeenCalledTimes(calls)
+      if (result.ok) {
+        expect(result.lines[0].variantCodes).toEqual(
+          expect.arrayContaining(['ESRVD', 'ESRV']),
+        )
+      }
     },
   )
 

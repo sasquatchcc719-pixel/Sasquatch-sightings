@@ -567,6 +567,7 @@ export function RestorationProjectDetail({
         const open = result.visits.find((v: Visit) => v.status !== 'completed')
         return (todays ?? open ?? result.visits[0])?.id ?? null
       })
+      return result as Detail
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load')
     } finally {
@@ -690,7 +691,8 @@ export function RestorationProjectDetail({
     [detail, activeVisitId],
   )
   const dictation = useVisitDictation(activeVisit)
-  const { transcript, proposed, unmatched, noteTranscript, note, feedback } = dictation.draft
+  const { transcript, unmatched, noteTranscript, note, feedback } = dictation.draft
+  const { ready: proposed, matches } = dictation
   const noteEdit = activeVisit && note !== undefined ? { visitId: activeVisit.id, text: note } : null
   const isMitigation = activeVisit?.visit_type === 'mitigation'
 
@@ -965,7 +967,7 @@ export function RestorationProjectDetail({
     setError(null)
     setNotice(null)
     try {
-      await deleteRestorationChargeAndRefresh(url, load)
+      await deleteRestorationChargeAndRefresh(url, async () => { await load() })
       setNotice(success)
       return true
     } catch (e) {
@@ -1084,7 +1086,11 @@ export function RestorationProjectDetail({
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not read that')
-      dictation.scanned(result)
+      // A different technician may have added work since this screen opened.
+      const refreshed = await load()
+      const visit = refreshed?.visits.find(v => v.id === activeVisit.id)
+      if (!visit) throw new Error('Could not check this visit. Try scanning again.')
+      dictation.scanned(result, visit)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read that')
     } finally {
@@ -3307,6 +3313,32 @@ export function RestorationProjectDetail({
                   </p>
                 )}
 
+                {matches.map(({ line, saved }) => (
+                  <div key={line.key} className="border-border/60 rounded-md border px-3 py-2 text-xs">
+                    <p className="font-medium">
+                      {line.label} · {saved.length ? 'Already on this visit' : 'Already suggested'}
+                    </p>
+                    {saved.map((item, index) => (
+                      <p key={index} className="text-muted-foreground">
+                        {item.quantity} {line.unit}
+                        {item.map_room_ids?.length
+                          ? ' · ' + item.map_room_ids.map(id => roomNames[id] ?? 'Unknown room').join(', ')
+                          : null}
+                      </p>
+                    ))}
+                    <p className="mt-1">“{line.heard || line.label}” · Skipped to avoid a duplicate.</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" disabled={!!busy}
+                        onClick={() => dictation.removeLines([line])}>
+                        Dismiss
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={!!busy}
+                        onClick={() => dictation.reviewSeparately(line)}>
+                        Review separately
+                      </Button>
+                    </div>
+                  </div>
+                ))}
                 {proposed.length > 0 ? (
                   <fieldset disabled={!!busy} className="border-border/60 mt-1 min-w-0 overflow-hidden rounded-md border">
                     <div
