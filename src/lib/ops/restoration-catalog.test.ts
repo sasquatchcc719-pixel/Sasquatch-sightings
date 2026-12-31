@@ -156,6 +156,46 @@ it('finds trim detach by casing aliases without confusing it with baseboard or d
   }
 })
 
+describe('antimicrobial search', () => {
+  const catalog = [
+    item('GRM', 0.34, {
+      concept_code: 'GRM',
+      concept_label: 'Apply anti-microbial agent to surface',
+      description: 'Apply anti-microbial agent to surface',
+    }),
+    item('GRMA', 0.49, {
+      concept_code: 'GRM',
+      concept_label: 'Apply anti-microbial agent to surface',
+      description: 'Apply anti-microbial agent to surface - after hours',
+      after_hours: true,
+    }),
+  ]
+
+  it.each([
+    'Apply antimicrobial',
+    'apply anti-microbial',
+    'apply anti microbial',
+    'apply anti‑microbial',
+    'spray antimicrobial',
+    'anamarcobial',
+  ])('finds the existing catalog item for %s', (query) => {
+    const hit = resolveVariant(catalog, 'GRM', { waterCategory: 1, afterHours: false })!
+    expect(hit.unit_price).toBe(0.34)
+    expect(matchesRestorationCatalogSearch(query, [hit.concept_label, hit.description, hit.code])).toBe(true)
+    expect(matchesRestorationCatalogSearch(query, ['Apply cleaning agent', 'GRMBIO'])).toBe(false)
+  })
+
+  it('matches after-hours wording only when that resolved rate is present', () => {
+    const query = 'apply antimicrobial after hours'
+    const fields = (row: RestorationCatalogItem) => [row.concept_label, row.description, row.code]
+    const daytime = resolveVariant(catalog, 'GRM', { waterCategory: 1, afterHours: false })!
+    const afterHours = resolveVariant(catalog, 'GRM', { waterCategory: 1, afterHours: true })!
+    expect(matchesRestorationCatalogSearch(query, fields(daytime))).toBe(false)
+    expect(matchesRestorationCatalogSearch(query, fields(afterHours))).toBe(true)
+    expect(afterHours.unit_price).toBe(0.49)
+  })
+})
+
 describe('emergency service variants', () => {
   const emergencyItems = [
     item('ESRV', 295.92, {

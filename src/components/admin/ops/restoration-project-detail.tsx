@@ -483,7 +483,6 @@ function RestorationProject({
   const [activeVisitId, setActiveVisitId] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const [catalogQuery, setCatalogQuery] = useState('')
-  const [catalogOpen, setCatalogOpen] = useState(false)
   const [openGroup, setOpenGroup] = useState<string | null>(null)
 
   const [estimateOpen, setEstimateOpen] = useState(false)
@@ -3400,28 +3399,18 @@ function RestorationProject({
                 ) : null}
               </div>
 
-              <div className="mb-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="catalog-search">Add by hand</Label>
-                  <button
-                    type="button"
-                    className="text-muted-foreground text-xs underline"
-                    onClick={() => setCatalogOpen((open) => !open)}
-                  >
-                    {catalogOpen ? 'Hide list' : 'Browse all items'}
-                  </button>
-                </div>
-                <Input
-                  id="catalog-search"
-                  value={catalogQuery}
-                  onChange={(e) => {
-                    setCatalogQuery(e.target.value)
-                    if (e.target.value.trim()) setCatalogOpen(true)
-                  }}
-                  placeholder="extraction, flood cut, pad…"
-                />
-
-                {catalogOpen ? (
+              <details key={activeVisit.id} className="group/manual mb-2">
+                <summary className="text-muted-foreground hover:text-foreground flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-md px-2 text-sm [&::-webkit-details-marker]:hidden">
+                  Add by hand
+                  <ChevronDown className="size-4 shrink-0 group-open/manual:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="mt-1 flex flex-col gap-2">
+                  <Input
+                    aria-label="Search the price book"
+                    value={catalogQuery}
+                    onChange={(e) => setCatalogQuery(e.target.value)}
+                    placeholder="extraction, flood cut, pad…"
+                  />
                   <fieldset className="border-border/60 min-w-0 max-h-80 overflow-hidden overflow-y-auto rounded-md border" disabled={!!busy}>
                     <div className={`${PANEL_HEAD} sticky top-0`}>
                       {catalogQuery.trim()
@@ -3504,8 +3493,8 @@ function RestorationProject({
                       })
                     )}
                   </fieldset>
-                ) : null}
-              </div>
+                </div>
+              </details>
 
               <div className="flex flex-col divide-y">
                 {activeVisit.ops_appointment_line_items.map((line) => (

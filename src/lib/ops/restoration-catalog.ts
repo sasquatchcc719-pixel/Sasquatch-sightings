@@ -84,8 +84,10 @@ const searchTokens = (value: string): string[] =>
   value
     .toLowerCase()
     .replace(/\bafterhours\b/g, 'after hours')
+    .replace(/\b(?:anti[\s\u2010-\u2015-]*microbials?|anamarcobial)\b/g, 'antimicrobial')
     .match(/[a-z0-9]+/g)
-    ?.map((token) => {
+    ?.map((token, _, tokens) => {
+      if (token === 'spray' && tokens.includes('antimicrobial')) return 'apply'
       if (token === 'fee' || token === 'fees') return 'call'
       if (token === 'casings') return 'casing'
       if (token === 'detached' || token === 'detaching') return 'detach'
