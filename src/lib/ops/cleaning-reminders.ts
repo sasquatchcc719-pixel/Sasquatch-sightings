@@ -138,6 +138,12 @@ export function buildReminderMessage(
   )
 }
 
+export class CleaningReminderAlreadySetError extends Error {
+  constructor() {
+    super('A cleaning reminder is already pending for this job')
+  }
+}
+
 export type SetReminderResult = {
   reminderId: string
   scheduledFor: string
@@ -208,16 +214,19 @@ export async function setCleaningReminder(
 
   const scheduledFor = scheduledForInterval(params.months, now)
 
-  // Replace any live reminder on this appointment (mis-tap / changed mind).
-  await supabase
-    .from('cleaning_reminders')
-    .update({
-      status: 'cancelled',
-      skip_reason: 'replaced by a new reminder',
-      updated_at: now.toISOString(),
-    })
-    .eq('appointment_id', params.appointmentId)
-    .eq('status', 'pending')
+  // Staff can replace a reminder from the invoice. A customer reply only
+  // creates one when no reminder is pending, enforced by the unique index.
+  if (params.source !== 'customer_sms') {
+    await supabase
+      .from('cleaning_reminders')
+      .update({
+        status: 'cancelled',
+        skip_reason: 'replaced by a new reminder',
+        updated_at: now.toISOString(),
+      })
+      .eq('appointment_id', params.appointmentId)
+      .eq('status', 'pending')
+  }
 
   const { data: inserted, error: insertError } = await supabase
     .from('cleaning_reminders')
@@ -234,6 +243,9 @@ export async function setCleaningReminder(
     })
     .select('id')
     .single()
+  if (insertError?.code === '23505' && params.source === 'customer_sms') {
+    throw new CleaningReminderAlreadySetError()
+  }
   if (insertError) throw insertError
 
   // The confirmation is a nicety; a failed text must not lose the reminder.

@@ -12,6 +12,8 @@ import { opsPhoneLookupVariants } from '@/lib/ops/phone'
 import { isWarrantyAppointment } from '@/lib/ops/warranty-appointment'
 import { sendCustomerSMSWithResult } from '@/lib/twilio'
 import {
+  CleaningReminderAlreadySetError,
+  isValidInterval,
   isWithinSendWindow,
   setCleaningReminder,
   type ReminderCustomer,
@@ -30,6 +32,7 @@ type PromptCustomer = ReminderCustomer & {
 export type CleaningReminderPromptReply =
   | { kind: 'interval'; months: ReminderInterval }
   | { kind: 'decline' }
+  | { kind: 'clarify' }
 
 function firstName(
   customer: Pick<ReminderCustomer, 'first_name' | 'full_name'>,
@@ -52,7 +55,7 @@ export function buildCleaningReminderPromptMessage(
     `${greeting} would you like us to remind you when it may be time for another ` +
     `cleaning? This is only a reminder - no appointment will be booked, and ` +
     `there is absolutely no obligation to schedule. Reply 3, 6, or 12 for the ` +
-    `number of months, or NO THANKS for no reminder.`
+    `number of months, tell us in your own words, or reply NO THANKS for no reminder.`
   )
 }
 
@@ -60,53 +63,91 @@ export function buildCleaningReminderDeclinedMessage(): string {
   return 'No problem - no cleaning reminder has been set.'
 }
 
+const monthNames: Record<string, ReminderInterval> = {
+  three: 3,
+  six: 6,
+  twelve: 12,
+}
+
+const reminderRequest =
+  /^(?:(?:can|could|would) you |i(?: would|'d) (?:like|love) (?:(?:you )?to )?)?(?:remind me|(?:send|text|set|give)(?: me)? (?:a |the )?(?:cleaning )?reminder|(?:a |the )?(?:cleaning )?reminder)\b/
+const durationRange =
+  /^(?:\d+|three|six|twelve)\s*(?:-|–|\/|or |to )\s*(?:\d+|three|six|twelve)(?:\s+months?)?$/
+const duration =
+  /^(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?couple of|(?:a )?few|some|several)[ -]+(days?|weeks?|months?|years?)\b/
+
 export function parseCleaningReminderPromptReply(
   message: string,
 ): CleaningReminderPromptReply | null {
   const normalized = message
     .trim()
     .toLowerCase()
-    .replace(/[.!?]+$/g, '')
+    .replace(/’/g, "'")
+    .replace(/[,.!]+(?=\s|$)/g, ' ')
+    .replace(/\?+$/, '')
     .replace(/\s+/g, ' ')
+    .trim()
     .replace(/^please\s+|\s+please$/g, '')
 
   if (
-    [
-      'no',
-      'no thanks',
-      'no thank you',
-      'none',
-      'not now',
-      'no reminder',
-      "don't remind me",
-      'do not remind me',
-    ].includes(normalized)
+    /^(?:no(?: thanks| thank you| (?:cleaning )?reminder)?|none|not now|(?:don't|do not) remind me)(?: please| thanks| thank you)?$/.test(
+      normalized,
+    )
   ) {
     return { kind: 'decline' }
   }
 
-  const intervals: Array<[ReminderInterval, string[]]> = [
-    [3, ['3', '3 month', '3 months', 'three', 'three month', 'three months']],
-    [6, ['6', '6 month', '6 months', 'six', 'six month', 'six months']],
-    [
-      12,
-      [
-        '12',
-        '12 month',
-        '12 months',
-        'twelve',
-        'twelve month',
-        'twelve months',
-        '1 year',
-        'one year',
-        'a year',
-      ],
-    ],
-  ]
-  for (const [months, replies] of intervals) {
-    if (replies.includes(normalized)) return { kind: 'interval', months }
+  const affirmative = /^(?:yes|yeah|yep|sure|absolutely|okay|ok|let's do)[\s-]+/
+  const answer = normalized.replace(affirmative, '').replace(/^please /, '')
+  const request = answer.match(reminderRequest)?.[0]
+  const timing = (
+    request ? answer.slice(request.length).trim() : answer
+  ).replace(/^please /, '')
+  const uncertain = /^(?:maybe|possibly|probably|i think|how about)\b/.test(
+    timing,
+  )
+  const value = timing
+    .replace(/^(?:maybe|possibly|probably|i think|how about) /, '')
+    .replace(/^(?:in |after )?(?:about |around |roughly |approximately )?/, '')
+  const match = value.match(duration)
+  const bareMonths = monthNames[value] ?? Number(value)
+  const bare = /^(?:\d+|three|six|twelve)$/.test(value)
+  if (durationRange.test(value)) return { kind: 'clarify' }
+  if (!match && !bare) {
+    return request && /^(?:please|later|sometime|next year)?$/.test(timing)
+      ? { kind: 'clarify' }
+      : null
   }
-  return null
+
+  const tail = match
+    ? value
+        .slice(match[0].length)
+        .trim()
+        .replace(/^from now(?: |$)/, '')
+    : ''
+  const singleChoice =
+    /^(?:please|thanks|thank you|would be (?:great|good|perfect|fine)|(?:works?|is fine)(?: for me)?|sounds (?:great|good|perfect|fine))?$/.test(
+      tail,
+    )
+  if (!singleChoice) {
+    return request || /^(?:or\b|and\b|to\b|\/|-)/.test(tail)
+      ? { kind: 'clarify' }
+      : null
+  }
+
+  const [, quantity, unit] = match ?? []
+  const months = unit?.startsWith('month')
+    ? (monthNames[quantity] ?? Number(quantity))
+    : unit?.startsWith('year') && /^(?:1|a|one)$/.test(quantity)
+      ? 12
+      : bare
+        ? bareMonths
+        : NaN
+  const question =
+    /\?\s*$/.test(message) && !request?.match(/^(?:can|could|would) you /)
+  return !uncertain && !question && isValidInterval(months)
+    ? { kind: 'interval', months }
+    : { kind: 'clarify' }
 }
 
 export function cleaningReminderPromptTime(anchor: string | Date): Date {
@@ -396,18 +437,25 @@ export async function processDueCleaningReminderPrompts(
   return { sent, failed, skipped, waiting, deferred: false }
 }
 
-/** Turn a recent customer's exact reply into a reminder or a recorded decline. */
+/** Resolve a recent post-job prompt, leaving other messages in the normal inbox. */
 export async function handleCleaningReminderPromptReply(
   supabase: SupabaseClient,
   params: {
     phone: string
     message: string
     inboundMessageSid: string
+    customerId?: string | null
     fromNumber?: string | null
+    optedOut?: boolean
     now?: Date
   },
-): Promise<{ handled: boolean; outcome?: 'accepted' | 'declined' }> {
-  const choice = parseCleaningReminderPromptReply(params.message)
+): Promise<{
+  handled: boolean
+  outcome?: 'accepted' | 'declined' | 'clarify'
+}> {
+  const choice = params.optedOut
+    ? { kind: 'decline' as const }
+    : parseCleaningReminderPromptReply(params.message)
   if (!choice) return { handled: false }
 
   const now = params.now ?? new Date()
@@ -418,67 +466,117 @@ export async function handleCleaningReminderPromptReply(
   ).toISOString()
   const { data: prompt, error } = await supabase
     .from('cleaning_reminder_prompts')
-    .select('id, appointment_id, customer_id, phone')
+    .select(
+      'id, appointment_id, customer_id, phone, status, inbound_message_sid, response_text',
+    )
     .in('phone', variants)
-    .eq('status', 'sent')
     .gte('sent_at', replyCutoff)
+    .lte('sent_at', now.toISOString())
     .order('sent_at', { ascending: false })
     .limit(1)
     .maybeSingle()
   if (error) throw error
-  if (!prompt) return { handled: false }
+  if (
+    prompt?.status !== 'sent' ||
+    !prompt.customer_id ||
+    (params.customerId && params.customerId !== prompt.customer_id)
+  )
+    return { handled: false }
 
-  if (choice.kind === 'decline') {
-    const { error: updateError } = await supabase
-      .from('cleaning_reminder_prompts')
-      .update({
-        status: 'declined',
-        responded_at: now.toISOString(),
-        inbound_message_sid: params.inboundMessageSid,
-        response_text: params.message,
-        updated_at: now.toISOString(),
-      })
-      .eq('id', prompt.id)
-      .eq('status', 'sent')
-    if (updateError) throw updateError
-    await sendCustomerSMSWithResult(
-      prompt.phone || params.phone,
-      buildCleaningReminderDeclinedMessage(),
-      undefined,
-      'cleaning_reminder_declined',
-      params.fromNumber || undefined,
-      { customerId: prompt.customer_id },
-    )
-    return { handled: true, outcome: 'declined' }
+  if (!params.optedOut) {
+    const { data: reminder, error: reminderError } = await supabase
+      .from('cleaning_reminders')
+      .select('id')
+      .eq('appointment_id', prompt.appointment_id)
+      .eq('status', 'pending')
+      .maybeSingle()
+    if (reminderError) throw reminderError
+    if (reminder) return { handled: false }
   }
 
-  await setCleaningReminder(supabase, {
-    appointmentId: prompt.appointment_id,
-    months: choice.months,
-    source: 'customer_sms',
-    now,
-    sendSms: (phone, message) =>
-      sendCustomerSMSWithResult(
-        phone,
-        message,
-        undefined,
-        'cleaning_reminder_confirmation',
-        params.fromNumber || undefined,
-        { customerId: prompt.customer_id },
-      ),
-  })
-  const { error: updateError } = await supabase
+  const response = {
+    inbound_message_sid: params.inboundMessageSid,
+    response_text: params.message,
+    updated_at: now.toISOString(),
+  }
+  if (choice.kind === 'clarify') {
+    // Claim the internal review notice once. The same prompt still accepts a
+    // clear answer within its original reply window.
+    const { data, error: updateError } = await supabase
+      .from('cleaning_reminder_prompts')
+      .update(response)
+      .eq('id', prompt.id)
+      .eq('status', 'sent')
+      .is('inbound_message_sid', null)
+      .select('id')
+      .maybeSingle()
+    if (updateError) throw updateError
+    return data ? { handled: true, outcome: 'clarify' } : { handled: false }
+  }
+
+  const status = choice.kind === 'decline' ? 'declined' : 'accepted'
+  const { data: claimed, error: claimError } = await supabase
     .from('cleaning_reminder_prompts')
     .update({
-      status: 'accepted',
+      ...response,
+      status,
       responded_at: now.toISOString(),
-      selected_interval_months: choice.months,
-      inbound_message_sid: params.inboundMessageSid,
-      response_text: params.message,
-      updated_at: now.toISOString(),
+      selected_interval_months:
+        choice.kind === 'interval' ? choice.months : null,
     })
     .eq('id', prompt.id)
     .eq('status', 'sent')
-  if (updateError) throw updateError
+    .select('id')
+    .maybeSingle()
+  if (claimError) throw claimError
+  if (!claimed) return { handled: false }
+
+  if (choice.kind === 'decline') {
+    if (!params.optedOut) {
+      await sendCustomerSMSWithResult(
+        prompt.phone || params.phone,
+        buildCleaningReminderDeclinedMessage(),
+        undefined,
+        'cleaning_reminder_declined',
+        params.fromNumber || undefined,
+        { customerId: prompt.customer_id },
+      )
+    }
+    return { handled: true, outcome: 'declined' }
+  }
+
+  try {
+    await setCleaningReminder(supabase, {
+      appointmentId: prompt.appointment_id,
+      months: choice.months,
+      source: 'customer_sms',
+      now,
+      sendSms: (phone, message) =>
+        sendCustomerSMSWithResult(
+          phone,
+          message,
+          undefined,
+          'cleaning_reminder_confirmation',
+          params.fromNumber || undefined,
+          { customerId: prompt.customer_id },
+        ),
+    })
+  } catch (error) {
+    const { error: restoreError } = await supabase
+      .from('cleaning_reminder_prompts')
+      .update({
+        status: 'sent',
+        responded_at: null,
+        selected_interval_months: null,
+        inbound_message_sid: prompt.inbound_message_sid,
+        response_text: prompt.response_text,
+      })
+      .eq('id', prompt.id)
+      .eq('inbound_message_sid', params.inboundMessageSid)
+    if (restoreError) throw restoreError
+    if (error instanceof CleaningReminderAlreadySetError)
+      return { handled: false }
+    throw error
+  }
   return { handled: true, outcome: 'accepted' }
 }

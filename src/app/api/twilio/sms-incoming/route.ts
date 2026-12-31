@@ -28,7 +28,10 @@ import {
   sendRangerTelegramMessage,
 } from '@/lib/ranger/telegram'
 import { recordTomorrowFillReply } from '@/lib/ops/tomorrow-fill'
-import { recordCommercialSmsOptOut } from '@/lib/ops/commercial-sms'
+import {
+  isCommercialSmsOptOut,
+  recordCommercialSmsOptOut,
+} from '@/lib/ops/commercial-sms'
 import { handleCleaningReminderPromptReply } from '@/lib/ops/cleaning-reminder-prompts'
 import { validateTwilioInboundRequest } from '@/lib/twilio/inbound-auth'
 import {
@@ -753,15 +756,21 @@ export async function POST(request: NextRequest) {
       optOutType,
     })
 
-    // A recent post-job reminder question accepts only exact 3 / 6 / 12 or
-    // decline replies. Anything else remains a normal customer conversation.
+    let reminderNeedsReview = false
+    const optedOut = isCommercialSmsOptOut(rawMessageBody, optOutType)
     try {
-      await handleCleaningReminderPromptReply(supabase, {
-        phone: normalizedPhone,
-        message: rawMessageBody,
-        inboundMessageSid: twilioSid,
-        fromNumber: toNumber || null,
-      })
+      const reminderReply =
+        !optOutType || optedOut
+          ? await handleCleaningReminderPromptReply(supabase, {
+              phone: normalizedPhone,
+              message: rawMessageBody,
+              inboundMessageSid: twilioSid,
+              fromNumber: toNumber || null,
+              customerId: linkedCustomerId,
+              optedOut,
+            })
+          : null
+      reminderNeedsReview = reminderReply?.outcome === 'clarify'
     } catch (reminderReplyError) {
       // Never reject Twilio's webhook or hide the customer's message when the
       // reminder workflow fails; the normal Telegram relay still receives it.
@@ -777,7 +786,9 @@ export async function POST(request: NextRequest) {
     await forwardInboundToRelay({
       supabase,
       phone: normalizedPhone,
-      message: messageBody,
+      message: reminderNeedsReview
+        ? `${messageBody}\n\nStaff note · Cleaning reminder choice needs clarification. Ask whether they prefer 3 months, 6 months, 1 year, or no reminder.`
+        : messageBody,
       businessNumber: toNumber || null,
       isLsa: sourceType === 'lsa',
       today: mountainDateIso(),

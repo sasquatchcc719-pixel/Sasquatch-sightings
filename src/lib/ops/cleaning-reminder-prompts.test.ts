@@ -77,7 +77,13 @@ describe('cleaning reminder reply parsing', () => {
     ['six months', 6],
     ['12', 12],
     ['1 year', 12],
-  ])('parses exact interval reply %s', (reply, months) => {
+    ['Yes, remind me in three months!', 3],
+    ['Could you remind me in 6 months?', 6],
+    ['6 months from now, please', 6],
+    ["I'd like a reminder in six months", 6],
+    ['A year would be great.', 12],
+    ["Let's do 6 months", 6],
+  ])('parses clear interval reply %s', (reply, months) => {
     expect(parseCleaningReminderPromptReply(reply)).toEqual(
       months ? { kind: 'interval', months } : null,
     )
@@ -92,6 +98,21 @@ describe('cleaning reminder reply parsing', () => {
     },
   )
 
+  it.each([
+    'Yes reminder in about 7 months',
+    'Yes, maybe in six months',
+    '6 months or 12 months',
+    '3 or 6 months',
+    '6–12 months',
+    'Remind me in 9 months',
+    "Let's do 9 months",
+    'How about 6 months?',
+    'remind me in a couple of weeks',
+    '6 months?',
+  ])('requests clarification for %s', (reply) => {
+    expect(parseCleaningReminderPromptReply(reply)).toEqual({ kind: 'clarify' })
+  })
+
   it('does not hijack normal customer messages', () => {
     expect(
       parseCleaningReminderPromptReply('Can we do next Thursday?'),
@@ -99,6 +120,12 @@ describe('cleaning reminder reply parsing', () => {
     expect(
       parseCleaningReminderPromptReply('The carpet still has a spot'),
     ).toBeNull()
+    expect(
+      parseCleaningReminderPromptReply('We moved six months ago.'),
+    ).toBeNull()
+    expect(parseCleaningReminderPromptReply('Not six months.')).toBeNull()
+    expect(parseCleaningReminderPromptReply('Stop texting me.')).toBeNull()
+    expect(parseCleaningReminderPromptReply('STOP')).toBeNull()
   })
 })
 
