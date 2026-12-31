@@ -1310,6 +1310,68 @@ export function RestorationProjectDetail({
   const runningEquipment = detail.equipment.filter((e) => !e.removed_at && e.placed_on <= ledgerMoment)
   const closed = project.status === 'closed'
   const financiallyLocked = closed || Boolean(project.invoice_id)
+  // Number units within their equipment type, independent of date batches.
+  // Pulling or restoring a fan should not renumber its neighbors.
+  const unitNumbers = new Map<string, number>()
+  const counts = new Map<string, number>()
+  for (const unit of detail.equipment) {
+    const number = (counts.get(unit.catalog_code) ?? 0) + 1
+    counts.set(unit.catalog_code, number)
+    unitNumbers.set(unit.id, number)
+  }
+
+  function pulledEquipmentRow(
+    placementId: string,
+    code: string,
+    { placedOn, removedOn }: { placedOn: string; removedOn: string | null },
+    unitPrice: number,
+  ) {
+    if (!removedOn || financiallyLocked) return null
+    const amount = unitDays(placedOn, removedOn, ledgerMoment) * unitPrice
+    const key = `restore-${placementId}`
+    const room = equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)
+    const unit = `Unit ${unitNumbers.get(placementId)}`
+    const target = `${code} ${unit} in ${room}, in ${shortDate(placedOn)}, out ${shortDate(removedOn)}, ID ${placementId.slice(-8)}`
+    return (
+      <div key={placementId} className="border-border/60 flex w-full flex-wrap items-center gap-2 border-t pt-2 text-xs">
+        <div className="mr-auto min-w-0 break-words">
+          <div className="font-medium">{unit} · {room}</div>
+          <div className="text-muted-foreground">Pulled {shortDate(removedOn)}</div>
+        </div>
+        <div className="ml-auto flex items-center gap-1">
+          <Button type="button" size="sm" variant="outline"
+            className="h-9 gap-1 border-sky-500/40 px-2 text-sky-700 dark:text-sky-300"
+            disabled={busy !== null}
+            aria-label={`Restore ${code} ${unit} in ${room}, pulled ${shortDate(removedOn)}`}
+            onClick={async () => {
+              setNotice(null)
+              const restored = await call(
+                `/api/admin/ops/restoration/equipment/${placementId}`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({ project_id: projectId, removed_at: null, expected_removed_on: removedOn }),
+                },
+                key,
+              )
+              if (restored) setNotice(`${code} ${unit} restored. Billing continues from ${shortDate(placedOn)}.`)
+            }}>
+            <RotateCcw aria-hidden="true" /> {busy === key ? 'Restoring…' : 'Restore'}
+          </Button>
+          <RestorationChargeRemoveButton
+            target={target}
+            amount={amount}
+            disabled={busy !== null}
+            onRemove={() => removeCharge(
+              `/api/admin/ops/restoration/equipment/${placementId}?projectId=${encodeURIComponent(projectId)}`,
+              `del-equipment-${placementId}`,
+              `Removed one ${code} placement and refreshed the job total.`,
+            )}
+          />
+        </div>
+      </div>
+    )
+  }
+
   const undoMapButton = (
     <Button type="button" size="sm" variant="outline" className="h-10 min-w-0 gap-1 px-1"
       title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
@@ -3518,7 +3580,8 @@ export function RestorationProjectDetail({
                       <details className="mt-1">
                         <summary className="text-muted-foreground cursor-pointer text-xs">
                           Manage {line.units.length} placement
-                          {line.units.length === 1 ? '' : 's'} — rooms, dates and removal
+                          {line.units.length === 1 ? '' : 's'}
+                          {line.pulled ? ` · ${line.pulled} pulled · Restore or edit` : ' — rooms, dates and removal'}
                         </summary>
                         <div className="mt-2 flex flex-col gap-2">
                           {/*
@@ -3596,16 +3659,19 @@ export function RestorationProjectDetail({
                                   each = {batch.unitDays} unit-day
                                   {batch.unitDays === 1 ? '' : 's'}
                                 </span>
-                                {batch.ids.map((placementId, index) => {
+                                {batch.ids.map((placementId) => {
+                                  if (batch.removedOn) {
+                                    return pulledEquipmentRow(placementId, row.catalog_code, batch, Number(row.unit_price))
+                                  }
                                   const at = equipmentLocations.positions.get(placementId)
                                   const room = equipmentLocations.rooms.get(placementId) ?? null
                                   return (
                                     <div key={placementId} className="border-border/60 flex basis-full flex-wrap items-center gap-2 border-t pt-2">
-                                      <span>Unit {index + 1}</span>
+                                      <span>Unit {unitNumbers.get(placementId)}</span>
                                       {at?.x != null && at?.y != null ? (
                                         <span className="mr-auto">{equipmentRoomName(room)} · On map</span>
                                       ) : (
-                                        <select aria-label={`Room for ${row.catalog_code} unit ${index + 1}`}
+                                        <select aria-label={`Room for ${row.catalog_code} unit ${unitNumbers.get(placementId)}`}
                                           className="border-input bg-background mr-auto h-8 max-w-full rounded-md border px-2"
                                           value={room ?? ''} disabled={!activeVisitId || busy !== null}
                                           onChange={e => void assignEquipmentRoom(placementId, e.target.value || null)}>
@@ -3615,7 +3681,7 @@ export function RestorationProjectDetail({
                                       )}
                                       <RestorationChargeRemoveButton
                                         label="Remove"
-                                        target={`${row.catalog_code} in ${equipmentRoomName(room)} placement ${index + 1} of ${batch.units}, in ${shortDate(batch.placedOn)}${batch.removedOn ? `, out ${shortDate(batch.removedOn)}` : ', still running'}, ID ${placementId.slice(-8)}`}
+                                        target={`${row.catalog_code} in ${equipmentRoomName(room)} unit ${unitNumbers.get(placementId)}, in ${shortDate(batch.placedOn)}, still running, ID ${placementId.slice(-8)}`}
                                         amount={
                                           batch.days * Number(row.unit_price)
                                         }
@@ -3635,9 +3701,7 @@ export function RestorationProjectDetail({
                             ))}
                           {line.pulled > 0 ? (
                             <span className="text-muted-foreground text-xs">
-                              A unit still bills for the days it ran, so pulling
-                              one stops the clock rather than undoing the
-                              charge.
+                              Restore keeps the original start date and bills the unit as running continuously.
                             </span>
                           ) : null}
                         </div>
@@ -4445,16 +4509,22 @@ export function RestorationProjectDetail({
                               )
                             }
                           />
-                          {!financiallyLocked ? (
+                          {!financiallyLocked && batch.removedOn ? (
+                            <div className="mt-2 grid gap-2">
+                              {batch.ids.map(placementId => pulledEquipmentRow(
+                                placementId, line.code, batch, line.unitPrice,
+                              ))}
+                            </div>
+                          ) : !financiallyLocked ? (
                             <div className="flex flex-wrap items-center justify-end gap-1 px-2 pt-1">
                               <span className="text-muted-foreground mr-auto text-xs">
                                 Each button removes only that one placement.
                               </span>
-                              {batch.ids.map((placementId, unitIndex) => (
+                              {batch.ids.map((placementId) => (
                                 <RestorationChargeRemoveButton
                                   key={placementId}
-                                  label={`Remove unit ${unitIndex + 1} · ${equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)}`}
-                                  target={`${line.code} placement ${unitIndex + 1} of ${batch.units}, in ${shortDate(batch.placedOn)}${batch.removedOn ? `, out ${shortDate(batch.removedOn)}` : ', still running'}, ID ${placementId.slice(-8)}`}
+                                  label={`Remove unit ${unitNumbers.get(placementId)} · ${equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)}`}
+                                  target={`${line.code} unit ${unitNumbers.get(placementId)}, in ${shortDate(batch.placedOn)}, still running, ID ${placementId.slice(-8)}`}
                                   amount={
                                     unitDays(
                                       batch.placedOn,

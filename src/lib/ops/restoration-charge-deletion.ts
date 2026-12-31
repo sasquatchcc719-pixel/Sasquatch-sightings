@@ -12,7 +12,7 @@ export type RestorationChargeDeletionResult =
         | 'delete_failed'
     }
 
-async function projectChargesAreLocked(
+export async function projectChargesAreLocked(
   supabase: SupabaseClient,
   projectId: string,
 ): Promise<

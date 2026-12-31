@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
-import { deleteRestorationEquipmentPlacement } from '@/lib/ops/restoration-charge-deletion'
+import {
+  deleteRestorationEquipmentPlacement,
+  projectChargesAreLocked,
+} from '@/lib/ops/restoration-charge-deletion'
 
 /** Pull a unit off the job (stops its per-day accrual), or put it back. */
 
@@ -87,15 +90,75 @@ export async function PATCH(
     await requireAnyRole(['admin', 'owner', 'dispatcher', 'tech'])
     const { placementId } = await params
     const supabase = createAdminClient()
-    const body = await request.json().catch(() => ({}))
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: 'Invalid equipment update.' },
+        { status: 400 },
+      )
+    }
 
     // Passing removed_at: null explicitly puts a unit back, for a mis-tap.
-    const removedAt =
-      body.removed_at === null
-        ? null
-        : body.removed_at
-          ? String(body.removed_at)
-          : new Date().toISOString()
+    if (body.removed_at === null) {
+      const { data: unit, error } = await supabase
+        .from('restoration_equipment_placements')
+        .select('project_id, removed_on')
+        .eq('id', placementId)
+        .maybeSingle()
+      if (error) throw error
+      if (!unit || (body.project_id && body.project_id !== unit.project_id)) {
+        return NextResponse.json(
+          { error: 'Placement not found.' },
+          { status: 404 },
+        )
+      }
+      if (
+        !unit.removed_on ||
+        (body.expected_removed_on &&
+          body.expected_removed_on !== unit.removed_on)
+      ) {
+        return NextResponse.json(
+          { error: 'Equipment dates changed. Refresh the job.' },
+          { status: 409 },
+        )
+      }
+      const locked = await projectChargesAreLocked(supabase, unit.project_id)
+      if (locked) {
+        return NextResponse.json(
+          {
+            error:
+              locked === 'project_financially_locked'
+                ? 'This job is closed or invoiced. Equipment cannot be restored.'
+                : 'Could not verify the job. Refresh and try again.',
+          },
+          { status: locked === 'project_financially_locked' ? 409 : 500 },
+        )
+      }
+
+      // Restore this exact rental, leaving its start, map positions and readings intact.
+      const { data: placement, error: restoreError } = await supabase
+        .from('restoration_equipment_placements')
+        .update({ removed_at: null, removed_on: null })
+        .eq('id', placementId)
+        .eq('project_id', unit.project_id)
+        .eq('removed_on', unit.removed_on)
+        .select(
+          'id, catalog_code, placed_at, placed_on, removed_at, removed_on',
+        )
+        .maybeSingle()
+      if (restoreError) throw restoreError
+      if (!placement) {
+        return NextResponse.json(
+          { error: 'Equipment dates changed. Refresh the job.' },
+          { status: 409 },
+        )
+      }
+      return NextResponse.json({ placement })
+    }
+
+    const removedAt = body.removed_at
+      ? String(body.removed_at)
+      : new Date().toISOString()
 
     /**
      * The DAY it came out, from the visit it was pulled on. Billing counts the
@@ -110,16 +173,13 @@ export async function PATCH(
           .maybeSingle()
       : { data: null }
 
-    const removedOn =
-      removedAt === null
-        ? null
-        : String(
-            body.removed_on ??
-              pullVisit?.appointment_date ??
-              new Date().toLocaleDateString('en-CA', {
-                timeZone: 'America/Denver',
-              }),
-          )
+    const removedOn = String(
+      body.removed_on ??
+        pullVisit?.appointment_date ??
+        new Date().toLocaleDateString('en-CA', {
+          timeZone: 'America/Denver',
+        }),
+    )
 
     const { data, error } = await supabase
       .from('restoration_equipment_placements')
