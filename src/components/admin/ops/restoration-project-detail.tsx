@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -108,10 +108,7 @@ import {
 } from '@/components/ops/air-readings-card'
 import { EquipmentPinEditor } from '@/components/ops/equipment-pin-editor'
 import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
-import {
-  readingForVisit,
-  visitIsFuture,
-} from '@/lib/ops/restoration-visit-scope'
+import { readingForVisit } from '@/lib/ops/restoration-visit-scope'
 import { positionForVisit, unitsByRoom } from '@/lib/ops/restoration-equipment-position'
 import { LOSS_SOURCES } from '@/lib/ops/restoration-loss-sources'
 import { useVisitDictation } from '@/components/ops/use-visit-dictation'
@@ -353,6 +350,21 @@ const shortDate = (value: string, showYear = false) =>
     year: showYear ? 'numeric' : undefined,
   })
 
+function visitName(visit: Visit) {
+  if (visit.visit_type === 'mitigation') return 'Mitigation'
+  if (visit.visit_type === 'final') return 'Final visit'
+  if (visit.visit_type === 'monitor') {
+    return visit.visit_sequence == null ? 'Monitor' : `Monitor ${visit.visit_sequence}`
+  }
+  return 'Visit'
+}
+
+function visitDateLabel(value: string) {
+  return new Date(`${value}T12:00:00`).toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+  })
+}
+
 /** The standard arc of a water-loss file, which is also how the report is organised. */
 const PHOTO_PHASES = [
   { value: 'arrival', label: 'Arrival' },
@@ -428,6 +440,39 @@ export function RestorationProjectDetail({
    */
   visitId?: string
 }) {
+  const searchVisitId = useSearchParams().get('visit')
+  const requestedVisitId = visitId ?? searchVisitId
+  return (
+    <RestorationProject
+      key={JSON.stringify([projectId, requestedVisitId])}
+      projectId={projectId}
+      requestedVisitId={requestedVisitId}
+      inTechPortal={Boolean(visitId)}
+    />
+  )
+}
+
+function RestorationProject({
+  projectId,
+  requestedVisitId,
+  inTechPortal,
+}: {
+  projectId: string
+  requestedVisitId: string | null
+  inTechPortal: boolean
+}) {
+  const [techHeaderHeight, setTechHeaderHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!inTechPortal) return
+    const header = document.querySelector('[data-tech-header]')
+    if (!header) return
+    const measure = () => setTechHeaderHeight(header.getBoundingClientRect().height)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [inTechPortal])
+
   const [detail, setDetail] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -540,10 +585,6 @@ export function RestorationProjectDetail({
     done: number
     total: number
   } | null>(null)
-
-  /** ?visit=<id> — which visit the calendar sent us to. */
-  const searchVisitId = useSearchParams().get('visit')
-  const requestedVisitId = visitId ?? searchVisitId
 
   const [pointLabel, setPointLabel] = useState('')
   const [pointMaterial, setPointMaterial] = useState('Drywall')
@@ -768,12 +809,6 @@ export function RestorationProjectDetail({
     const visit = detail?.visits.find((v) => v.id === activeVisitId) ?? null
     return visit?.visit_type !== 'monitor'
   }, [workOpenOverride, detail?.visits, activeVisitId])
-
-  /** True when the visit being viewed has not been worked yet. */
-  const activeVisitNotYet = useMemo(() => {
-    const visit = detail?.visits.find((v) => v.id === activeVisitId) ?? null
-    return visitIsFuture(visit, toDateKey(new Date()))
-  }, [detail?.visits, activeVisitId])
 
   /** The day being viewed, which scopes every reading on the screen. */
   const activeVisitDate = useMemo(
@@ -1413,22 +1448,44 @@ export function RestorationProjectDetail({
     )
   }
 
-  const visitPicker = (
-    <select
-      aria-label="Visit these readings belong to"
-      className={`border-input bg-background h-10 min-w-0 rounded-md border px-1.5 text-xs ${planTool === 'pin' ? '@max-[320px]:col-span-full' : 'mb-2 w-full'}`}
-      value={activeVisitId ?? ''}
-      disabled={!activeVisitId || !!draftPoint || busy !== null}
-      onChange={e => { closePoint(); setActiveVisitId(e.target.value) }}
-    >
-      {!activeVisitId && <option value="">Select a visit first</option>}
-      {detail.visits.map(visit => (
-        <option key={visit.id} value={visit.id}>
-          {visit.visit_type === 'mitigation' ? 'Mitigation' : visit.visit_type === 'monitor'
-            ? `Monitor ${visit.visit_sequence ?? ''}` : 'Final'} · {shortDate(visit.appointment_date)}
-        </option>
-      ))}
-    </select>
+  const canSwitchVisit = busy === null && !draftPoint
+  const visitDay = toDateKey(new Date())
+  const dayLabel = activeVisitDate === visitDay ? 'Today'
+    : activeVisitDate && activeVisitDate > visitDay ? 'Upcoming' : 'Past visit'
+  const multipleVisitsOnDay = detail.visits.some(
+    visit => visit.id !== activeVisitId && visit.appointment_date === activeVisitDate,
+  )
+  const visitBar = (
+    <div className={`${planLayout.visitBar} flex min-w-0 shrink-0 items-center justify-between gap-2 px-2.5 py-1.5 text-sm`}>
+      <span role="status" className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold">{activeVisit ? visitName(activeVisit) : 'No visit selected'}</span>
+        {activeVisit && (
+          <span className="text-xs">
+            {visitDateLabel(activeVisit.appointment_date)}
+            {multipleVisitsOnDay ? ` · ${activeVisit.start_time.slice(0, 5)}` : ''}
+            {' · '}{dayLabel}
+          </span>
+        )}
+      </span>
+      {detail.visits.length > 1 && (
+        <label className="relative flex min-h-9 shrink-0 items-center gap-1 rounded-md border border-current/30 px-2 text-xs font-medium focus-within:outline-2 has-disabled:opacity-50">
+          Change <ChevronDown className="size-3.5" aria-hidden="true" />
+          <select
+            aria-label="Change visit"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+            value={activeVisitId ?? ''}
+            disabled={!canSwitchVisit}
+            onChange={e => { closePoint(); setActiveVisitId(e.target.value) }}
+          >
+            {detail.visits.map(visit => (
+              <option key={visit.id} value={visit.id}>
+                {visitName(visit)} · {visitDateLabel(visit.appointment_date)} · {visit.start_time.slice(0, 5)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   )
 
   const undoMapButton = (
@@ -1448,7 +1505,17 @@ export function RestorationProjectDetail({
   ) : null
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-1 pt-4 pb-28 sm:px-4">
+    <div
+      data-visit-stage={activeVisit?.visit_type ?? undefined}
+      style={inTechPortal ? { '--visit-sticky-top': `${techHeaderHeight}px` } as CSSProperties : undefined}
+      className={`${planLayout.visitPage} mx-auto flex max-w-3xl flex-col gap-4 rounded-xl px-1 pt-4 pb-28 sm:px-4`}
+    >
+      <div
+        className={`${planLayout.stickyVisit} sticky z-20 overflow-hidden rounded-lg shadow-md`}
+        inert={fullPlan}
+      >
+        {visitBar}
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -2138,6 +2205,8 @@ export function RestorationProjectDetail({
             <button
               key={visit.id}
               type="button"
+              aria-pressed={visit.id === activeVisitId}
+              disabled={!canSwitchVisit}
               onClick={() => { closePoint(); setActiveVisitId(visit.id) }}
               className={`flex items-center justify-between rounded-md border px-3 py-2 text-left text-sm ${
                 visit.id === activeVisitId
@@ -2146,9 +2215,7 @@ export function RestorationProjectDetail({
               }`}
             >
               <span>
-                <span className="font-medium capitalize">
-                  {visit.visit_type}
-                </span>
+                <span className="font-medium">{visitName(visit)}</span>
                 <span className="text-muted-foreground">
                   {' '}
                   ·{' '}
@@ -2314,6 +2381,7 @@ export function RestorationProjectDetail({
             className={fullPlan
               ? planLayout.full + ' bg-background text-foreground fixed inset-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
               : 'contents'}>
+          {fullPlan && visitBar}
           {fullPlan && (
             <div className={planLayout.bar + " mx-auto grid w-full max-w-xl shrink-0 grid-cols-3 gap-1.5 px-2 py-1.5"}>
               <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" aria-label="Map tools" aria-expanded={toolsOpen}
@@ -2585,15 +2653,11 @@ export function RestorationProjectDetail({
               </div>
             ) : null}
 
-            {planTool !== 'pin' && activeVisit && visitPicker}
-            {activeVisitNotYet && planTool !== 'pin' && (
-              <p className="text-muted-foreground mb-2 text-xs">Upcoming visit · No readings yet</p>
-            )}
           </div>
           <div data-plan-context className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
             {planTool === 'pin' && (
               <div className={planLayout.readings + " @container mb-1.5"}>
-                <div className="grid grid-cols-1 gap-1.5 @min-[180px]:grid-cols-[minmax(0,1fr)_auto] @min-[320px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto]">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 @max-[170px]:grid-cols-1">
                   <select
                     aria-label="Material for the next reading"
                     className="border-input bg-background h-10 min-w-0 rounded-md border px-1.5 text-sm"
@@ -2603,8 +2667,7 @@ export function RestorationProjectDetail({
                   >
                     {MATERIALS.map(material => <option key={material}>{material}</option>)}
                   </select>
-                  {visitPicker}
-                  <Button type="button" size="sm" variant="outline" className="h-10 px-3 @min-[180px]:@max-[320px]:col-start-2 @min-[180px]:@max-[320px]:row-start-1"
+                  <Button type="button" size="sm" variant="outline" className="h-10 px-3"
                     disabled={busy !== null}
                     onClick={() => { closePoint(); setPlanTool('move') }}>
                     Done
@@ -2876,12 +2939,7 @@ export function RestorationProjectDetail({
                     activeVisitId={activeVisitId}
                     visitLabel={
                       activeVisit
-                        ? `${activeVisit.visit_type === 'mitigation' ? 'Mitigation' : 'Monitor'} · ${new Date(
-                            `${activeVisit.appointment_date}T12:00:00`,
-                          ).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                          })}`
+                        ? `${visitName(activeVisit)} · ${shortDate(activeVisit.appointment_date)}`
                         : 'No visit selected'
                     }
                     onClose={closePoint}
@@ -3131,7 +3189,7 @@ export function RestorationProjectDetail({
 
       {/* ── Work on this visit ─────────────────────────────── */}
       {activeVisit && !financiallyLocked ? (
-        <Card id="work-charges" className={`${SECTION_CARD} @container scroll-mt-24 [overflow-wrap:anywhere]`}>
+        <Card id="work-charges" className={`${SECTION_CARD} @container [overflow-wrap:anywhere]`}>
           {/*
             Collapsed on a monitor visit. Most monitors add no work at all —
             they are readings and a look around — so this card sat open taking
@@ -3480,7 +3538,7 @@ export function RestorationProjectDetail({
 
       {/* ── Equipment ──────────────────────────────────────── */}
       {!financiallyLocked ? (
-        <Card id="equipment-charges" className={`${SECTION_CARD} @container scroll-mt-24 [overflow-wrap:anywhere]`}>
+        <Card id="equipment-charges" className={`${SECTION_CARD} @container [overflow-wrap:anywhere]`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2">
             <h2 className={SECTION_TITLE}>
               <Wind className={SECTION_ICON} /> Equipment
@@ -3826,13 +3884,7 @@ export function RestorationProjectDetail({
             visitIds={detail.visits.filter(v => v.status !== 'cancelled').map(v => v.id)}
             visitLabel={
               activeVisit
-                ? `${activeVisit.visit_type === 'mitigation' ? 'Mitigation' : 'Monitor'} · ${new Date(
-                    `${activeVisit.appointment_date}T12:00:00`,
-                  ).toLocaleDateString('en-US', {
-                    weekday: 'short',
-                    month: 'short',
-                    day: 'numeric',
-                  })}`
+                ? `${visitName(activeVisit)} · ${visitDateLabel(activeVisit.appointment_date)}`
                 : 'No visit selected'
             }
             busy={busy !== null}
@@ -4342,7 +4394,7 @@ export function RestorationProjectDetail({
       {/* ── Money ──────────────────────────────────────────── */}
       <Card
         id="money"
-        className={`${SECTION_CARD} @container scroll-mt-24 border-sky-500/30 [overflow-wrap:anywhere]`}
+        className={`${SECTION_CARD} @container border-sky-500/30 [overflow-wrap:anywhere]`}
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className={SECTION_TITLE}>

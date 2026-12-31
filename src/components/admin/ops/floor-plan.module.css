@@ -1,3 +1,39 @@
+[data-visit-stage='mitigation'].visitPage {
+  --visit-color: #0369a1;
+}
+
+[data-visit-stage='monitor'].visitPage {
+  --visit-color: #6d28d9;
+}
+
+[data-visit-stage='final'].visitPage {
+  --visit-color: #166534;
+}
+
+.visitPage {
+  --visit-sticky-top: 3.5rem;
+  background-color: color-mix(in srgb, var(--visit-color, transparent) 14%, transparent);
+}
+
+@media (min-width: 640px) {
+  .visitPage {
+    --visit-sticky-top: 0px;
+  }
+}
+
+.stickyVisit {
+  top: var(--visit-sticky-top);
+}
+
+.visitPage > [id] {
+  scroll-margin-top: calc(var(--visit-sticky-top) + 3.5rem);
+}
+
+.visitBar {
+  background-color: var(--visit-color, #334155);
+  color: white;
+}
+
 .panel {
   display: contents;
 }
@@ -12,7 +48,7 @@
   .full {
     display: grid;
     grid-template-columns: 84px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
 
   .full:has(
@@ -58,9 +94,14 @@
     margin-top: 2px;
   }
 
+  .full > .visitBar {
+    grid-column: 1 / -1;
+    padding-block: 2px;
+  }
+
   .full > [aria-label='Floor plan canvas'] {
     grid-column: 2;
-    grid-row: 1 / -1;
+    grid-row: 2 / -1;
     min-width: 0;
   }
 
