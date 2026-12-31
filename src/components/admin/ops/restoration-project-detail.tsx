@@ -2316,9 +2316,9 @@ export function RestorationProjectDetail({
               : 'contents'}>
           {fullPlan && (
             <div className={planLayout.bar + " mx-auto grid w-full max-w-xl shrink-0 grid-cols-3 gap-1.5 px-2 py-1.5"}>
-              <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" aria-expanded={toolsOpen}
+              <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" aria-label="Map tools" aria-expanded={toolsOpen}
                 onClick={() => setToolsOpen(!toolsOpen)}>
-                <SlidersHorizontal className="size-4" /> Map tools
+                <SlidersHorizontal className="size-4" /> <span><span>Map </span>tools</span>
               </Button>
               {undoMapButton}
               <Button type="button" aria-label="Exit full screen" variant="outline" size="sm" className="h-10 gap-1 px-1" onClick={() => setFullPlan(false)}>
@@ -2592,8 +2592,8 @@ export function RestorationProjectDetail({
           </div>
           <div data-plan-context className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
             {planTool === 'pin' && (
-              <div className="@container mb-1.5">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 @min-[320px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto]">
+              <div className={planLayout.readings + " @container mb-1.5"}>
+                <div className="grid grid-cols-1 gap-1.5 @min-[180px]:grid-cols-[minmax(0,1fr)_auto] @min-[320px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto]">
                   <select
                     aria-label="Material for the next reading"
                     className="border-input bg-background h-10 min-w-0 rounded-md border px-1.5 text-sm"
@@ -2604,13 +2604,13 @@ export function RestorationProjectDetail({
                     {MATERIALS.map(material => <option key={material}>{material}</option>)}
                   </select>
                   {visitPicker}
-                  <Button type="button" size="sm" variant="outline" className="h-10 px-3 @max-[320px]:col-start-2 @max-[320px]:row-start-1"
+                  <Button type="button" size="sm" variant="outline" className="h-10 px-3 @min-[180px]:@max-[320px]:col-start-2 @min-[180px]:@max-[320px]:row-start-1"
                     disabled={busy !== null}
                     onClick={() => { closePoint(); setPlanTool('move') }}>
                     Done
                   </Button>
                 </div>
-                <div className="text-muted-foreground mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                <div className="text-muted-foreground mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] @max-[180px]:grid @max-[180px]:grid-cols-[auto_1fr]">
                   {(['dry', 'drying', 'wet', 'unknown'] as const).map(band => (
                     <span key={band} className="inline-flex items-center gap-1">
                       <span className={`size-2 rounded-full ${BAND_PIN_CLASS[band]}`} />
@@ -5190,11 +5190,11 @@ function MapPointEditor({
   }
 
   return (
-    <Card className="bg-card border-sky-400/60 p-2.5 shadow-lg dark:border-sky-500/50">
+    <Card className={`bg-card border-sky-400/60 p-2.5 shadow-lg dark:border-sky-500/50 ${isDraft && !point.id ? planLayout.draft : ''}`}>
       <div className="flex items-center justify-between gap-1">
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <p className="text-sm font-medium">{point.label}</p>
-          <p className="text-muted-foreground text-xs">{visitLabel}</p>
+          <p className="text-muted-foreground text-xs" data-reading-visit>{visitLabel}</p>
         </div>
         <button type="button" className="text-destructive grid size-10 shrink-0 place-items-center"
           aria-label={point.id ? `Remove point ${point.label}` : 'Discard point'}

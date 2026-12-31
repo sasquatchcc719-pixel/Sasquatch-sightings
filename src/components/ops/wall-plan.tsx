@@ -1530,9 +1530,11 @@ export function WallPlan({
             : Math.max(8, Math.min(screen.top - 8, heightPx - 320))
           return (
             <div
-              className="absolute z-20 w-64 max-w-[calc(100%-1rem)] touch-pan-y overflow-y-auto overscroll-contain"
+              data-pin-editor
+              className="absolute z-20 max-w-[calc(100%-1rem)] touch-pan-y overflow-y-auto overscroll-contain"
               style={{
-                left: Math.min(Math.max(8, screen.left + 16), Math.max(8, width - 264)),
+                width: 'var(--pin-width, 256px)',
+                left: `clamp(8px, ${screen.left + 16}px, 100% - var(--pin-width, 256px) - 8px)`,
                 top,
                 maxHeight: `calc(100% - ${top + 8}px)`,
               }}

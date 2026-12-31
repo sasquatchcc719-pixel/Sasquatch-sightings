@@ -20,7 +20,42 @@
     [data-plan-context] > :not(p),
     [data-plan-actions] > fieldset:not([data-wall-offset])
   ) {
-    grid-template-columns: 246px minmax(0, 1fr);
+    grid-template-columns: var(--panel-width, 246px) minmax(0, 1fr);
+  }
+
+  /* Stack reading controls in the space below the toolbar. Keep the full
+     width for room forms when the technician reopens Map tools. */
+  .full:has(.readings):not(:has([data-plan-menu])) {
+    --panel-width: 158px;
+  }
+
+  .full:has(.readings) .bar,
+  .panel:has(.readings) > [data-map-zoom] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .full:has(.readings) .bar > button:first-child span span {
+    display: none;
+  }
+
+  .full:has(.readings) .bar > button:first-child > span {
+    text-transform: capitalize;
+  }
+
+  .full [data-pin-editor]:has(> .draft) {
+    --pin-width: 208px;
+  }
+
+  .full .draft {
+    padding: 0 8px 6px;
+  }
+
+  .full .draft [data-reading-visit] {
+    display: none;
+  }
+
+  .full .draft > div + div {
+    margin-top: 2px;
   }
 
   .full > [aria-label='Floor plan canvas'] {
