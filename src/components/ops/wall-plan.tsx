@@ -3,7 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useInsetCorner } from './inset-corner'
 import { useDrawnRoom, WallMeasurements } from './drawn-room'
-import { drawPoint } from '@/lib/ops/restoration-drawn-room'
+import { cornerAngle, drawPoint, squareEnd } from '@/lib/ops/restoration-drawn-room'
 import { Minus, Plus, Scan } from 'lucide-react'
 import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
@@ -224,6 +224,8 @@ export function WallPlan({
     null,
   )
   const [draft, setDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
+  const [freeAngle, setFreeAngle] = useState(false)
+  if (tool !== 'wall' && freeAngle) setFreeAngle(false)
   const [nodeDrag, setNodeDrag] = useState<{ id: string; x: number; y: number } | null>(null)
   const [editingWallId, setEditingWallId] = useState<string | null>(null)
   const [lengthDraft, setLengthDraft] = useState('')
@@ -265,6 +267,7 @@ export function WallPlan({
     return roomDrag ? offsetNodes(withNode, roomDrag.ids, roomDrag.dx, roomDrag.dy) : withNode
   }, [nodes, nodeDrag, roomDrag])
   const resolved = useMemo(() => resolveWalls(liveNodes, walls), [liveNodes, walls])
+  const cornerDegrees = nodeDrag && cornerAngle(resolved, nodeDrag)
 
   const previewWallIds = new Set(roomPreview?.wallIds)
   const roomLabels = useMemo(() => {
@@ -362,6 +365,9 @@ export function WallPlan({
     setZoom(target)
   }
 
+  const snapReach = (pointerType: string) =>
+    pointerType === 'touch' ? Math.max(0.4, Math.min(0.7, 11 / (scale * zoom))) : 0.4
+
   /** Screen pixels -> plan feet, through the pan and zoom. */
   const toPlan = (clientX: number, clientY: number, rect: DOMRect) => ({
     xFt:
@@ -436,6 +442,22 @@ export function WallPlan({
   return (
     <>
     {inset?.controls}
+    {tool === 'wall' && (
+      <div role="group" aria-label="Wall angle" className="mb-1 grid shrink-0 grid-cols-2 gap-1">
+        {['90° snap', 'Free angle'].map((label, index) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={freeAngle === (index === 1)}
+            disabled={!!draft || saving}
+            onClick={() => setFreeAngle(index === 1)}
+            className="border-border bg-background h-10 rounded-lg border text-sm font-medium aria-pressed:border-sky-600 aria-pressed:bg-sky-600 aria-pressed:text-white"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    )}
     {drawn?.controls}
     <div
       aria-label="Floor plan canvas"
@@ -525,7 +547,7 @@ export function WallPlan({
 
         if (tool !== 'wall') return
         const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
-        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt)
+        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt, freeAngle ? 0.4 : snapReach(event.pointerType))
         // Capture the pointer, or the drag dies the moment it leaves this
         // element — which is most drags, especially on a phone.
         try {
@@ -607,9 +629,16 @@ export function WallPlan({
           return
         }
         if (!draft || tool !== 'wall') return
+        const down = pointersRef.current.get(event.pointerId)
+        if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) < TAP_SLOP_PX) {
+          if (draft.x1 !== draft.x2 || draft.y1 !== draft.y2) setDraft({ ...draft, x2: draft.x1, y2: draft.y1 })
+          return
+        }
         const rect = event.currentTarget.getBoundingClientRect()
         const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
-        const end = drawPoint(liveNodes, resolved, xFt, yFt)
+        const end = freeAngle
+          ? drawPoint(liveNodes, resolved, xFt, yFt)
+          : squareEnd(resolved, { x: draft.x1, y: draft.y1 }, { x: xFt, y: yFt }, snapReach(event.pointerType))
         setDraft({ ...draft, x2: end.x, y2: end.y })
       }}
       onPointerUp={(event) => {
@@ -1247,6 +1276,11 @@ export function WallPlan({
         : null}
 
       {/* Corner handles, only while the corner tool is active. */}
+      {tool === 'corner' && cornerDegrees != null && (
+        <span className="pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2 rounded bg-sky-700 px-3 py-1.5 text-sm font-medium text-white tabular-nums">
+          {cornerDegrees}°
+        </span>
+      )}
       {scale > 0 && tool === 'corner'
         ? liveNodes.map((node) => {
             const screen = toScreen(node.x, node.y)
@@ -1262,6 +1296,7 @@ export function WallPlan({
                   try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Optional in embedded browsers. */ }
                   setNodeDrag({ id: node.id, x: node.x, y: node.y })
                 }}
+                onPointerCancel={() => setNodeDrag(null)}
                 onPointerMove={(event) => {
                   if (nodeDrag?.id !== node.id) return
                   const rect = event.currentTarget.parentElement?.getBoundingClientRect()

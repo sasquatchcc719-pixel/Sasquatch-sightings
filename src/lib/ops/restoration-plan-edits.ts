@@ -369,8 +369,10 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
       break
     }
     case 'draw': {
+      // The editor already snaps each point. Reuse coincident corners only,
+      // or a nearby off-axis corner could tilt a previewed right angle.
       const at = (x: number, y: number) =>
-        findNodeNear(nodes, x, y, 0.4)?.id ?? addNode({ x, y })
+        findNodeNear(nodes, x, y, 0.012)?.id ?? addNode({ x, y })
       addWall(at(action.x1, action.y1), at(action.x2, action.y2))
       break
     }

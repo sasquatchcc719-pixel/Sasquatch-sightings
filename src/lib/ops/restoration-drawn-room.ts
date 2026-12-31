@@ -8,6 +8,7 @@ import {
 import {
   findNodeNear,
   loopContains,
+  projectOntoWall,
   resolveWalls,
   snapToGrid,
   wallNear,
@@ -29,12 +30,18 @@ export function drawPoint(
   walls: ResolvedWall[],
   x: number,
   y: number,
+  reach = 0.4,
 ) {
   const snap = (p: Point) => {
     const corner = findNodeNear(nodes, p.x, p.y, 0.4)
     return corner ? { x: corner.x, y: corner.y } : p
   }
-  const hit = wallNear(walls, x, y, 0.4)
+  // Give endpoints a wider touch target, capped below a nine-inch return.
+  const hit = wallNear(walls, x, y, reach)
+  if (reach > 0.4) {
+    const corner = findNodeNear(nodes, x, y, reach)
+    if (corner) return { x: corner.x, y: corner.y }
+  }
   if (!hit)
     return snap({
       x: roundFeet(snapToGrid(x, 1 / 12)),
@@ -47,6 +54,93 @@ export function drawPoint(
     x: roundFeet(wall.start.x + t * (wall.end.x - wall.start.x)),
     y: roundFeet(wall.start.y + t * (wall.end.y - wall.start.y)),
   })
+}
+
+// At a T-junction there is no single angle to display.
+export function cornerAngle(walls: ResolvedWall[], corner: PlanNode) {
+  const ends = walls.flatMap((w) =>
+    w.startNodeId === corner.id
+      ? [w.end]
+      : w.endNodeId === corner.id
+        ? [w.start]
+        : [],
+  )
+  if (ends.length !== 2 || ends.some((p) => samePoint(p, corner))) return null
+  const [a, b] = ends
+  const dot =
+    (a.x - corner.x) * (b.x - corner.x) + (a.y - corner.y) * (b.y - corner.y)
+  const radians = Math.atan2(Math.abs(turn(corner, a, b)), dot)
+  return Math.round((radians * 1800) / Math.PI) / 10
+}
+
+// Project the drag onto the local wall axes, including in rotated rooms.
+// Only the length changes as a finger drifts sideways. To close a room,
+// intersect that ray with the target wall instead of projecting onto it
+// a second time, which would tilt the new wall.
+export function squareEnd(
+  walls: ResolvedWall[],
+  start: Point,
+  finger: Point,
+  reach = 0.4,
+): Point {
+  const dx = finger.x - start.x,
+    dy = finger.y - start.y
+  let ux = 1,
+    uy = 0,
+    best = -1
+  const consider = (x: number, y: number) => {
+    const projection = dx * x + dy * y
+    if (Math.abs(projection) <= best) return
+    best = Math.abs(projection)
+    ux = projection < 0 ? -x : x
+    uy = projection < 0 ? -y : y
+  }
+  for (const w of walls) {
+    if (!w.lengthFt || projectOntoWall(w, start.x, start.y).distanceFt > 0.01)
+      continue
+    const length = distance(w.start, w.end)
+    const x = (w.end.x - w.start.x) / length,
+      y = (w.end.y - w.start.y) / length
+    consider(-y, x)
+    if (samePoint(start, w.start) || samePoint(start, w.end)) consider(x, y)
+  }
+  if (best < 0) {
+    consider(1, 0)
+    consider(0, 1)
+  }
+  const at = (length: number) => ({
+    x: roundFeet(start.x + ux * length),
+    y: roundFeet(start.y + uy * length),
+  })
+  if (best < 0.45) return at(snapToGrid(best, 1 / 12))
+  let nearest = Infinity,
+    length = snapToGrid(best, 1 / 12)
+  const target = (t: number) => {
+    const delta = Math.abs(t - best)
+    if (t >= 0.495 && delta <= reach && delta < nearest) {
+      nearest = delta
+      length = t
+    }
+  }
+  const along = (p: Point) => (p.x - start.x) * ux + (p.y - start.y) * uy
+  const across = (p: Point) => (p.y - start.y) * ux - (p.x - start.x) * uy
+  for (const w of walls) {
+    const a = across(w.start),
+      b = across(w.end)
+    if (Math.abs(a) <= 0.012) target(along(w.start))
+    if (Math.abs(b) <= 0.012) target(along(w.end))
+    if (a * b < 0 && Math.abs(a - b) > 0.012)
+      target(along(w.start) + (a / (a - b)) * (along(w.end) - along(w.start)))
+  }
+  // Align opposite corners before the last side of a hand-drawn rectangle.
+  if (!Number.isFinite(nearest)) {
+    for (const w of walls) {
+      if (w.areaId) continue
+      target(along(w.start))
+      target(along(w.end))
+    }
+  }
+  return at(length)
 }
 
 // A new wall can end partway along a saved wall. Split it for tracing and

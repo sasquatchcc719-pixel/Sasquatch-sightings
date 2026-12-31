@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { resolveWalls } from './restoration-walls'
 import { expect, it } from 'vitest'
-import { drawnRooms, drawPoint } from './restoration-drawn-room'
+import {
+  cornerAngle,
+  drawnRooms,
+  drawPoint,
+  squareEnd,
+} from './restoration-drawn-room'
 import {
   applyPlanEdit,
   planWalls,
@@ -29,6 +34,73 @@ function draw(plan: PlanSnapshot, ...points: number[][]) {
   return plan
 }
 const choices = (plan: PlanSnapshot) => drawnRooms(plan.nodes, planWalls(plan))
+
+it('squares a new drawing on either axis and keeps short returns', () => {
+  const start = { x: -2.13, y: 5.71 }
+  expect(squareEnd([], start, { x: 3.87, y: 4.9 })).toEqual({
+    x: 3.87,
+    y: 5.71,
+  })
+  expect(squareEnd([], start, { x: -3.22, y: -0.29 })).toEqual({
+    x: -2.13,
+    y: -0.29,
+  })
+  const p = draw(blank(), [0, 0], [7, 0])
+  const walls = resolveWalls(p.nodes, planWalls(p))
+  expect(drawPoint(p.nodes, walls, 6.5, 0.15, 0.7)).toEqual({ x: 7, y: 0 })
+  expect(drawPoint(p.nodes, walls, 6.25, 0, 0.7)).toEqual({ x: 6.25, y: 0 })
+  expect(squareEnd(walls, { x: 7, y: 0 }, { x: 7.15, y: 0.75 }, 0.7)).toEqual({
+    x: 7,
+    y: 0.75,
+  })
+})
+
+it('keeps square previews square when saved beside a slightly offset endpoint', () => {
+  const p = draw(blank(), [5, 0.25], [7, 0.25])
+  const end = squareEnd(
+    resolveWalls(p.nodes, planWalls(p)),
+    { x: 0, y: 0 },
+    { x: 5, y: 0.31 },
+  )
+  const next = draw(p, [0, 0], [end.x, end.y])
+  expect(next.nodes.at(-1)).toMatchObject({ x: 5, y: 0 })
+})
+
+it('closes against a rotated wall despite sideways finger movement on every stroke', () => {
+  for (let i = 0; i < 360; i += 5) {
+    const angle = (i * Math.PI) / 180
+    const pt = (x: number, y: number) => ({
+      x: x * Math.cos(angle) - y * Math.sin(angle),
+      y: x * Math.sin(angle) + y * Math.cos(angle),
+    })
+    const far = pt(17, 0)
+    let plan = draw(blank(), [0, 0], [far.x, far.y])
+    const walls = () => resolveWalls(plan.nodes, planWalls(plan))
+    const down = pt(3, -0.2)
+    let start = drawPoint(plan.nodes, walls(), down.x, down.y, 0.7)
+    for (const finger of [pt(4, -4), pt(11, -5), pt(12, 0.3)]) {
+      const end = squareEnd(walls(), start, finger, 0.7)
+      plan = draw(plan, [start.x, start.y], [end.x, end.y])
+      start = end
+    }
+    expect(choices(plan)).toHaveLength(1)
+    expect(Math.abs(choices(plan)[0].floor_sqft - 32)).toBeLessThan(0.3)
+    expect(Math.abs(cornerAngle(walls(), plan.nodes[3])! - 90)).toBeLessThan(
+      0.2,
+    )
+  }
+})
+
+it('shows the angle between two walls without guessing at a junction', () => {
+  const plan = draw(blank(), [0, 0], [1, 0], [2, 1])
+  expect(
+    cornerAngle(resolveWalls(plan.nodes, planWalls(plan)), plan.nodes[1]),
+  ).toBe(135)
+  const tee = draw(plan, [1, 0], [1, 4])
+  expect(
+    cornerAngle(resolveWalls(tee.nodes, planWalls(tee)), tee.nodes[1]),
+  ).toBeNull()
+})
 it('can finish the last room even when all four neighbors own the shared walls', () => {
   let plan = blank()
   for (const [x, y] of [

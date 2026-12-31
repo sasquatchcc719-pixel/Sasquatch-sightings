@@ -3085,7 +3085,7 @@ export function RestorationProjectDetail({
               {['attach', 'pivot', 'detach', 'closet', 'inset'].includes(planTool) ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'
-                  ? 'Drag from a corner or wall. Close an outline to create or link a room. Use Resize to type an exact wall length.'
+                  ? 'Drag from a corner or wall. Use Free angle for diagonals or Corner to adjust later. Close the outline to create or link a room.'
                   : planTool === 'resize'
                     ? 'Drag inside a room to move the whole thing. Tap any measurement to type an exact length.'
                     : planTool === 'corner'

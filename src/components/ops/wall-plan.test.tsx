@@ -546,3 +546,25 @@ describe('closed outlines in the Wall tool', () => {
     })
   })
 })
+
+describe('Wall tool angle controls', () => {
+  it('locks a wobbly touch drag to 90°, with explicit free drawing available', () => {
+    const onDrawWall = vi.fn()
+    renderPlan({ tool: 'wall', onDrawWall, openings: [] })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    // At 600px with 6ft padding the wall runs from (112.5,112.5) to (487.5,112.5).
+    const draw = () => {
+      pointer(canvas, 'pointerdown', 300, 112.5, 'touch')
+      pointer(canvas, 'pointermove', 323, 225, 'touch')
+      pointer(canvas, 'pointerup', 323, 225, 'touch')
+    }
+    draw()
+    expect(onDrawWall).toHaveBeenLastCalledWith({ x1: 10, y1: 0, x2: 10, y2: 6 })
+    fireEvent.click(screen.getByRole('button', { name: 'Free angle' }))
+    draw()
+    expect(onDrawWall).toHaveBeenLastCalledWith({ x1: 10, y1: 0, x2: 11.25, y2: 6 })
+    fireEvent.click(screen.getByRole('button', { name: '90° snap' }))
+    draw()
+    expect(onDrawWall).toHaveBeenLastCalledWith({ x1: 10, y1: 0, x2: 10, y2: 6 })
+  })
+})
