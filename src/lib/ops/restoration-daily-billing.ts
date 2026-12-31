@@ -37,3 +37,13 @@ export function dryingDaysFromVisits(
   ).length
   return monitors > 0 ? monitors : DEFAULT_DRYING_DAYS
 }
+
+// Only physical drying units go in the map tray. Other daily rentals (e.g.
+// respirators) stay on Work. Estimates still quote units × days separately.
+export function isMapEquipment(code: string) {
+  return ['DRY', 'DRY+', 'DRY++', 'DHM>', 'DHM>>', 'NAFAN'].includes(code)
+}
+
+export function validEquipmentCount(units: number) {
+  return Number.isInteger(units) && units >= 1 && units <= 60
+}

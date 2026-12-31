@@ -140,3 +140,22 @@ it('only detaches on deliberate entry, including when retyping the same quantity
   await user.tab()
   expect(save).toHaveBeenCalledWith(85)
 })
+
+it('previews planned fan charges but sends only physical units to Work and leaves quotes separate', async () => {
+  const user = userEvent.setup()
+  const onAdd = vi.fn()
+  const fan = { code: 'DRY', label: 'Air mover', unit: 'EA', unitPrice: 24.50, defaultQuantity: 7, onAdd }
+  const view = render(<LineCandidateRow {...fan} />)
+  expect(screen.getByText(/Off map tray/)).toBeVisible()
+  expect(screen.getByText(/514.50/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  expect(onAdd).toHaveBeenCalledWith(7, undefined, null)
+  const input = screen.getByRole('spinbutton')
+  await user.clear(input)
+  await user.type(input, '1.5')
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  view.rerender(<LineCandidateRow key="quote" {...fan} daily defaultDays={2} />)
+  expect(screen.queryByText(/Off map tray/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  expect(onAdd).toHaveBeenLastCalledWith(14, { units: 7, days: 2 }, null)
+})

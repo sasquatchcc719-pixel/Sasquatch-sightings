@@ -9,6 +9,7 @@ type SavedLine = RoomSelection & {
 type Visit = {
   id: string
   restoration_visit_note: string | null
+  appointment_date?: string
   ops_appointment_line_items?: SavedLine[]
 }
 type WorkLine = ParsedLine & RoomSelection & { key: string; separate?: boolean }
@@ -78,14 +79,27 @@ function appendNote(current: string, additions: string[]) {
 
 // Each callback captures the originating visit, but merges with its latest
 // draft. A slow scan must never replace edits or follow the user to another day.
-export function useVisitDictation(visit: Visit | null) {
+export function useVisitDictation(
+  visit: Visit | null,
+  equipment: { catalog_code: string; placed_on: string; removed_on: string | null }[] = [],
+) {
   const [byVisit, setByVisit] = useState<Record<string, Draft>>({})
   const draft = visit ? (byVisit[visit.id] ?? empty) : empty
   const savedNote = visit?.restoration_visit_note ?? ''
-  const { ready, matches } = compareWork(
-    draft.proposed,
-    visit?.ops_appointment_line_items ?? [],
-  )
+  // Count physical units, never billed unit-days. Include placements made
+  // this day even if already pulled, and equipment carried into this visit.
+  const counts = new Map<string, number>()
+  const day = visit?.appointment_date
+  for (const { catalog_code, placed_on, removed_on } of equipment) {
+    if (!day || placed_on > day || (removed_on && removed_on < day)) continue
+    counts.set(catalog_code, (counts.get(catalog_code) ?? 0) + 1)
+  }
+  const { ready, matches } = compareWork(draft.proposed, [
+    ...(visit?.ops_appointment_line_items ?? []),
+    ...Array.from(counts, ([restoration_catalog_code, quantity]) => ({
+      restoration_catalog_code, quantity,
+    })),
+  ])
 
   function change(
     patch: Partial<Draft> | ((current: Draft) => Partial<Draft>),

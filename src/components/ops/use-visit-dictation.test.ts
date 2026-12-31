@@ -186,3 +186,16 @@ it('adding items keeps new dictation and an unsaved note until the explicit save
   act(() => result.current.saved())
   expect(result.current.draft.note).toBeUndefined()
 })
+
+it('compares scanned fans with units on the selected day and ignores later additions', () => {
+  const visit = { ...mitigation, appointment_date: '2026-12-30' }
+  const placements = ['30', '30', '31'].map(day => ({
+    catalog_code: 'DRY', placed_on: '2026-12-' + day, removed_on: null,
+  }))
+  const { result } = renderHook(() => useVisitDictation(visit, placements))
+  act(() => result.current.scanned({ lines: [{
+    ...line, code: 'DRY', conceptCode: 'DRY', daily: true, quantity: 2,
+  }], unmatched: [] }))
+  expect(result.current.ready).toEqual([])
+  expect(result.current.matches[0].saved).toMatchObject([{ quantity: 2 }])
+})

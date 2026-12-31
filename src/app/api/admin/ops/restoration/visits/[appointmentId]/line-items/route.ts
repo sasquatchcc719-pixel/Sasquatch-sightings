@@ -1,4 +1,4 @@
-import { isDailyBilled } from '@/lib/ops/restoration-daily-billing'
+import { isDailyBilled, isMapEquipment, validEquipmentCount } from '@/lib/ops/restoration-daily-billing'
 import { roomSelection } from '@/lib/ops/restoration-room-selection'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
@@ -60,6 +60,7 @@ export async function POST(
 
     const items = await loadEnabledCatalog(supabase)
     const rows = []
+    const equipment: { code: string; units: number }[] = []
     const rejected: string[] = []
 
     for (const line of requested) {
@@ -77,6 +78,13 @@ export async function POST(
       if (!rooms.success || (rooms.data && isDailyBilled(hit.description, hit.unit))) {
         return NextResponse.json({ error: 'Check the rooms selected for this item.' }, { status: 400 })
       }
+      if (isMapEquipment(hit.code)) {
+        if (!validEquipmentCount(quantity) || rooms.data) {
+          return NextResponse.json({ error: 'Enter 1–60 whole units per equipment item.' }, { status: 400 })
+        }
+        equipment.push({ code: hit.code, units: quantity })
+        continue
+      }
       rows.push({
         map_room_ids: rooms.data ?? null,
         appointment_id: appointmentId,
@@ -91,6 +99,22 @@ export async function POST(
         duration_minutes: 0,
         buffer_minutes: 0,
       })
+    }
+
+    if (rejected.length && (equipment.length || rejected.some(isMapEquipment))) {
+      return NextResponse.json({ error: 'Check unavailable items before adding equipment.', rejected }, { status: 409 })
+    }
+    if (equipment.length) {
+      // One transaction for Add all so retrying failed work can't double the fans.
+      const { data, error } = await supabase.rpc('add_restoration_work_equipment', {
+        p_visit: appointmentId,
+        p_project: project.id,
+        p_equipment: equipment,
+        p_work: rows,
+      })
+      if (error?.code === '22023') return NextResponse.json({ error: error.message }, { status: 409 })
+      if (error) throw error
+      return NextResponse.json({ ...data, rejected })
     }
 
     if (rows.length === 0) {

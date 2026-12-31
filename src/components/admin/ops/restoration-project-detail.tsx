@@ -89,7 +89,7 @@ import { MapQuantityPicker, SavedQuantity } from '@/components/ops/map-quantity-
 import { measuredRooms, roomQuantity, roomLabel, type RoomSelection } from '@/lib/ops/restoration-map-quantity'
 import { isTrimDetach } from '@/lib/ops/restoration-catalog'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
-import { dryingDaysFromVisits } from '@/lib/ops/restoration-daily-billing'
+import { dryingDaysFromVisits, isMapEquipment, validEquipmentCount } from '@/lib/ops/restoration-daily-billing'
 import {
   moistureBand,
   defaultDryStandard,
@@ -403,6 +403,7 @@ const EQUIPMENT_CODES = [
 ]
 
 export function equipmentGlyph(code: string): string {
+  if (code === 'DRY+' || code === 'DRY++') return 'AM'
   return EQUIPMENT_CODES.find((e) => e.code === code)?.glyph ?? '◈'
 }
 
@@ -692,7 +693,7 @@ export function RestorationProjectDetail({
     () => detail?.visits.find((v) => v.id === activeVisitId) ?? null,
     [detail, activeVisitId],
   )
-  const dictation = useVisitDictation(activeVisit)
+  const dictation = useVisitDictation(activeVisit, detail?.equipment)
   const { transcript, unmatched, noteTranscript, note, feedback } = dictation.draft
   const { ready: proposed, matches } = dictation
   const noteEdit = activeVisit && note !== undefined ? { visitId: activeVisit.id, text: note } : null
@@ -1022,6 +1023,10 @@ export function RestorationProjectDetail({
   )
 
   function proposedWork(line: ParsedLine) {
+    if (isMapEquipment(line.code)) {
+      const units = line.quantity ?? 1
+      return { concept_code: line.conceptCode, quantity: validEquipmentCount(units) ? units : 0, map_room_ids: null }
+    }
     if (isTrimDetach(line.code)) {
       return { concept_code: line.conceptCode, quantity: line.quantity ?? 0, map_room_ids: null }
     }
@@ -1072,11 +1077,15 @@ export function RestorationProjectDetail({
     lines: Array<RoomSelection & { concept_code: string; quantity: number | null }>,
   ) {
     if (!activeVisitId || lines.length === 0) return
-    return call(
+    const result = await call(
       `/api/admin/ops/restoration/visits/${activeVisitId}/line-items`,
       { method: 'POST', body: JSON.stringify({ lines }) },
       'add-lines',
     )
+    if (result?.placed) {
+      dictation.change({ feedback: `${result.placed} added to Equipment. Open Pan to drag from Off map.` })
+    }
+    return result
   }
 
   async function runParse() {
@@ -3422,7 +3431,7 @@ export function RestorationProjectDetail({
                 />
 
                 {catalogOpen ? (
-                  <div className="border-border/60 max-h-80 overflow-hidden overflow-y-auto rounded-md border">
+                  <fieldset className="border-border/60 min-w-0 max-h-80 overflow-hidden overflow-y-auto rounded-md border" disabled={!!busy}>
                     <div className={`${PANEL_HEAD} sticky top-0`}>
                       {catalogQuery.trim()
                         ? `Matching "${catalogQuery.trim()}" · priced for Category ${category}${afterHours ? ', after hours' : ''}`
@@ -3503,7 +3512,7 @@ export function RestorationProjectDetail({
                         )
                       })
                     )}
-                  </div>
+                  </fieldset>
                 ) : null}
               </div>
 

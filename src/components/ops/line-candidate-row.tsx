@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { isTrimDetach } from '@/lib/ops/restoration-catalog'
+import { isMapEquipment, validEquipmentCount } from '@/lib/ops/restoration-daily-billing'
+import { PLANNED_EQUIPMENT_DAYS } from '@/lib/ops/restoration-equipment-ledger'
 import { MapQuantityPicker } from './map-quantity-picker'
 import {
   roomQuantity,
@@ -63,6 +65,7 @@ export function LineCandidateRow({
   onDismiss?: () => void
 }) {
   const trim = isTrimDetach(code)
+  const equipment = !daily && isMapEquipment(code)
   const [manual, setManual] = useState(String(defaultQuantity ?? (trim ? '' : 1)))
   const [choice, setChoice] = useState(initialRoomIds)
   const ids =
@@ -75,8 +78,8 @@ export function LineCandidateRow({
   const units = Number(quantity)
   const dayCount = daily ? Number(days) : 1
   const total = daily ? units * dayCount : units
-  const valid = units > 0 && (!daily || dayCount > 0)
-  const amount = valid ? total * unitPrice : 0
+  const valid = equipment ? validEquipmentCount(units) : units > 0 && (!daily || dayCount > 0)
+  const amount = valid ? total * unitPrice * (equipment ? PLANNED_EQUIPMENT_DAYS : 1) : 0
 
   const submit = () => {
     if (!valid) return
@@ -94,19 +97,22 @@ export function LineCandidateRow({
           {trim && !valid ? ' · Enter total LF' : ''}
         </span>
         <span className="text-muted-foreground mt-0.5 block text-xs tabular-nums">
-          ${unitPrice.toFixed(2)} per {daily ? 'day' : unit}
+          ${unitPrice.toFixed(2)} per {daily || equipment ? 'day' : unit}
+          {equipment && (valid ? ` · ${units} × ${PLANNED_EQUIPMENT_DAYS} days planned` : ' · Enter 1–60 whole units')}
           {daily && valid
             ? ` · ${units} × ${dayCount} day${dayCount === 1 ? '' : 's'} = ${total}`
             : ''}
           {amount > 0 ? ` · ${money(amount)}` : ''}
+          {equipment && <span className="block">Adds to Equipment and the Off map tray</span>}
           {billable ? '' : ' · not linked to QuickBooks'}
         </span>
       </span>
       <Input
         className="h-9 w-20 text-right"
         type="number"
-        step="any"
-        min={0}
+        step={equipment ? 1 : "any"}
+        min={equipment ? 1 : 0}
+        max={equipment ? 60 : undefined}
         placeholder={daily ? 'how many' : unit}
         aria-label={daily ? `How many for ${label}` : `Quantity for ${label}`}
         value={quantity}
