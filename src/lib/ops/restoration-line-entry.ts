@@ -37,7 +37,7 @@ export type ParsedLine = {
 }
 
 export type ParseResult =
-  | { ok: true; lines: ParsedLine[]; unmatched: string[] }
+  | { ok: true; lines: ParsedLine[]; unmatched: string[]; visitNote?: string[] }
   | { ok: false; error: string }
 
 const MODEL = process.env.RESTORATION_ENTRY_MODEL || 'gpt-5.5'
@@ -73,7 +73,7 @@ function conceptMenu(items: RestorationCatalogItem[]) {
 
 export async function parseRestorationLines(
   supabase: SupabaseClient,
-  params: { transcript: string; context: LossContext },
+  params: { transcript: string; context: LossContext; includeVisitNote?: boolean },
 ): Promise<ParseResult> {
   const transcript = params.transcript.trim()
   if (!transcript) return { ok: true, lines: [], unmatched: [] }
@@ -110,12 +110,20 @@ export async function parseRestorationLines(
     '',
     'Put anything you could not confidently match into "unmatched" rather than',
     'guessing at a concept.',
+    ...(params.includeVisitNote ? [
+      '',
+      'Separately, return visitNote as short, plain sentences for a customer and insurance adjuster, one sentence per array entry.',
+      'Use only facts from the technician. Include observations, locations, reasons, work performed and planned follow-up even if there is no matching charge.',
+      'Keep plans and uncertainty distinct from completed work. Honor corrections. Never infer work from an invoice request, catalog description or suggested quantity.',
+      'Omit pricing, billing instructions, codes, fees, office reminders and casual conversation. Return an empty array for billing-only requests such as "add the emergency service fee".',
+      'Observations and future plans alone do not create billable items. Only list unrecognized work in unmatched.',
+    ] : []),
   ].join('\n')
 
   const schema = {
     type: 'object',
     additionalProperties: false,
-    required: ['lines', 'unmatched'],
+    required: params.includeVisitNote ? ['lines', 'unmatched', 'visitNote'] : ['lines', 'unmatched'],
     properties: {
       lines: {
         type: 'array',
@@ -133,6 +141,9 @@ export async function parseRestorationLines(
         },
       },
       unmatched: { type: 'array', items: { type: 'string' } },
+      ...(params.includeVisitNote ? {
+        visitNote: { type: 'array', items: { type: 'string' } },
+      } : {}),
     },
   }
 
@@ -145,6 +156,7 @@ export async function parseRestorationLines(
       confident: boolean
     }>
     unmatched: string[]
+    visitNote?: string[]
   }
 
   try {
@@ -210,5 +222,12 @@ export async function parseRestorationLines(
     })
   }
 
-  return { ok: true, lines, unmatched }
+  if (!params.includeVisitNote) return { ok: true, lines, unmatched }
+  // Discard obvious billing text even if the model includes it. Never fall
+  // back to copying the raw work transcript into a customer-facing note.
+  const billing = /[$€£]|\b(?:dollars?|pricing|prices?|bill(?:ing|ed)?|invoice[sd]?|fees?|line items?|surcharge[sd]?|charge[sd]?|subtotal|discounts?)\b/i
+  const visitNote = (Array.isArray(parsed.visitNote) ? parsed.visitNote : [])
+    .filter((s): s is string => typeof s === 'string' && !billing.test(s))
+    .map(s => s.trim()).filter(Boolean)
+  return { ok: true, lines, unmatched, visitNote }
 }

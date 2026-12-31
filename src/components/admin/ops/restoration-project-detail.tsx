@@ -112,6 +112,7 @@ import {
 } from '@/lib/ops/restoration-visit-scope'
 import { positionForVisit, unitsByRoom } from '@/lib/ops/restoration-equipment-position'
 import { LOSS_SOURCES } from '@/lib/ops/restoration-loss-sources'
+import { useVisitDictation } from '@/components/ops/use-visit-dictation'
 import { noteTextFor, noteIsDirty } from '@/lib/ops/restoration-note-scope'
 import {
   equipmentLedger,
@@ -534,27 +535,8 @@ export function RestorationProjectDetail({
   const [pointMaterial, setPointMaterial] = useState('Drywall')
   const [pointGoal, setPointGoal] = useState('')
 
-  const [transcript, setTranscript] = useState('')
-  /**
-   * The note being edited, tagged with the visit it belongs to.
-   *
-   * Held as loose state it leaked: drafting today's note and then opening
-   * yesterday's showed today's text, because the draft outlived the visit it
-   * was written for. Carrying the id means a note can only ever be shown
-   * against the day it was written for.
-   */
-  const [noteEdit, setNoteEdit] = useState<{
-    visitId: string
-    text: string
-  } | null>(null)
-  const [noteTranscript, setNoteTranscript] = useState<{
-    visitId: string
-    text: string
-  } | null>(null)
   /** Null until Charles opens or closes the work card himself on this screen. */
   const [workOpenOverride, setWorkOpenOverride] = useState<boolean | null>(null)
-  const [proposed, setProposed] = useState<ParsedLine[]>([])
-  const [unmatched, setUnmatched] = useState<string[]>([])
 
   const load = useCallback(async () => {
     try {
@@ -707,6 +689,9 @@ export function RestorationProjectDetail({
     () => detail?.visits.find((v) => v.id === activeVisitId) ?? null,
     [detail, activeVisitId],
   )
+  const dictation = useVisitDictation(activeVisit)
+  const { transcript, proposed, unmatched, noteTranscript, note, feedback } = dictation.draft
+  const noteEdit = activeVisit && note !== undefined ? { visitId: activeVisit.id, text: note } : null
   const isMitigation = activeVisit?.visit_type === 'mitigation'
 
   const balanceDueDollars = useMemo(() => {
@@ -1043,10 +1028,9 @@ export function RestorationProjectDetail({
     }
   }
 
-  function updateDraft(estimate: boolean, index: number) {
-    const setLines = estimate ? setEstimateProposed : setProposed
+  function updateEstimateDraft(index: number) {
     return (quantity: number, map_room_ids: string[] | null) =>
-      setLines(current => current.map((line, i) =>
+      setEstimateProposed(current => current.map((line, i) =>
         i === index ? { ...line, quantity, map_room_ids } : line,
       ))
   }
@@ -1089,19 +1073,18 @@ export function RestorationProjectDetail({
   }
 
   async function runParse() {
-    if (!transcript.trim()) return
+    if (!activeVisit || !transcript.trim() || busy) return
     setBusy('parse')
     setError(null)
     try {
       const response = await fetch('/api/admin/ops/restoration/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: projectId, transcript }),
+        body: JSON.stringify({ project_id: projectId, transcript, include_visit_note: true }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not read that')
-      setProposed(result.lines ?? [])
-      setUnmatched(result.unmatched ?? [])
+      dictation.scanned(result)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read that')
     } finally {
@@ -1728,7 +1711,7 @@ export function RestorationProjectDetail({
                     defaultQuantity={line.quantity}
                     rooms={roomsFor(line.unit)}
                     initialRoomIds={line.map_room_ids}
-                    onDraft={updateDraft(true, index)}
+                    onDraft={updateEstimateDraft(index)}
                     onAdd={async (quantity, parts, map_room_ids) => {
                       const added = await addEstimateLines([
                         { concept_code: line.conceptCode, quantity, map_room_ids, ...parts },
@@ -3265,14 +3248,14 @@ export function RestorationProjectDetail({
                   id="dictate"
                   rows={2}
                   value={transcript}
-                  onChange={(e) => setTranscript(e.target.value)}
+                  onChange={(e) => dictation.change({ transcript: e.target.value })}
                   placeholder="remove carpet, 4 foot flood cut, remove pad, spray antimicrobial"
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     className={`${ACTION_BUTTON} gap-2`}
-                    disabled={busy === 'parse' || !transcript.trim()}
+                    disabled={!!busy || !transcript.trim()}
                     onClick={() => void runParse()}
                   >
                     {busy === 'parse' ? (
@@ -3286,15 +3269,13 @@ export function RestorationProjectDetail({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy === 'add-lines' || proposed.some(line => !(proposedWork(line).quantity > 0))}
+                      disabled={!!busy || proposed.some(line => !(proposedWork(line).quantity > 0))}
                       onClick={async () => {
                         const added = await addLines(
                           proposed.map(proposedWork),
                         )
                         if (!added) return
-                        setProposed([])
-                        setUnmatched([])
-                        setTranscript('')
+                        dictation.removeLines(proposed)
                       }}
                     >
                       Add all {proposed.length}
@@ -3302,8 +3283,32 @@ export function RestorationProjectDetail({
                   ) : null}
                 </div>
 
+                {feedback || noteIsDirty(noteEdit, activeVisit) ? (
+                  <div role="status" className="flex items-center justify-between gap-2 text-xs">
+                    <span>{feedback ?? 'Today’s note has unsaved changes.'}</span>
+                    {noteIsDirty(noteEdit, activeVisit) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const field = document.getElementById('visit-note')
+                          field?.focus({ preventScroll: true })
+                          field?.scrollIntoView({ block: 'center' })
+                        }}
+                      >
+                        Review note
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground text-xs">
+                    Scan suggests line items and drafts today’s note for review.
+                  </p>
+                )}
+
                 {proposed.length > 0 ? (
-                  <div className="border-border/60 mt-1 overflow-hidden rounded-md border">
+                  <fieldset disabled={!!busy} className="border-border/60 mt-1 min-w-0 overflow-hidden rounded-md border">
                     <div
                       className={`${PANEL_HEAD} flex items-center justify-between gap-2`}
                     >
@@ -3316,17 +3321,14 @@ export function RestorationProjectDetail({
                         size="sm"
                         variant="ghost"
                         className="h-7 text-xs"
-                        onClick={() => {
-                          setProposed([])
-                          setUnmatched([])
-                        }}
+                        onClick={() => dictation.change({ proposed: [], unmatched: [] })}
                       >
                         Clear
                       </Button>
                     </div>
-                    {proposed.map((line, index) => (
+                    {proposed.map((line) => (
                       <LineCandidateRow
-                        key={`${line.code}-${index}`}
+                        key={line.key}
                         code={line.code}
                         label={line.label}
                         unit={line.unit}
@@ -3336,29 +3338,28 @@ export function RestorationProjectDetail({
                         defaultQuantity={line.quantity}
                         rooms={line.daily ? [] : roomsFor(line.unit)}
                         initialRoomIds={line.map_room_ids}
-                        onDraft={updateDraft(false, index)}
+                        onDraft={(quantity, map_room_ids) =>
+                          dictation.change(current => ({
+                            proposed: current.proposed.map(item =>
+                              item.key === line.key ? { ...item, quantity, map_room_ids } : item,
+                            ),
+                          }))
+                        }
                         onAdd={async (quantity, _, map_room_ids) => {
                           const added = await addLines([
                             { concept_code: line.conceptCode, quantity, map_room_ids },
                           ])
-                          if (!added) return
-                          setProposed((current) =>
-                            current.filter((_, i) => i !== index),
-                          )
+                          if (added) dictation.removeLines([line])
                         }}
-                        onDismiss={() =>
-                          setProposed((current) =>
-                            current.filter((_, i) => i !== index),
-                          )
-                        }
+                        onDismiss={() => dictation.removeLines([line])}
                       />
                     ))}
-                    {unmatched.length > 0 ? (
-                      <p className="text-muted-foreground border-border/60 border-t px-3 py-2 text-xs">
-                        Couldn&apos;t match: {unmatched.join(', ')}
-                      </p>
-                    ) : null}
-                  </div>
+                  </fieldset>
+                ) : null}
+                {unmatched.length > 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    Couldn&apos;t match: {unmatched.join(', ')}
+                  </p>
                 ) : null}
               </div>
 
@@ -3936,8 +3937,7 @@ export function RestorationProjectDetail({
             <Mic className={SECTION_ICON} /> Today&apos;s note
           </h2>
           <p className="text-muted-foreground mb-3 text-sm">
-            Every day of a loss needs its own note — it is what a carrier reads
-            to understand why the job took five days. Talk; it gets tidied.
+            Work scans and dictation add to this visit’s draft. Review and save it here.
           </p>
 
           {/*
@@ -3951,41 +3951,25 @@ export function RestorationProjectDetail({
             rows={3}
             className="mb-2"
             placeholder="Talk about the day — what you found, what you did, what still needs attention…"
-            value={
-              noteTranscript?.visitId === activeVisit.id
-                ? noteTranscript.text
-                : ''
-            }
-            onChange={(e) =>
-              setNoteTranscript({
-                visitId: activeVisit.id,
-                text: e.target.value,
-              })
-            }
+            value={noteTranscript}
+            onChange={(e) => dictation.change({ noteTranscript: e.target.value })}
           />
           <Button
             size="sm"
             className={`${ACTION_BUTTON} mb-3 gap-2`}
-            disabled={
-              busy === 'note-draft' ||
-              noteTranscript?.visitId !== activeVisit.id ||
-              !noteTranscript.text.trim()
-            }
+            disabled={!!busy || !noteTranscript.trim()}
             onClick={async () => {
               const result = await call(
                 `/api/admin/ops/restoration/visits/${activeVisit.id}/note-draft`,
                 {
                   method: 'POST',
                   body: JSON.stringify({
-                    transcript: noteTranscript?.text ?? '',
+                    transcript: noteTranscript,
                   }),
                 },
                 'note-draft',
               )
-              if (result?.note) {
-                setNoteEdit({ visitId: activeVisit.id, text: result.note })
-                setNoteTranscript(null)
-              }
+              if (result?.note) dictation.written(result.note)
             }}
           >
             {busy === 'note-draft' ? (
@@ -4005,9 +3989,7 @@ export function RestorationProjectDetail({
             rows={4}
             placeholder="What you saw, what moved, what still needs attention…"
             value={noteTextFor(noteEdit, activeVisit)}
-            onChange={(e) =>
-              setNoteEdit({ visitId: activeVisit.id, text: e.target.value })
-            }
+            onChange={(e) => dictation.change({ note: e.target.value, feedback: undefined })}
           />
           {/*
             An explicit Save. A drafted note that was never touched afterwards
@@ -4018,11 +4000,9 @@ export function RestorationProjectDetail({
             size="sm"
             variant="outline"
             className="mt-2 gap-2"
-            disabled={
-              busy === 'visit-note' || !noteIsDirty(noteEdit, activeVisit)
-            }
+            disabled={!!busy || !noteIsDirty(noteEdit, activeVisit)}
             onClick={async () => {
-              await call(
+              const saved = await call(
                 `/api/admin/ops/restoration/visits/${activeVisit.id}/note`,
                 {
                   method: 'PUT',
@@ -4030,7 +4010,7 @@ export function RestorationProjectDetail({
                 },
                 'visit-note',
               )
-              setNoteEdit(null)
+              if (saved) dictation.saved()
             }}
           >
             {busy === 'visit-note' ? (

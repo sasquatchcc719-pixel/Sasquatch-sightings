@@ -4,7 +4,7 @@ import { createAdminClient } from '@/supabase/server'
 import { parseRestorationLines } from '@/lib/ops/restoration-line-entry'
 import type { WaterCategory } from '@/lib/ops/restoration-catalog'
 
-/** Spoken or typed shorthand -> proposed line items. Nothing is saved here. */
+/** Propose line items and optionally draft a visit note. Nothing is saved here. */
 export async function POST(request: NextRequest) {
   try {
     await requireAnyRole(['admin', 'owner', 'dispatcher', 'tech'])
@@ -30,6 +30,7 @@ export async function POST(request: NextRequest) {
 
     const result = await parseRestorationLines(supabase, {
       transcript: String(body.transcript ?? ''),
+      includeVisitNote: body.include_visit_note === true,
       context: { waterCategory: category, afterHours },
     })
 
