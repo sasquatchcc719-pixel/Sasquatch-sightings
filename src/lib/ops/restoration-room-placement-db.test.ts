@@ -404,6 +404,19 @@ it('atomically places and repositions only the bathroom, preserving other walls 
     expect(
       withCloset.areas.find((a) => a.id === newArea)?.plan_closets[0].opening,
     ).toEqual(opening)
+    const closet = withCloset.areas.find(a => a.id === newArea)!.plan_closets[0]
+    const sharedOpening = { ...opening, side: 3 }
+    const shared = await savePlan(withCloset, {
+      type: 'closet',
+      areaId: newArea,
+      closet: { ...closet, opening: sharedOpening },
+    })
+    expect(shared.areas.find(a => a.id === newArea)?.plan_closets).toEqual([
+      { ...closet, opening: sharedOpening },
+    ])
+    expect(shared.walls).toEqual(placed.walls)
+    expect(await amounts()).toEqual({ pad: 24, base: 42 })
+    expect(await savePlan(shared, { type: 'undo' })).toEqual(withCloset)
     expect(await savePlan(withCloset, { type: 'undo' })).toEqual(placed)
     const undone = await savePlan(placed, { type: 'undo' })
     expect(undone.walls).toEqual(prior.walls)

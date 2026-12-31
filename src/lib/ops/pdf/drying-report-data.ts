@@ -7,7 +7,7 @@ import {
   type PlanWall,
   type WallOpening,
 } from '@/lib/ops/restoration-walls'
-import { closetWalls, type Closet } from '@/lib/ops/restoration-plan-geometry'
+import { closetWalls, cutWallAtClosetDoors, type Closet } from '@/lib/ops/restoration-plan-geometry'
 import { ledgerBatches } from '@/lib/ops/restoration-equipment-ledger'
 
 const VISIT_LABELS: Record<string, string> = {
@@ -260,16 +260,18 @@ export async function buildDryingReportData(
     }
   }
 
-  const partitions = (planAreas ?? []).flatMap(area => {
+  const closets = (planAreas ?? []).flatMap(area => {
     const boundary = resolvedWalls.filter(w => w.areaId === area.id)
     if (!boundary.length) return []
-    return ((area.plan_closets ?? []) as Closet[]).flatMap(c => closetWalls(c, boundary).walls)
+    return ((area.plan_closets ?? []) as Closet[]).map(c => closetWalls(c, boundary))
   })
+  const gaps = closets.flatMap(c => c.gap ? [c.gap] : [])
+  const roomWalls = resolvedWalls.flatMap(w => cutWallAtClosetDoors(w, gaps))
 
   const floorPlan =
     planNodes.length > 0
       ? {
-          walls: [...resolvedWalls, ...partitions].map((w) => ({
+          walls: [...roomWalls, ...closets.flatMap(c => c.walls)].map((w) => ({
             x1: w.start.x,
             y1: w.start.y,
             x2: w.end.x,

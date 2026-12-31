@@ -9,7 +9,7 @@ import { type Aim, WallMagnifier, WallOffset, resizedEnds, shiftedEnds, slideTar
 import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
 import {
-  centeredOpening, closetCorners, closetEdges, closetFromDiagonal, closetWalls, exposedClosetRuns,
+  centeredOpening, closetCorners, closetEdges, closetFromDiagonal, closetWalls, closetSide, cutWallAtClosetDoors,
   fitClosetOpening, roomAt, rotate, roundFeet, slideClosetWall, type ClosetOpening, type ClosetRun, type MappedCloset, type Point,
 } from '@/lib/ops/restoration-plan-geometry'
 import { BAND_PIN_CLASS, type MoistureBand } from '@/lib/ops/restoration-moisture'
@@ -455,6 +455,12 @@ export function WallPlan({
       return c
     })
   if (activeCloset) visibleClosets.push(activeCloset)
+  const closetShapes = visibleClosets.map(c => {
+    const active = c === activeCloset
+    const shape = active && adjustCloset ? { ...c, opening: null } : c
+    return { id: c.id, active, ...closetWalls(shape, boundaryFor(c.areaId)) }
+  })
+  const closetGaps = closetShapes.flatMap(c => c.gap ? [c.gap] : [])
 
   function closetAt(x: number, y: number) {
     const slop = 4 / (scale * zoom)
@@ -466,17 +472,19 @@ export function WallPlan({
 
   function startOpeningDrag(c: MappedCloset, x: number, y: number) {
     const edges = closetEdges(c)
-    const hit = wallNear(edges, x, y, 20 / (scale * zoom))
+    const old = c.opening
+    // When the opening reaches a corner, its gold handle shares a point
+    // with the next wall. Let the handle win over that wall on a phone.
+    const edge = old && edges[old.side]
+    const handle = Math.min(11 / (scale * zoom), (old?.widthFt ?? 0) / 3)
+    const near = edge && projectOntoWall(edge, x, y)
+    const onHandle = old && near && near.distanceFt <= handle &&
+      (Math.abs(near.offsetFt - old.offsetFt) <= handle || Math.abs(near.offsetFt - old.offsetFt - old.widthFt) <= handle)
+    const hit = onHandle && edge ? { wall: edge, ...near } : wallNear(edges, x, y, 20 / (scale * zoom))
     if (!hit) return
     const side = Number(hit.wall.id)
     const at = hit.offsetFt
-    const run = exposedClosetRuns(c, boundaryFor(c.areaId)).find(r => r.side === side && at >= r.from && at <= r.to)
-    if (!run) {
-      onPlanError?.('Tap an exposed closet side. A shared room wall stays intact.')
-      return
-    }
-    const old = c.opening
-    const handle = Math.min(11 / (scale * zoom), (old?.widthFt ?? 0) / 3)
+    const run = closetSide(c, side)
     let part: 'start' | 'end' | 'middle' = 'middle'
     let opening = centeredOpening(run, old?.widthFt ?? 3, at)
     if (old && old.side === side && at >= old.offsetFt - handle && at <= old.offsetFt + old.widthFt + handle) {
@@ -989,12 +997,9 @@ export function WallPlan({
           </defs>
           <rect width="100%" height="100%" fill="url(#ft-grid)" />
 
-          {visibleClosets.map(c => {
-            const active = c === activeCloset
-            const { walls: partitions, gap } = closetWalls(active && adjustCloset ? { ...c, opening: null } : c, boundaryFor(c.areaId))
-            const handles = active && !adjustCloset && gap ? [gap.start, gap.end].map(p => toScreen(p.x, p.y)) : []
+          {closetShapes.map(({ id, active, walls: partitions }) => {
             return (
-              <g key={c.id} aria-label={active ? 'Closet preview' : 'Closet walls'}>
+              <g key={id} aria-label={active ? 'Closet preview' : 'Closet walls'}>
                 {partitions.map((wall, i) => {
                   const a = toScreen(wall.start.x, wall.start.y)
                   const b = toScreen(wall.end.x, wall.end.y)
@@ -1009,14 +1014,6 @@ export function WallPlan({
                   return <circle key={`join-${i}`} cx={p.left} cy={p.top} r={3.5}
                     className={active ? 'fill-teal-500' : 'fill-slate-700 dark:fill-slate-300'} />
                 })}
-                {handles.length === 2 ? (
-                  <g aria-label="Door opening handles">
-                    <line x1={handles[0].left} y1={handles[0].top} x2={handles[1].left} y2={handles[1].top}
-                      className="stroke-amber-500" strokeDasharray="3 4" strokeWidth={2} />
-                    {handles.map((p, i) => <circle key={i} cx={p.left} cy={p.top} r={7} strokeWidth={2}
-                      className="fill-amber-500 stroke-white" />)}
-                  </g>
-                ) : null}
               </g>
             )
           })}
@@ -1033,27 +1030,40 @@ export function WallPlan({
               strokeDasharray="6 3"
             />
           ) : null}
-          {resolved.filter((wall) => !previewWallIds.has(wall.id) && !inset?.trimmed.includes(wall.id)).map((wall) => {
-            const a = toScreen(wall.start.x, wall.start.y)
-            const b = toScreen(wall.end.x, wall.end.y)
-            return (
-              <line
-                key={wall.id}
-                x1={a.left}
-                y1={a.top}
-                x2={b.left}
-                y2={b.top}
-                strokeWidth={wall.isPartialHeight ? 4 : 7}
-                strokeLinecap="round"
-                strokeDasharray={wall.isPartialHeight ? '10 5' : undefined}
-                className={
-                  wall.id === attachWallId
-                    ? 'stroke-sky-500'
-                    : wall.id === activeWallId && canSelectWall
+          {resolved.filter((wall) => !previewWallIds.has(wall.id) && !inset?.trimmed.includes(wall.id)).flatMap((wall) =>
+            cutWallAtClosetDoors(wall, closetGaps).map(({ start, end }, i) => {
+              const a = toScreen(start.x, start.y)
+              const b = toScreen(end.x, end.y)
+              return (
+                <line
+                  key={wall.id + '-' + i}
+                  x1={a.left}
+                  y1={a.top}
+                  x2={b.left}
+                  y2={b.top}
+                  strokeWidth={wall.isPartialHeight ? 4 : 7}
+                  strokeLinecap={start === wall.start && end === wall.end ? 'round' : 'butt'}
+                  strokeDasharray={wall.isPartialHeight ? '10 5' : undefined}
+                  className={
+                    wall.id === attachWallId
                       ? 'stroke-sky-500'
-                      : 'stroke-slate-700 dark:stroke-slate-300'
-                }
-              />
+                      : wall.id === activeWallId && canSelectWall
+                        ? 'stroke-sky-500'
+                        : 'stroke-slate-700 dark:stroke-slate-300'
+                  }
+                />
+              )
+            }))}
+          {closetShapes.map(({ id, active, gap }) => {
+            if (!active || !gap) return null
+            const handles = [gap.start, gap.end].map(p => toScreen(p.x, p.y))
+            return (
+              <g key={id} aria-label="Door opening handles">
+                <line x1={handles[0].left} y1={handles[0].top} x2={handles[1].left} y2={handles[1].top}
+                  className="stroke-amber-500" strokeDasharray="3 4" strokeWidth={2} />
+                {handles.map((p, i) => <circle key={i} cx={p.left} cy={p.top} r={7} strokeWidth={2}
+                  className="fill-amber-500 stroke-white" />)}
+              </g>
             )
           })}
 

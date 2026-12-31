@@ -230,6 +230,23 @@ it('previews an automatic opening on an existing closet without saving on touch'
   expect(onPlanEdit).not.toHaveBeenCalled()
 })
 
+it('moves a closet opening onto a shared wall on touch without saving the draft', () => {
+  const onPlanEdit = vi.fn(), onClosetDraft = vi.fn(), onPlanError = vi.fn()
+  const closetDraft = { id: 'c', areaId: 'a', x: 2, y: 0, width: 6.5, depth: 2.5, angle: 0,
+    opening: { side: 2, widthFt: 3, offsetFt: 1.75 } }
+  renderPlan({ tool: 'closet', onPlanEdit, onClosetDraft, onPlanError, closetDraft, adjustCloset: false,
+    walls: [{ ...WALLS[0], areaId: 'a' }], openings: [] })
+  const canvas = screen.getByLabelText('Floor plan canvas')
+  const scale = 600 / 28
+  pointer(canvas, 'pointerdown', 9.25 * scale, 4 * scale, 'touch')
+  pointer(canvas, 'pointerup', 9.25 * scale, 4 * scale, 'touch')
+  expect(onPlanError).not.toHaveBeenCalled()
+  expect(onClosetDraft).toHaveBeenCalledWith({ ...closetDraft, opening: {
+    side: 0, widthFt: 3, offsetFt: 1.75,
+  } })
+  expect(onPlanEdit).not.toHaveBeenCalled()
+})
+
 describe('off-map equipment', () => {
   const fan = {
     kind: 'equipment' as const,

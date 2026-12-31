@@ -9,6 +9,7 @@ import {
 import {
   measureOutline,
   closetWalls,
+  cutWallAtClosetDoors,
   fitClosetOpening,
   centeredOpening,
   slideClosetWall,
@@ -196,31 +197,76 @@ it('centers the door opposite a shared wall, including when that wall has a pivo
   expect(closetWalls(closet, leftWall).gap).toBeUndefined()
 })
 
-it('fits small, rotated and resized openings without cutting through a room wall', () => {
+it('keeps a chosen opening on its side through rotation, resize and contact with a room wall', () => {
   const small = { ...closet, width: 1, depth: 2, angle: Math.PI / 2 }
   const opening = fitClosetOpening(small, [])
   expect(opening).toEqual({ side: 1, offsetFt: 0.2, widthFt: 1.6 })
   const moved = fitClosetOpening({ ...closet, opening }, [
     { start: { x: 2.5, y: 0 }, end: { x: 2.5, y: 14 } },
   ])
-  expect(moved).toMatchObject({ side: 3, widthFt: 1.6 })
+  expect(moved).toEqual(opening)
+  expect(fitClosetOpening({ ...closet, depth: 1, opening }, [])).toEqual({
+    side: 1, widthFt: 1, offsetFt: 0,
+  })
   expect(centeredOpening({ side: 1, from: 1, to: 6 }, 4, 5)).toEqual({
     side: 1,
     offsetFt: 2,
     widthFt: 4,
   })
+})
+
+it('saves a bedroom-side door and cuts both copies of a shared wall across a pivot', () => {
   const initial = bedroom()
-  expect(() =>
-    applyPlanEdit(initial, {
-      type: 'closet',
-      areaId: 'bed',
-      closet: {
-        ...closet,
-        id: undefined,
-        opening: { side: 3, widthFt: 3, offsetFt: 1 },
-      },
-    }),
-  ).toThrow(/exposed/)
+  const opening = { side: 3, widthFt: 3, offsetFt: 1.75 }
+  const action = { type: 'closet' as const, areaId: 'bed', closet: { ...closet, id: undefined, opening } }
+  const plan = applyPlanEdit(initial, action)!
+  const saved = plan.areas[0].plan_closets[0]
+  expect(saved.opening).toEqual(opening)
+  expect(plan.walls).toEqual(initial.walls)
+  expect(plan.openings).toEqual(initial.openings)
+  expect(plan.areas[0]).toMatchObject({ floor_sqft: 202.5, plan_perimeter_ft: 57 })
+  const { gap, lengthFt } = closetWalls(saved, leftWall)
+  expect(lengthFt).toBe(11.5)
+  expect(gap).toEqual({ start: { x: 0, y: 9.25 }, end: { x: 0, y: 6.25 } })
+  const opposite = { start: { x: 0, y: 0 }, end: { x: 0, y: 13.5 } }
+  const cut = (wall: typeof opposite) => cutWallAtClosetDoors(wall, [gap!])
+  expect(leftWall.flatMap(cut)).toEqual([
+    { start: leftWall[0].start, end: gap!.start },
+    { start: gap!.end, end: leftWall[1].end },
+  ])
+  expect(cut(opposite)).toEqual([
+    { start: opposite.start, end: gap!.end },
+    { start: gap!.start, end: opposite.end },
+  ])
+  const crossing = { start: { x: -1, y: 7 }, end: { x: 1, y: 7 } }
+  expect(cut(crossing)).toEqual([crossing])
+  expect(() => applyPlanEdit(initial, { ...action, closet: {
+    ...action.closet, opening: { ...opening, offsetFt: 4 },
+  } })).toThrow(/fit/)
+})
+
+it('cuts multiple shared openings in order along an angled wall', () => {
+  const wall = { start: { x: 0, y: 0 }, end: { x: 6, y: 8 } }
+  const gaps = [6, 1].map(offsetFt => closetWalls({
+    ...closet, y: 0, width: 10, angle: Math.atan2(8, 6),
+    opening: { side: 0, offsetFt, widthFt: 2 },
+  }, [wall]).gap!)
+  const pieces = cutWallAtClosetDoors(wall, gaps)
+  expect(pieces).toHaveLength(3)
+  for (const [i, [from, to]] of [[0, 1], [3, 6], [8, 10]].entries()) {
+    expect(pieces[i].start.x).toBeCloseTo(from * 0.6)
+    expect(pieces[i].end.y).toBeCloseTo(to * 0.8)
+  }
+})
+
+it('subtracts only the new partition within a door spanning a partially shared side', () => {
+  const partial = { start: { x: 0, y: 8 }, end: { x: 0, y: 0 } }
+  const { gap, lengthFt } = closetWalls({
+    ...closet, opening: { side: 3, widthFt: 3, offsetFt: 1 },
+  }, [partial])
+  expect(gap).toEqual({ start: { x: 0, y: 10 }, end: { x: 0, y: 7 } })
+  expect(lengthFt).toBe(12.5)
+  expect(cutWallAtClosetDoors(partial, [gap!])).toEqual([{ start: gap!.end, end: partial.end }])
 })
 
 it('keeps a custom width and offset through the edit API and rejects invalid sides', () => {

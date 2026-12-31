@@ -359,8 +359,6 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
           planWalls(plan).filter((w) => w.areaId === area.id),
         )
         closet.opening ??= fitClosetOpening(closet, boundary)
-        if (!closet.opening)
-          throw new Error('Leave an exposed side for the closet doorway.')
         if (action.closet.id)
           Object.assign(required(list.find((c) => c.id === closet.id)), closet)
         else list.push(closet)

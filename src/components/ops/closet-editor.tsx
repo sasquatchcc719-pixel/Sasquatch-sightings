@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input'
 import {
   centeredOpening,
   closetWalls,
-  exposedClosetRuns,
   openingRun,
   roundFeet,
   type MappedCloset,
@@ -46,7 +45,7 @@ export function ClosetEditor({
     }
   }, [])
   const door = draft.opening
-  const run = openingRun(exposedClosetRuns(draft, boundary), door)
+  const run = openingRun(draft)
   const { lengthFt } = closetWalls(draft, boundary)
   return (
     <fieldset
@@ -88,11 +87,10 @@ export function ClosetEditor({
       ) : door && run ? (
         <>
           <p>
-            Drag the gold ends to resize the opening. Slide the middle to move
-            it or tap another exposed side.
+            Tap any wall, even a shared one. Drag the gold ends to resize or slide the middle to move.
           </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs">
+          <div className="grid grid-cols-[7rem_1fr] items-end gap-2">
+            <label className="min-w-0 text-xs">
               Opening width (ft)
               <Input
                 key={door.widthFt}
@@ -119,11 +117,11 @@ export function ClosetEditor({
                 }}
               />
             </label>
-            <label className="min-w-28 flex-1 text-xs">
+            <label className="min-w-0 text-xs">
               Position
               <input
                 type="range"
-                className="mt-1 block h-9 w-full accent-teal-600"
+                className="mt-1 block h-9 w-full min-w-0 accent-teal-600"
                 min={run.from}
                 max={roundFeet(run.to - door.widthFt)}
                 step={0.01}
@@ -143,7 +141,7 @@ export function ClosetEditor({
         </>
       ) : (
         <p role="alert">
-          Move or resize the closet to leave an exposed side for the door.
+          Tap a closet wall to place the door.
         </p>
       )}
       <div className="flex flex-wrap gap-2">
