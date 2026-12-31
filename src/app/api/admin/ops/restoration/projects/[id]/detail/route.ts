@@ -125,10 +125,10 @@ export async function GET(
       supabase
         .from('restoration_air_readings')
         .select(
-          'id, role, location, temp_f, rh_pct, taken_at, appointment_id, equipment_placement_id',
+          'id, role, location, reading_status, temp_f, rh_pct, taken_at, appointment_id, equipment_placement_id',
         )
         .eq('project_id', id)
-        .order('taken_at'),
+        .order('taken_at').order('created_at'),
       supabase
         .from('restoration_category_events')
         .select('id, water_category, effective_at, reason')

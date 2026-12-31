@@ -986,20 +986,14 @@ export function RestorationProjectDetail({
    * comes out on the last monitor, so the monitor count is the answer — and it
    * is only ever a starting number, because the box is editable.
    */
-  /** The most recent affected-area reading — the air a dehu is actually fed. */
-  const latestAffectedGpp = useMemo(() => {
-    const latest = (detail?.air_readings ?? [])
-      .filter(
-        (r) => r.role === 'affected' && r.temp_f != null && r.rh_pct != null,
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.taken_at).getTime() - new Date(a.taken_at).getTime(),
-      )[0]
-    return latest
-      ? grainsPerPound(Number(latest.temp_f), Number(latest.rh_pct))
-      : null
-  }, [detail?.air_readings])
+  const measuredAir = useMemo(
+    () => (detail?.air_readings ?? []).filter(r =>
+      r.appointment_id === activeVisitId && r.reading_status === 'measured'),
+    [detail?.air_readings, activeVisitId],
+  )
+  const latestAffected = measuredAir.findLast(r => r.role === 'affected')
+  const latestAffectedGpp = latestAffected?.temp_f != null && latestAffected.rh_pct != null
+    ? grainsPerPound(latestAffected.temp_f, latestAffected.rh_pct) : null
 
   // A null room overrides any inherited pin for this visit. Only the
   // position changes, so the rental and its billing dates stay intact.
@@ -2903,7 +2897,7 @@ export function RestorationProjectDetail({
                         (e) => e.code === selectedEquipment.catalog_code,
                       )?.label ?? selectedEquipment.catalog_code
                     }
-                    readings={detail.air_readings}
+                    readings={measuredAir}
                     busy={busy !== null}
                     roomAirGpp={latestAffectedGpp}
                     onClose={() => setSelectedEquipmentId(null)}
@@ -3920,15 +3914,10 @@ export function RestorationProjectDetail({
           <h2 className={`${SECTION_TITLE} mb-1`}>
             <Wind className={SECTION_ICON} /> Air readings
           </h2>
-          <p className="text-muted-foreground mb-3 text-sm">
-            Temperature and humidity in the chamber, outside, and out of the
-            dehu. Moisture meters say the material is wet; these say what the
-            air is doing.
-          </p>
           <AirReadingsCard
             readings={detail.air_readings}
             activeVisitId={activeVisitId}
-            activeVisitDate={activeVisitDate}
+            visitIds={detail.visits.filter(v => v.status !== 'cancelled').map(v => v.id)}
             visitLabel={
               activeVisit
                 ? `${activeVisit.visit_type === 'mitigation' ? 'Mitigation' : 'Monitor'} · ${new Date(
@@ -3940,7 +3929,7 @@ export function RestorationProjectDetail({
                   })}`
                 : 'No visit selected'
             }
-            busy={busy === 'air-reading'}
+            busy={busy !== null}
             onEdit={(readingId, patch) =>
               call(
                 `/api/admin/ops/restoration/air-readings/${readingId}`,

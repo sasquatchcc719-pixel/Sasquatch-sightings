@@ -114,6 +114,7 @@ export async function buildDryingReportData(
     supabase
       .from('restoration_air_readings')
       .select('role, location, temp_f, rh_pct, taken_at')
+      .eq('reading_status', 'measured')
       .eq('project_id', projectId)
       .order('taken_at'),
     supabase

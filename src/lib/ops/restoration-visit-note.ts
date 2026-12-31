@@ -59,6 +59,7 @@ export async function loadVisitFacts(
       supabase
         .from('restoration_air_readings')
         .select('role, temp_f, rh_pct')
+        .eq('reading_status', 'measured')
         .eq('appointment_id', params.appointmentId),
     ])
 

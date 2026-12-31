@@ -1,3 +1,4 @@
+import { airValues } from '@/lib/ops/restoration-air-values'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -12,7 +13,7 @@ import { createAdminClient } from '@/supabase/server'
 async function loadReading(supabase: ReturnType<typeof createAdminClient>, readingId: string) {
   const { data } = await supabase
     .from('restoration_air_readings')
-    .select('id, project_id')
+    .select('id, project_id, reading_status, temp_f, rh_pct')
     .eq('id', readingId)
     .maybeSingle()
   if (!data) return null
@@ -23,7 +24,7 @@ async function loadReading(supabase: ReturnType<typeof createAdminClient>, readi
     .eq('id', data.project_id)
     .maybeSingle()
 
-  return { reading: data, closed: Boolean(project?.closed_at) }
+  return { reading: data, closed: !project || Boolean(project.closed_at) }
 }
 
 export async function PATCH(
@@ -37,20 +38,6 @@ export async function PATCH(
     const body = await request.json()
 
     const patch: Record<string, unknown> = {}
-    if ('temp_f' in body) {
-      const tempF = Number(body.temp_f)
-      if (!Number.isFinite(tempF)) {
-        return NextResponse.json({ error: 'temperature must be a number' }, { status: 400 })
-      }
-      patch.temp_f = tempF
-    }
-    if ('rh_pct' in body) {
-      const rhPct = Number(body.rh_pct)
-      if (!Number.isFinite(rhPct) || rhPct < 0 || rhPct > 100) {
-        return NextResponse.json({ error: 'relative humidity must be 0-100' }, { status: 400 })
-      }
-      patch.rh_pct = rhPct
-    }
     if ('location' in body) {
       const location = String(body.location ?? '').trim()
       if (!location) {
@@ -58,21 +45,27 @@ export async function PATCH(
       }
       patch.location = location
     }
-    if (Object.keys(patch).length === 0) {
-      return NextResponse.json({ error: 'nothing to update' }, { status: 400 })
-    }
-
     const found = await loadReading(supabase, readingId)
     if (!found) return NextResponse.json({ error: 'reading_not_found' }, { status: 404 })
     if (found.closed) {
       return NextResponse.json({ error: 'project_is_closed' }, { status: 409 })
+    }
+    if ('reading_status' in body || 'temp_f' in body || 'rh_pct' in body) {
+      const values = airValues(body.reading_status === 'unavailable' ? body : { ...found.reading, ...body })
+      if (!values) {
+        return NextResponse.json({ error: 'Check the reading status, temperature and humidity.' }, { status: 400 })
+      }
+      Object.assign(patch, values)
+    }
+    if (!Object.keys(patch).length) {
+      return NextResponse.json({ error: 'nothing to update' }, { status: 400 })
     }
 
     const { data, error } = await supabase
       .from('restoration_air_readings')
       .update(patch)
       .eq('id', readingId)
-      .select('id, role, location, temp_f, rh_pct, taken_at')
+      .select('id, role, location, reading_status, temp_f, rh_pct, taken_at')
       .single()
 
     if (error) throw error

@@ -1,3 +1,4 @@
+import { airValues } from '@/lib/ops/restoration-air-values'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
@@ -36,7 +37,7 @@ export async function POST(
     const { data: visit } = appointmentId
       ? await supabase
           .from('ops_appointments')
-          .select('appointment_date, start_time')
+          .select('appointment_date, start_time, restoration_project_id')
           .eq('id', appointmentId)
           .maybeSingle()
       : { data: null }
@@ -75,16 +76,17 @@ export async function POST(
         )
       }
 
-      const tempF = body.temp_f == null ? null : Number(body.temp_f)
-      const rhPct = body.rh_pct == null ? null : Number(body.rh_pct)
-      if (tempF == null || rhPct == null || !Number.isFinite(tempF) || !Number.isFinite(rhPct)) {
-        return NextResponse.json(
-          { error: 'temperature and relative humidity are both required' },
-          { status: 400 },
-        )
+      if (!visit || visit.restoration_project_id !== id) {
+        return NextResponse.json({ error: 'Select a visit for this job.' }, { status: 400 })
       }
-      if (rhPct < 0 || rhPct > 100) {
-        return NextResponse.json({ error: 'relative humidity must be 0-100' }, { status: 400 })
+      const values = airValues(body)
+      if (!values) {
+        return NextResponse.json({ error: 'Check the reading status, temperature and humidity.' }, { status: 400 })
+      }
+      const { data: project } = await supabase.from('restoration_projects')
+        .select('id, closed_at').eq('id', id).maybeSingle()
+      if (!project || project.closed_at) {
+        return NextResponse.json({ error: 'This job is unavailable or closed.' }, { status: 409 })
       }
 
       const { data, error } = await supabase
@@ -96,12 +98,11 @@ export async function POST(
           equipment_placement_id: body.equipment_placement_id ?? null,
           // Kept for the human reading the report: "Basement", "Dehu by stairs".
           location: String(body.location ?? '').trim() || role,
-          temp_f: tempF,
-          rh_pct: rhPct,
+          ...values,
           taken_at: takenAt,
           note: body.note ?? null,
         })
-        .select('id, role, location, temp_f, rh_pct, taken_at')
+        .select('id, role, location, reading_status, temp_f, rh_pct, taken_at')
         .single()
       if (error) throw error
       return NextResponse.json({ reading: data })

@@ -1,11 +1,14 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { Loader2, Wind, X } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { readingsUpTo } from '@/lib/ops/restoration-visit-scope'
+import {
+  airValues,
+  type AirStatus,
+  type AirValues,
+} from '@/lib/ops/restoration-air-values'
 import {
   AIR_ROLES,
   grainsPerPound,
@@ -18,153 +21,172 @@ import {
   type Verdict,
 } from '@/lib/ops/restoration-psychrometry'
 
-export type AirReading = {
+export type AirReading = AirValues & {
   id: string
   appointment_id: string | null
   role: AirRole | null
   location: string
   equipment_placement_id: string | null
-  temp_f: number | null
-  rh_pct: number | null
   taken_at: string
 }
 
-const STATUS_CLASS: Record<Verdict['status'], string> = {
-  good: 'border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',
-  watch: 'border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-300',
-  problem: 'border-red-500/40 bg-red-500/5 text-red-700 dark:text-red-300',
-  unknown: 'border-border/60 text-muted-foreground',
+type Props = {
+  readings: AirReading[]
+  activeVisitId: string | null
+  visitIds: string[]
+  visitLabel: string
+  busy: boolean
+  onLog: (
+    reading: AirValues & { role: AirRole; location: string },
+  ) => Promise<boolean>
+  onEdit: (readingId: string, patch: AirValues) => Promise<unknown>
+  onRemove: (readingId: string) => Promise<unknown>
 }
 
-/**
- * Atmospheric readings, and what they mean.
- *
- * Moisture meters say the material is wet. These say whether the equipment is
- * doing anything about it — which is the half that goes missing when a job
- * stalls for four days and nobody can say why.
- */
-export function AirReadingsCard({
+const selectClass =
+  'border-input bg-background h-10 w-full min-w-0 rounded-md border px-1.5 text-sm'
+const chevron = (
+  <ChevronDown
+    aria-hidden
+    className="text-muted-foreground size-4 shrink-0 group-open:rotate-180"
+  />
+)
+const rowClass =
+  'flex min-h-11 cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 hover:bg-muted/40 [&::-webkit-details-marker]:hidden'
+
+function Condition({ label, value }: { label: string; value: Verdict }) {
+  const color =
+    value.status === 'good'
+      ? 'text-emerald-700 dark:text-emerald-300'
+      : value.status === 'neutral'
+        ? 'text-sky-700 dark:text-sky-300'
+        : 'text-muted-foreground'
+  return (
+    <details className="group">
+      <summary className={rowClass}>
+        <span className="flex-1">{label}</span>
+        <span className={`text-right font-medium tabular-nums ${color}`}>
+          {value.headline}
+        </span>
+        {chevron}
+      </summary>
+      <p className="text-muted-foreground px-2.5 pb-3 leading-relaxed">
+        {value.detail}
+      </p>
+    </details>
+  )
+}
+
+function toReading(row?: AirReading) {
+  return {
+    role: row?.role ?? null,
+    tempF: row?.temp_f ?? null,
+    rhPct: row?.rh_pct ?? null,
+    takenAt: row?.taken_at ?? '',
+  }
+}
+
+function Conditions({
   readings,
   activeVisitId,
-  activeVisitDate,
-  visitLabel,
+  visitIds,
+}: Pick<Props, 'readings' | 'activeVisitId' | 'visitIds'>) {
+  // The detail API orders by taken_at, then created_at for same-visit entries.
+  const current = new Map<string, AirReading>()
+  const history = new Map<string, AirReading>()
+  for (const row of readings) {
+    if (row.reading_status !== 'measured' || !row.appointment_id || !row.role)
+      continue
+    if (row.appointment_id === activeVisitId) current.set(row.role, row)
+    if (row.role === 'affected') history.set(row.appointment_id, row)
+  }
+  if (!activeVisitId || !current.size) return null
+  const affected = toReading(current.get('affected'))
+  const series = visitIds
+    .slice(0, visitIds.indexOf(activeVisitId) + 1)
+    .flatMap((id) => (history.has(id) ? [toReading(history.get(id))] : []))
+  const trend =
+    current.has('affected') && series.length > 1 ? trendVerdict(series) : null
+  return (
+    <section aria-label="Drying conditions">
+      <h3 className="mb-1.5 text-sm font-medium">Drying conditions</h3>
+      <div className="divide-border/60 divide-y rounded-lg border text-xs">
+        {trend && trend.status !== 'unknown' && (
+          <Condition label="Drying trend" value={trend} />
+        )}
+        <Condition
+          label="Grain depression"
+          value={dehumidifierVerdict(
+            affected,
+            toReading(current.get('dehu_outlet')),
+          )}
+        />
+        <Condition
+          label="Vs. unaffected"
+          value={dryGoalVerdict(affected, toReading(current.get('unaffected')))}
+        />
+        <Condition
+          label="Outdoor air"
+          value={ventilationNote(affected, toReading(current.get('outside')))}
+        />
+      </div>
+    </section>
+  )
+}
+
+function ReadingForm({
+  reading,
   busy,
   onLog,
   onEdit,
   onRemove,
-}: {
-  readings: AirReading[]
-  /** The visit being viewed. Readings are shown and judged per visit. */
-  activeVisitId: string | null
-  activeVisitDate: string | null
-  visitLabel: string
-  busy: boolean
-  /** Resolve to false when the reading did not save, so the numbers are kept. */
-  onLog: (reading: {
-    role: AirRole
-    location: string
-    temp_f: number
-    rh_pct: number
-  }) => Promise<boolean | void> | void
-  onEdit: (
-    readingId: string,
-    patch: { temp_f?: number; rh_pct?: number },
-  ) => void | Promise<unknown>
-  onRemove: (readingId: string) => void | Promise<unknown>
+}: Pick<Props, 'busy' | 'onLog' | 'onEdit' | 'onRemove'> & {
+  reading?: AirReading
 }) {
   const [role, setRole] = useState<AirRole>('affected')
   const [location, setLocation] = useState('')
-  const [tempF, setTempF] = useState('')
-  const [rhPct, setRhPct] = useState('')
-  const [failed, setFailed] = useState(false)
-
-  const previewGpp =
-    Number(tempF) && Number(rhPct) ? grainsPerPound(Number(tempF), Number(rhPct)) : null
-  const previewDew =
-    Number(tempF) && Number(rhPct) ? dewPointF(Number(tempF), Number(rhPct)) : null
-
-  /**
-   * This visit's readings, not the job's.
-   *
-   * The verdicts describe one moment: what the room held, what came out of the
-   * dehu, how that compared to the unaffected air. Mixing Tuesday's outlet with
-   * Saturday's room reading describes a machine and a room that never existed
-   * together, and reads as confidently as a true one.
-   */
-  const mine = useMemo(
-    () => readings.filter((r) => r.appointment_id === activeVisitId),
-    [readings, activeVisitId],
+  const [status, setStatus] = useState<AirStatus>(
+    reading?.reading_status ?? 'measured',
   )
-
-  const latestByRole = useMemo(() => {
-    const map = new Map<string, AirReading>()
-    for (const reading of [...mine].sort(
-      (a, b) => new Date(a.taken_at).getTime() - new Date(b.taken_at).getTime(),
-    )) {
-      if (reading.role) map.set(reading.role, reading)
-    }
-    return map
-  }, [mine])
-
-  const toReading = (r: AirReading | undefined) => ({
-    role: r?.role ?? null,
-    tempF: r?.temp_f == null ? null : Number(r.temp_f),
-    rhPct: r?.rh_pct == null ? null : Number(r.rh_pct),
-    takenAt: r?.taken_at ?? '',
+  const [temp, setTemp] = useState(String(reading?.temp_f ?? ''))
+  const [rh, setRh] = useState(String(reading?.rh_pct ?? ''))
+  const [failed, setFailed] = useState(false)
+  const gap = status === 'unavailable'
+  const values = airValues({
+    reading_status: status,
+    temp_f: gap ? null : temp,
+    rh_pct: gap ? null : rh,
   })
+  const gpp = values && !gap ? grainsPerPound(Number(temp), Number(rh)) : null
+  const dew = values && !gap ? dewPointF(Number(temp), Number(rh)) : null
 
-  // The air going into a dehu is the room air, so the affected-area reading is
-  // the intake. One reading, used twice, instead of asking for the same number
-  // under two names.
-  const verdicts: Verdict[] = [
-    dehumidifierVerdict(
-      toReading(latestByRole.get('affected')),
-      toReading(latestByRole.get('dehu_outlet')),
-    ),
-    // The goal is the unaffected air in the same building, never outside.
-    dryGoalVerdict(
-      toReading(latestByRole.get('affected')),
-      toReading(latestByRole.get('unaffected')),
-    ),
-    /**
-     * The trend spans visits — that is what a trend is — but only up to the day
-     * being viewed, and only once this visit has readings of its own.
-     *
-     * Without the second rule a visit with nothing logged showed a red warning
-     * about drying having stalled, directly beneath two cards correctly saying
-     * no readings had been taken. Nothing had happened yet; there was nothing
-     * to warn about.
-     */
-    mine.length > 0
-      ? trendVerdict(
-          readingsUpTo(readings, activeVisitDate).map((r) => ({
-              role: r.role,
-              tempF: r.temp_f == null ? null : Number(r.temp_f),
-              rhPct: r.rh_pct == null ? null : Number(r.rh_pct),
-              takenAt: r.taken_at,
-            })),
-        )
-      : null,
-    // Only when it actually says something: outside is worth acting on when it
-    // is markedly drier than the chamber, and silent otherwise.
-    ventilationNote(
-      toReading(latestByRole.get('affected')),
-      toReading(latestByRole.get('outside')),
-    ),
-  ].filter((v): v is Verdict => v != null)
-
-  const canLog = Number(tempF) > 0 && rhPct !== '' && Number(rhPct) >= 0 && Number(rhPct) <= 100
+  async function save() {
+    if (!values || busy) return
+    setFailed(false)
+    const ok = reading
+      ? await onEdit(reading.id, values)
+      : await onLog({ ...values, role, location: location.trim() })
+    if (!ok) return setFailed(true)
+    if (!reading) {
+      setTemp('')
+      setRh('')
+      setLocation('')
+      if (gap) setStatus('measured')
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="air-role">Where</Label>
+    <fieldset
+      disabled={busy}
+      className="grid min-w-0 grid-cols-2 items-end gap-2 text-xs @min-[480px]:grid-cols-4"
+    >
+      {!reading && (
+        <label className="grid min-w-0 gap-1">
+          Where
           <select
-            id="air-role"
-            className="border-input bg-background h-9 rounded-md border px-2 text-sm"
             value={role}
             onChange={(e) => setRole(e.target.value as AirRole)}
+            className={selectClass}
           >
             {AIR_ROLES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -172,181 +194,215 @@ export function AirReadingsCard({
               </option>
             ))}
           </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="air-temp">Temp °F</Label>
+        </label>
+      )}
+      <label
+        className={
+          reading ? 'col-span-2 grid min-w-0 gap-1' : 'grid min-w-0 gap-1'
+        }
+      >
+        Status
+        <select
+          aria-label={reading ? 'Edit status' : 'Status'}
+          className={selectClass}
+          value={status}
+          onChange={(e) => setStatus(e.target.value as AirStatus)}
+        >
+          <option value="measured">Measured</option>
+          <option value="unavailable">Unavailable</option>
+          <option value="test">Test</option>
+        </select>
+      </label>
+      {!reading && (
+        <label className="col-span-2 grid min-w-0 gap-1 @min-[480px]:row-start-2">
+          Label
           <Input
-            id="air-temp"
-            className="h-9 w-20 text-right"
-            type="number"
-            step="any"
-            inputMode="decimal"
-            value={tempF}
-            onChange={(e) => setTempF(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="air-rh">RH %</Label>
-          <Input
-            id="air-rh"
-            className="h-9 w-20 text-right"
-            type="number"
-            step="any"
-            inputMode="decimal"
-            value={rhPct}
-            onChange={(e) => setRhPct(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="air-location">Label</Label>
-          <Input
-            id="air-location"
-            className="h-9 w-36"
-            placeholder={AIR_ROLES.find((r) => r.value === role)?.hint ?? ''}
+            className="h-10"
+            placeholder="Optional location"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
           />
-        </div>
+        </label>
+      )}
+      {!gap && (
+        <>
+          <label className="grid min-w-0 gap-1">
+            Temp °F
+            <Input
+              aria-label={reading ? 'Edit temperature' : 'Temperature'}
+              className="h-10"
+              type="number"
+              step="any"
+              inputMode="decimal"
+              value={temp}
+              onChange={(e) => setTemp(e.target.value)}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1">
+            RH %
+            <Input
+              aria-label={reading ? 'Edit humidity' : 'Relative humidity'}
+              className="h-10"
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              inputMode="decimal"
+              value={rh}
+              onChange={(e) => setRh(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {status !== 'measured' && (
+        <p className="text-muted-foreground col-span-2">
+          {gap
+            ? reading?.temp_f != null
+              ? 'Saving clears both numbers for this entry.'
+              : 'Records a gap for this visit.'
+            : 'Test only. Excluded from comparisons, reports and generated notes.'}
+        </p>
+      )}
+      <div className="col-span-2 flex flex-wrap items-center gap-2">
+        {gpp != null && (
+          <span className="text-muted-foreground tabular-nums">
+            {gpp} GPP{dew != null && ` · Dew point ${dew}°F`}
+          </span>
+        )}
+        {reading && (
+          <Button
+            type="button"
+            className="text-destructive h-10"
+            variant="ghost"
+            size="sm"
+            onClick={() => void onRemove(reading.id)}
+          >
+            Remove
+          </Button>
+        )}
         <Button
-          className="h-9 bg-sky-600 text-white hover:bg-sky-500"
-          disabled={busy || !canLog}
-          onClick={async () => {
-            // Only clear the boxes once the reading is actually saved. Clearing
-            // regardless is how a failed log looks exactly like a successful
-            // one, and a reading Charles took in the field quietly disappears.
-            setFailed(false)
-            const saved = await onLog({
-              role,
-              location: location.trim(),
-              temp_f: Number(tempF),
-              rh_pct: Number(rhPct),
-            })
-            if (saved === false) {
-              setFailed(true)
-              return
-            }
-            setTempF('')
-            setRhPct('')
-            setLocation('')
-          }}
+          type="button"
+          disabled={!values}
+          onClick={() => void save()}
+          className="ml-auto h-10 bg-sky-600 text-white hover:bg-sky-500"
         >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Log'}
+          {reading ? 'Save' : 'Log'}
         </Button>
       </div>
-
-      {failed ? (
-        <p className="text-xs text-red-600 dark:text-red-400">
-          That reading did not save — your numbers are still here. Try again.
+      {failed && (
+        <p className="text-destructive col-span-2" role="alert">
+          Couldn’t save. Your entry is still here.
         </p>
-      ) : null}
+      )}
+    </fieldset>
+  )
+}
 
-      {/* The number the meter does not show you, before you commit the reading. */}
-      {previewGpp != null ? (
-        <p className="text-muted-foreground text-xs tabular-nums">
-          {previewGpp} GPP · dew point {previewDew}°F
-        </p>
-      ) : null}
-
-      <div className="flex flex-col gap-2">
-        {verdicts.map((verdict, index) => (
-          <div
-            key={index}
-            className={`rounded-md border px-3 py-2 text-xs ${STATUS_CLASS[verdict.status]}`}
+function LogForm(props: Props & { empty: boolean }) {
+  const [expanded, setExpanded] = useState(props.empty)
+  const open = props.empty || expanded
+  return (
+    <>
+      <div className="flex items-center justify-between gap-1">
+        <p className="text-muted-foreground text-xs">{props.visitLabel}</p>
+        {!props.empty && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1 px-2 text-xs"
+            aria-expanded={open}
+            onClick={() => setExpanded(!open)}
           >
-            <span className="font-medium">{verdict.headline}</span>
-            <span className="block opacity-80">{verdict.detail}</span>
-          </div>
-        ))}
+            {open ? (
+              'Hide form'
+            ) : (
+              <>
+                <Plus className="size-3.5" /> Add reading
+              </>
+            )}
+          </Button>
+        )}
       </div>
+      <div hidden={!open}>
+        <ReadingForm {...props} />
+      </div>
+    </>
+  )
+}
 
-      <p className="text-muted-foreground text-xs">{visitLabel}</p>
-
+export function AirReadingsCard(props: Props) {
+  const { readings, activeVisitId } = props
+  if (!activeVisitId)
+    return (
+      <p className="text-muted-foreground text-sm">
+        Select a visit to log air readings.
+      </p>
+    )
+  const mine = readings
+    .filter((r) => r.appointment_id === activeVisitId)
+    .reverse()
+  return (
+    <div key={activeVisitId} className="@container flex min-w-0 flex-col gap-2">
+      <LogForm {...props} empty={!mine.length} />
+      <Conditions {...props} />
       {mine.length > 0 ? (
-        <div className="border-border/60 max-h-56 overflow-y-auto rounded-md border text-xs">
-          {[...mine]
-            .sort((a, b) => new Date(b.taken_at).getTime() - new Date(a.taken_at).getTime())
-            .map((reading) => {
-              const gpp =
-                reading.temp_f != null && reading.rh_pct != null
-                  ? grainsPerPound(Number(reading.temp_f), Number(reading.rh_pct))
-                  : null
-              return (
-                <div
-                  key={reading.id}
-                  className="border-border/60 flex items-center gap-2 border-t px-3 py-1.5 first:border-t-0"
-                >
-                  <Wind className="text-muted-foreground h-3 w-3 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {AIR_ROLES.find((r) => r.value === reading.role)?.label ?? reading.location}
-                    {reading.location &&
-                    reading.location !== reading.role &&
-                    reading.location !== ''
-                      ? ` · ${reading.location}`
-                      : ''}
+        <div className="divide-border/60 divide-y rounded-lg border text-xs">
+          {mine.map((r) => {
+            const label =
+              AIR_ROLES.find((option) => option.value === r.role)?.label ??
+              (r.role === 'dehu_intake' ? 'Dehu intake' : r.location)
+            const place =
+              r.location && r.location !== r.role && r.location !== label
+                ? r.location
+                : ''
+            const gpp =
+              r.temp_f != null && r.rh_pct != null
+                ? grainsPerPound(r.temp_f, r.rh_pct)
+                : null
+            return (
+              <details
+                className="group"
+                key={[r.id, r.reading_status, r.temp_f, r.rh_pct].join('/')}
+              >
+                <summary className={rowClass}>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="font-medium">{label}</span>
+                    {place && (
+                      <span className="text-muted-foreground"> · {place}</span>
+                    )}
+                    {r.reading_status !== 'unavailable' && (
+                      <span className="text-muted-foreground block tabular-nums">
+                        {r.temp_f}°F · {r.rh_pct}% RH
+                      </span>
+                    )}
                   </span>
-                  {/* Editable in place: a wrong temp or RH gives a confident
-                      wrong verdict about a machine or a room. */}
-                  <input
-                    className="w-10 bg-transparent text-right tabular-nums outline-none"
-                    type="number"
-                    step="any"
-                    aria-label="Temperature"
-                    defaultValue={reading.temp_f ?? ''}
-                    onBlur={(e) => {
-                      const tempF = Number(e.target.value)
-                      if (Number.isFinite(tempF) && tempF !== Number(reading.temp_f)) {
-                        void onEdit(reading.id, { temp_f: tempF })
-                      }
-                    }}
-                  />
-                  <span className="text-muted-foreground">°F</span>
-                  <input
-                    className="w-10 bg-transparent text-right tabular-nums outline-none"
-                    type="number"
-                    step="any"
-                    min={0}
-                    max={100}
-                    aria-label="Relative humidity"
-                    defaultValue={reading.rh_pct ?? ''}
-                    onBlur={(e) => {
-                      const rhPct = Number(e.target.value)
-                      if (
-                        Number.isFinite(rhPct) &&
-                        rhPct >= 0 &&
-                        rhPct <= 100 &&
-                        rhPct !== Number(reading.rh_pct)
-                      ) {
-                        void onEdit(reading.id, { rh_pct: rhPct })
-                      }
-                    }}
-                  />
-                  <span className="text-muted-foreground">%</span>
-                  <span className="w-16 text-right tabular-nums">
-                    {gpp != null ? `${gpp} GPP` : ''}
+                  {r.reading_status === 'test' && (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      Test
+                    </span>
+                  )}
+                  <span className="tabular-nums">
+                    {r.reading_status === 'unavailable'
+                      ? 'Unavailable'
+                      : gpp != null
+                        ? `${gpp} GPP`
+                        : '—'}
                   </span>
-                  <button
-                    type="button"
-                    aria-label="Remove this reading"
-                    onClick={() => void onRemove(reading.id)}
-                  >
-                    <X className="text-muted-foreground h-3 w-3" />
-                  </button>
+                  {chevron}
+                </summary>
+                <div className="bg-muted/20 px-2.5 py-3">
+                  <ReadingForm reading={r} {...props} />
                 </div>
-              )
-            })}
+              </details>
+            )
+          })}
         </div>
       ) : (
         <p className="text-muted-foreground text-xs">
-          Nothing logged on this visit yet.
+          No readings for this visit.
         </p>
       )}
-
-      {readings.length > mine.length ? (
-        <p className="text-muted-foreground text-xs">
-          {readings.length - mine.length} more from other visits — pick that visit
-          above to see or correct them.
-        </p>
-      ) : null}
     </div>
   )
 }

@@ -56,8 +56,8 @@ describe('dehumidifierVerdict', () => {
 
   it('gives the rating as a fact, not as a target to hit', () => {
     const v = dehumidifierVerdict(at(80, 60, 'affected'), at(90, 25, 'dehu_outlet'))
-    expect(v.detail).toMatch(/rated 28 GPP at 80°F and 60%/)
-    expect(v.detail).toMatch(/pulls less as the room dries out/)
+    expect(v.detail).toMatch(/rated at about 28 GPP at 80°F and 60%/)
+    expect(v.detail).toMatch(/vary with room conditions/)
     expect(v.detail).not.toMatch(/should be/i)
   })
 
@@ -80,7 +80,7 @@ describe('dehumidifierVerdict', () => {
   it('calls any positive depression good, however small', () => {
     const v = dehumidifierVerdict(at(74, 44, 'affected'), at(92, 24, 'dehu_outlet'))
     expect(v.status).toBe('good')
-    expect(v.headline).toBe('Pulling 1.3 GPP')
+    expect(v.headline).toBe('1.3 GPP')
   })
 
   it('says so when a reading is missing rather than guessing', () => {
@@ -90,38 +90,21 @@ describe('dehumidifierVerdict', () => {
   })
 })
 
-describe('dryGoalVerdict', () => {
-  it('measures the chamber against unaffected air in the same building', () => {
-    const v = dryGoalVerdict(at(75, 35, 'affected'), at(72, 40, 'unaffected'))
-    expect(v.status).toBe('good')
+describe('air comparisons', () => {
+  const room = at(72, 58, 'affected')
+  it('shows signed differences without treating the indoor comparison as an alarm', () => {
+    const other = at(72, 45, 'unaffected')
+    expect(dryGoalVerdict(room, other)).toMatchObject({status: 'neutral', headline: '+15.4 GPP'})
+    expect(dryGoalVerdict(other, room).headline).toBe('-15.4 GPP')
+    expect(dryGoalVerdict(room, at(null, null, 'unaffected')).status).toBe('unknown')
   })
 
-  it('asks for an unaffected reading rather than falling back to outside', () => {
-    // Outside swings with the weather. "Drier than outside" on a humid day is
-    // confident nonsense about a basement that is still soaking.
-    const v = dryGoalVerdict(at(80, 70, 'affected'), at(null, null, 'unaffected'))
-    expect(v.status).toBe('unknown')
-    expect(v.detail).toMatch(/unaffected/i)
-    expect(v.detail).toMatch(/outside air is not it/i)
-  })
-
-  it('says how far above the goal the chamber still is', () => {
-    const v = dryGoalVerdict(at(80, 70, 'affected'), at(70, 40, 'unaffected'))
-    expect(v.status).toBe('problem')
-    expect(v.headline).toMatch(/above the dry goal/)
-  })
-})
-
-describe('ventilationNote', () => {
-  it('speaks up when opening the building would beat the equipment', () => {
-    const note = ventilationNote(at(80, 70, 'affected'), at(50, 40, 'outside'))
-    expect(note).not.toBeNull()
-    expect(note!.headline).toMatch(/drier/)
-  })
-
-  it('stays quiet when outside is no help, which is most days', () => {
-    expect(ventilationNote(at(75, 40, 'affected'), at(72, 45, 'outside'))).toBeNull()
-    expect(ventilationNote(at(75, 40, 'affected'), at(null, null, 'outside'))).toBeNull()
+  it('compares outdoor air in either direction without advising ventilation', () => {
+    const outside = ventilationNote(room, at(40, 59, 'outside'))
+    expect(outside.headline).toBe('46.4 GPP drier')
+    expect(outside.detail).not.toMatch(/opening|window|equipment/i)
+    expect(ventilationNote(room, at(72, 59, 'outside')).headline).toMatch(/wetter/)
+    expect(ventilationNote(room, at(null,null,'outside')).status).toBe('unknown')
   })
 })
 
@@ -134,13 +117,13 @@ describe('trendVerdict', () => {
     expect(v.status).toBe('good')
   })
 
-  it('says plainly that the air is not drying, without blaming the gear', () => {
+  it('reports an increase without attributing a cause', () => {
     const v = trendVerdict([
       at(78, 60, 'affected', '2026-08-29T09:00:00-06:00'),
       at(78, 62, 'affected', '2026-08-31T09:00:00-06:00'),
     ])
-    expect(v.status).toBe('problem')
-    expect(v.detail).toMatch(/not drying out/i)
+    expect(v.status).toBe('neutral')
+    expect(v.headline).toMatch(/^↑ .* GPP/)
     // Charles's equipment is old and works. The reading is the finding; the
     // machine is not the accused.
     expect(v.detail).not.toMatch(/not working|broken|failing/i)
@@ -187,7 +170,7 @@ describe('the room air is the intake', () => {
     // is". The trade computes depression exactly this way.
     const v = dehumidifierVerdict(at(80, 60, 'affected'), at(90, 25, 'dehu_outlet'))
     expect(v.status).toBe('good')
-    expect(v.headline).toMatch(/Pulling/)
+    expect(v.headline).toMatch(/ GPP$/)
   })
 
   it('offers no verdict until both the room and the outlet are logged', () => {
