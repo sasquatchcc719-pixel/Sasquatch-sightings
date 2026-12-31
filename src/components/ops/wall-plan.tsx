@@ -228,6 +228,7 @@ export function WallPlan({
   if (tool !== 'move' && shift) setShift(null)
   /** Live pointers, so two fingers can be told from one. */
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const wallDown = useRef<Point | null>(null)
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null)
   const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
     null,
@@ -539,10 +540,8 @@ export function WallPlan({
         if (scale <= 0 || placing) return
         const rect = event.currentTarget.getBoundingClientRect()
 
-        // Track every finger, so two can be told from one.
-        pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-
-        if (tool === 'move' || tool === 'inset') {
+        if (tool === 'move' || tool === 'inset' || tool === 'wall') {
+          pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           try {
             event.currentTarget.setPointerCapture(event.pointerId)
           } catch {
@@ -550,6 +549,9 @@ export function WallPlan({
           }
           const points = [...pointersRef.current.values()]
           if (points.length === 2) {
+            // A second finger takes over even if the first started a wall.
+            setDraft(null)
+            setAim(null)
             pinchRef.current = {
               distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
               zoom,
@@ -558,6 +560,21 @@ export function WallPlan({
             }
             panStartRef.current = null
           } else if (points.length === 1) {
+            if (tool === 'wall') {
+              const finger = fingerAt(event)
+              // Decide once at touch-down. Crossing a wall while panning must
+              // never start a draft. Keep the hit area stable at every zoom.
+              const reach = (event.pointerType === 'touch' ? 12 : 10) / (scale * zoom)
+              const hit = wallNear(resolved, finger.x, finger.y, reach)
+              if (!resolved.length || hit) {
+                const point = drawPoint(liveNodes, resolved, finger.x, finger.y, reach)
+                const corner = findNodeNear(nodes, point.x, point.y, 0.012)
+                wallDown.current = { x: event.clientX, y: event.clientY }
+                setAim({ point, finger, snap: corner ? 'corner' : hit ? 'wall' : undefined })
+                setDraft({ x1: point.x, y1: point.y, x2: point.x, y2: point.y })
+                return
+              }
+            }
             panStartRef.current = {
               x: event.clientX,
               y: event.clientY,
@@ -606,23 +623,9 @@ export function WallPlan({
           setRoomDrag({ ids: loop, fromX: xFt, fromY: yFt, dx: 0, dy: 0 })
           return
         }
-
-        if (tool !== 'wall') return
-        const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
-        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt, snapReach(event.pointerType))
-        const snap = findNodeNear(nodes,x1,y1,.012) ? 'corner' : wallNear(resolved,x1,y1,.01) ? 'wall' : undefined
-        setAim({point:{x:x1,y:y1},finger:{x:xFt,y:yFt},snap})
-        // Capture the pointer, or the drag dies the moment it leaves this
-        // element — which is most drags, especially on a phone.
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId)
-        } catch {
-          // Capture is a nicety; the draft still works without it.
-        }
-        setDraft({ x1, y1, x2: x1, y2: y1 })
       }}
       onPointerMove={(event) => {
-        if (tool === 'move' || tool === 'inset') {
+        if (tool === 'move' || tool === 'inset' || tool === 'wall') {
           if (!pointersRef.current.has(event.pointerId)) return
           pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           const points = [...pointersRef.current.values()]
@@ -648,8 +651,8 @@ export function WallPlan({
               x: start.panX + (event.clientX - start.x),
               y: start.panY + (event.clientY - start.y),
             })
+            return
           }
-          return
         }
 
         if (doorDrag && closetDraft) {
@@ -693,7 +696,7 @@ export function WallPlan({
           return
         }
         if (!draft || tool !== 'wall') return
-        const down = pointersRef.current.get(event.pointerId)
+        const down = wallDown.current
         if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) < TAP_SLOP_PX) {
           setAim(null)
           if (draft.x1 !== draft.x2 || draft.y1 !== draft.y2) setDraft({ ...draft, x2: draft.x1, y2: draft.y1 })

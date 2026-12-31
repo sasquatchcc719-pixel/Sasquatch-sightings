@@ -17,11 +17,10 @@
 
   .full:has(
     [data-plan-menu],
-    [data-plan-context] > :not([data-plan-saving]),
-    [data-plan-actions] > fieldset,
-    [data-plan-actions] > button
+    [data-plan-context] > :not(p),
+    [data-plan-actions] > fieldset:not([data-wall-offset])
   ) {
-    grid-template-columns: clamp(246px, 33vw, 288px) minmax(0, 1fr);
+    grid-template-columns: 246px minmax(0, 1fr);
   }
 
   .full > [aria-label='Floor plan canvas'] {
@@ -38,7 +37,7 @@
   }
 
   .bar > button {
-    height: 48px;
+    height: 42px;
     flex-direction: column;
     gap: 3px;
     font-size: 12px;
@@ -65,6 +64,72 @@
     max-height: none;
     overflow: visible;
     padding-inline: 0;
+  }
+
+  /* Feedback must never change the map scale or consume space in the rail. */
+  .panel [data-plan-context] > p {
+    position: absolute;
+    z-index: 30;
+    left: 55%;
+    bottom: calc(env(safe-area-inset-bottom) + 8px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 48%;
+    margin: 0;
+    border-radius: 8px;
+    padding: 6px 10px;
+    background: var(--background);
+    font-size: 12px;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+  }
+
+  .panel [data-plan-context] > p[role] ~ p:not([role]) {
+    display: none;
+  }
+
+  .panel [data-plan-context] > p[role='status']:not([data-plan-saving]) {
+    animation: dismiss 200ms ease 2.5s forwards;
+  }
+
+  @keyframes dismiss {
+    to {
+      opacity: 0;
+    }
+  }
+
+  .panel [data-plan-actions] > button {
+    height: auto;
+    padding: 6px 2px;
+    font-size: 12px;
+  }
+
+  .panel [data-plan-actions] > fieldset[data-wall-offset] {
+    padding: 2px;
+    text-align: center;
+  }
+
+  .panel [data-wall-offset] > div:first-child {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .panel [data-wall-offset] [data-wall-help] {
+    display: none;
+  }
+
+  .panel [data-wall-offset] > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel [data-wall-offset] input {
+    grid-area: 1 / 1 / 2 / -1;
+    width: 100%;
+  }
+
+  .panel [data-wall-offset] button {
+    width: 100%;
   }
 
   .panel [data-plan-actions] > fieldset {

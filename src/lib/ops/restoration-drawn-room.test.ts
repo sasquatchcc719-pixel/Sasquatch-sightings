@@ -49,6 +49,8 @@ it('squares a new drawing on either axis and keeps short returns', () => {
   const walls = resolveWalls(p.nodes, planWalls(p))
   expect(drawPoint(p.nodes, walls, 6.5, 0.15, 0.7)).toEqual({ x: 7, y: 0 })
   expect(drawPoint(p.nodes, walls, 6.25, 0, 0.7)).toEqual({ x: 6.25, y: 0 })
+  // Zooming out widens the wall hit area, but must preserve a nine-inch return.
+  expect(drawPoint(p.nodes, walls, 6.25, 0, 1.2)).toEqual({ x: 6.25, y: 0 })
   expect(squareEnd(walls, { x: 7, y: 0 }, { x: 7.15, y: 0.75 }, 0.7)).toEqual({
     x: 7,
     y: 0.75,

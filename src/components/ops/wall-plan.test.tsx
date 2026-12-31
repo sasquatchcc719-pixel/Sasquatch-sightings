@@ -548,6 +548,40 @@ describe('closed outlines in the Wall tool', () => {
 })
 
 describe('Wall tool angle controls', () => {
+  it.each(['90° snap', 'Free angle'])('pans from open space across walls in %s and draws from the moved wall', angle => {
+    const onDrawWall = vi.fn()
+    renderPlan({ tool: 'wall', onDrawWall, openings: [] })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    fireEvent.click(screen.getByRole('button', { name: angle }))
+    pointer(canvas, 'pointerdown', 260, 220, 'touch')
+    pointer(canvas, 'pointermove', 300, 105, 'touch')
+    pointer(canvas, 'pointermove', 300, 170, 'touch')
+    expect(screen.queryByLabelText('Wall magnifier')).toBeNull()
+    pointer(canvas, 'pointerup', 300, 170, 'touch')
+    expect(onDrawWall).not.toHaveBeenCalled()
+    pointer(canvas, 'pointerdown', 340, 62.5, 'touch')
+    pointer(canvas, 'pointermove', 340, 175, 'touch')
+    pointer(canvas, 'pointerup', 340, 175, 'touch')
+    expect(onDrawWall).toHaveBeenCalledWith({ x1: 10, y1: 0, x2: 10, y2: 6 })
+  })
+
+  it('allows a first wall on an empty plan, but never commits a pinch as a wall', () => {
+    const onDrawWall = vi.fn()
+    renderPlan({ tool: 'wall', nodes: [], walls: [], openings: [], onDrawWall })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    pointer(canvas, 'pointerdown', 150, 150, 'touch', 1)
+    pointer(canvas, 'pointermove', 225, 150, 'touch', 1)
+    pointer(canvas, 'pointerdown', 290, 150, 'touch', 2)
+    pointer(canvas, 'pointermove', 340, 150, 'touch', 2)
+    pointer(canvas, 'pointerup', 340, 150, 'touch', 2)
+    pointer(canvas, 'pointerup', 225, 150, 'touch', 1)
+    expect(onDrawWall).not.toHaveBeenCalled()
+    pointer(canvas, 'pointerdown', 150, 150, 'touch')
+    pointer(canvas, 'pointermove', 225, 150, 'touch')
+    pointer(canvas, 'pointerup', 225, 150, 'touch')
+    expect(onDrawWall).toHaveBeenCalledOnce()
+  })
+
   it('locks a wobbly touch drag to 90°, with explicit free drawing available', () => {
     const onDrawWall = vi.fn()
     renderPlan({ tool: 'wall', onDrawWall, openings: [] })
@@ -575,7 +609,13 @@ describe('precision wall editing', () => {
     renderPlan({ tool: 'wall', onDrawWall, openings: [] })
     const canvas = screen.getByLabelText('Floor plan canvas')
     fireEvent.click(screen.getByRole('button', { name: 'Free angle' }))
-    pointer(canvas, 'pointerdown', 200, 250, 'touch')
+    pointer(canvas, 'pointerdown', 300, 112.5, 'touch')
+    for (const y of [300, 180, 150, 95]) {
+      pointer(canvas, 'pointermove', 220, y, 'touch')
+      const lens = screen.getByLabelText('Wall magnifier')
+      expect(parseFloat(lens.style.left)).toBeCloseTo(220)
+      expect(parseFloat(lens.style.top)).toBeCloseTo(Math.max(60, y - 110))
+    }
     pointer(canvas, 'pointermove', 125, 123, 'touch')
     expect(screen.getByLabelText('Wall magnifier')).toBeTruthy()
     expect(screen.getByLabelText('Snap to corner')).toBeTruthy()

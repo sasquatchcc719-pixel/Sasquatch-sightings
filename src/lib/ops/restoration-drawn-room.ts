@@ -39,7 +39,7 @@ export function drawPoint(
   // Give endpoints a wider touch target, capped below a nine-inch return.
   const hit = wallNear(walls, x, y, reach)
   if (reach > 0.4) {
-    const corner = findNodeNear(nodes, x, y, reach)
+    const corner = findNodeNear(nodes, x, y, Math.min(0.7, reach))
     if (corner) return { x: corner.x, y: corner.y }
   }
   if (!hit)

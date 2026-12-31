@@ -110,6 +110,7 @@ export function WallOffset({
   }
   return (
     <fieldset
+      data-wall-offset
       disabled={saving}
       className="mb-1 min-w-0 shrink-0 rounded-lg border border-sky-500/40 p-1.5"
     >
@@ -117,9 +118,13 @@ export function WallOffset({
         <span>{formatFeetInches(wall.lengthFt)} wall</span>
         {move && (
           <span>
-            {offset == null
-              ? 'Drag center or enter inches'
-              : 'Moved ' + formatFeetInches(Math.abs(offset))}
+            {offset == null ? (
+              <>
+                <span data-wall-help>Drag center or enter </span>inches
+              </>
+            ) : (
+              'Moved ' + formatFeetInches(Math.abs(offset))
+            )}
           </span>
         )}
       </div>
@@ -193,15 +198,10 @@ export function WallMagnifier({
   const radius = Math.min(55, width / 5, height / 4)
   const clamp = (v: number, max: number) =>
     Math.max(radius + 5, Math.min(max - radius - 5, v))
-  const offset = radius + 55
-  const above = finger.top > offset + radius
-  const below = height - finger.top > offset + radius
-  const left = clamp(
-    finger.left +
-      (above || below ? 0 : finger.left < width / 2 ? offset : -offset),
-    width,
-  )
-  const top = clamp(finger.top + (above ? -offset : below ? offset : 0), height)
+  // Slide along the top edge when space runs out. Never flip the lens
+  // under the thumb or switch sides halfway through a drag.
+  const left = clamp(finger.left, width)
+  const top = clamp(finger.top - radius - 55, height)
   const color = aim.snap ? '#34d399' : '#38bdf8'
   const line = (a: Point, b: Point, id: string, active = false) => (
     <line
