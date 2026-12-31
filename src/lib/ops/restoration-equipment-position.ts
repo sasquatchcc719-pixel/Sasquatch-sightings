@@ -52,7 +52,7 @@ export function positionForVisit(
 
   const onThisVisit = mine.find((p) => p.appointment_id === visit.id)
   if (onThisVisit) {
-    return { areaId: onThisVisit.area_id ?? null, x: onThisVisit.map_x, y: onThisVisit.map_y, movedOnThisVisit: true }
+    return { areaId: onThisVisit.area_id ?? null, x: onThisVisit.map_x, y: onThisVisit.map_y, movedAt: onThisVisit.moved_at, movedOnThisVisit: true }
   }
 
   if (visit.appointment_date) {
@@ -60,7 +60,7 @@ export function positionForVisit(
       .filter((p) => (p.visit_date ?? '') !== '' && p.visit_date! <= visit.appointment_date!)
       .sort((a, b) => (b.visit_date ?? '').localeCompare(a.visit_date ?? ''))[0]
     if (earlier) {
-      return { areaId: earlier.area_id ?? null, x: earlier.map_x, y: earlier.map_y, movedOnThisVisit: false }
+      return { areaId: earlier.area_id ?? null, x: earlier.map_x, y: earlier.map_y, movedAt: earlier.moved_at, movedOnThisVisit: false }
     }
   }
 

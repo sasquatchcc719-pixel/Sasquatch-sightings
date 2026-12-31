@@ -16,6 +16,19 @@ const positions = [
 ]
 
 describe('positionForVisit', () => {
+  it('keeps a returned fan off the map and out of its old room until placed again', () => {
+    const unit = { ...fan, area_id: 'bedroom' }
+    const returned = {
+      ...positions[0], area_id: null, map_x: null, map_y: null,
+    }
+    const at = (id: string, appointment_date: string) =>
+      positionForVisit(unit, [returned], { id, appointment_date })
+    expect(at('mitigation', '2026-08-29')).toMatchObject({ areaId: 'bedroom', x: 4, y: 4 })
+    const tray = { areaId: null, x: null, y: null, movedAt: returned.moved_at }
+    expect(at('monitor-mon', '2026-08-31')).toMatchObject(tray)
+    expect(at('monitor-tue', '2026-09-01')).toMatchObject(tray)
+  })
+
   it('shows where it was first set down before anything moved it', () => {
     const at = positionForVisit(fan, positions, {
       id: 'mitigation',

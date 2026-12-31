@@ -52,6 +52,7 @@ export type PlanPin = {
   /** Two letters on an equipment pin, so a dehu reads differently to a fan. */
   glyph?: string
   roomName?: string
+  movedAt?: string
   /**
    * A dehumidifier is a box on the floor, not a point. Drawn square and larger
    * so the plan reads like the room does — you can see what is standing where.
@@ -181,7 +182,10 @@ export function WallPlan({
   const canvas = useRef<HTMLDivElement | null>(null)
   const [selectedUnit, setSelectedUnit] = useState<{ id: string; visitId?: string | null } | null>(null)
   const offMap = pinsActive && !armedPin && onMovePin
-    ? pins.filter(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null))
+    ? pins
+        .filter(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null))
+        // The first unit in each stack is the one dragged back onto the map.
+        .sort((a, b) => (b.movedAt ?? '').localeCompare(a.movedAt ?? ''))
     : []
   const placing = selectedUnit && selectedUnit.visitId === visitId
     ? offMap.find(pin => pin.id === selectedUnit.id)
@@ -1290,14 +1294,16 @@ export function WallPlan({
       {scale > 0 && pinEditor && selectedPinId ? (
         (() => {
           const pin = pins.find((p) => p.id === selectedPinId)
-          if (!pin || pin.xFt == null || pin.yFt == null) return null
+          if (!pin || pin.removed || pin.xFt == null || pin.yFt == null) return null
           const screen = toScreen(pin.xFt, pin.yFt)
+          const top = Math.max(8, Math.min(screen.top - 8, heightPx - 320))
           return (
             <div
-              className="absolute z-20 w-64 max-w-[calc(100%-1rem)]"
+              className="absolute z-20 w-64 max-w-[calc(100%-1rem)] touch-pan-y overflow-y-auto overscroll-contain"
               style={{
                 left: Math.min(Math.max(8, screen.left + 16), Math.max(8, width - 264)),
-                top: Math.max(8, screen.top - 8),
+                top,
+                maxHeight: `calc(100% - ${top + 8}px)`,
               }}
               onClick={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}

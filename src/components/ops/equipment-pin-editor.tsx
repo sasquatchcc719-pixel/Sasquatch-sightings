@@ -1,14 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { X } from 'lucide-react'
+import { Inbox, Power, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
-import {
-  grainsPerPound,
-  dehumidifierVerdict,
-} from '@/lib/ops/restoration-psychrometry'
+import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
 
 const ACTION_BUTTON = 'bg-sky-600 text-white hover:bg-sky-500'
 
@@ -41,36 +38,46 @@ export function isDehumidifier(catalogCode: string): boolean {
  * units he just read while he walks to a form elsewhere on the page is how
  * readings end up attached to the wrong one, or not entered at all.
  *
- * Every other piece of equipment gets the one thing worth doing at its pin:
- * pulling it, on the day it actually came out.
+ * Unassign changes only the visit position. Pull ends the rental.
  */
 export function EquipmentPinEditor({
   equipment,
+  visitLabel,
   label,
   readings,
   busy,
   roomAirGpp,
   onLogOutlet,
+  onUnassign,
   onPull,
   onClose,
 }: {
   equipment: PlacedEquipment
+  visitLabel: string
   label: string
   readings: PlacementReading[]
   busy: boolean
   /** The room air this unit is working on, for the depression figure. */
   roomAirGpp: number | null
-  onLogOutlet: (reading: { temp_f: number; rh_pct: number }) => void | Promise<unknown>
-  onPull: () => void | Promise<unknown>
+  onLogOutlet: (reading: {
+    temp_f: number
+    rh_pct: number
+  }) => void | Promise<unknown>
+  onUnassign?: () => Promise<boolean>
+  onPull?: () => Promise<boolean>
   onClose: () => void
 }) {
   const [outTemp, setOutTemp] = useState('')
   const [outRh, setOutRh] = useState('')
+  const [confirmPull, setConfirmPull] = useState(false)
+  const [error, setError] = useState('')
 
   const dehu = isDehumidifier(equipment.catalog_code)
 
   const outletGpp =
-    Number(outTemp) && Number(outRh) ? grainsPerPound(Number(outTemp), Number(outRh)) : null
+    Number(outTemp) && Number(outRh)
+      ? grainsPerPound(Number(outTemp), Number(outRh))
+      : null
   // The room air is the intake. Depression is what this unit took out of it.
   const depression =
     roomAirGpp != null && outletGpp != null
@@ -82,20 +89,65 @@ export function EquipmentPinEditor({
   // The last pair logged against THIS unit, so two dehus never get confused.
   const mine = readings
     .filter((r) => r.equipment_placement_id === equipment.id)
-    .sort((a, b) => new Date(b.taken_at).getTime() - new Date(a.taken_at).getTime())
+    .sort(
+      (a, b) => new Date(b.taken_at).getTime() - new Date(a.taken_at).getTime(),
+    )
   const lastOutlet = mine.find((r) => r.role === 'dehu_outlet')
 
   return (
-    <Card className="border-sky-400/60 bg-card w-64 p-3 shadow-lg dark:border-sky-500/50">
-      <div className="mb-2 flex items-start justify-between gap-2">
+    <Card className="bg-card w-full border-sky-400/60 p-2.5 shadow-lg dark:border-sky-500/50">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="min-w-0 text-sm font-medium">{label}</span>
-        <button type="button" aria-label="Close" onClick={onClose}>
+        <button
+          type="button"
+          aria-label="Close"
+          className="-m-2 p-2"
+          onClick={onClose}
+        >
           <X className="text-muted-foreground h-4 w-4" />
         </button>
       </div>
 
-      {dehu ? (
-        <div className="flex flex-col gap-2">
+      {confirmPull && onPull ? (
+        <div className="space-y-2">
+          <p className="text-sm">
+            Pull this unit on {visitLabel} and stop billing?
+          </p>
+          <p className="text-muted-foreground text-xs">
+            The days it ran stay on the invoice. To move it to the tray, cancel
+            and use Unassign.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              className="h-10"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setConfirmPull(false)
+                setError('')
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="h-10"
+              size="sm"
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                if (await onPull()) onClose()
+                else setError('Could not pull equipment. Try again.')
+              }}
+            >
+              Confirm pull
+            </Button>
+          </div>
+        </div>
+      ) : dehu ? (
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1">
             <span className="text-muted-foreground w-12 text-xs">Out</span>
             <Input
@@ -132,7 +184,10 @@ export function EquipmentPinEditor({
             className={ACTION_BUTTON}
             disabled={busy || !complete}
             onClick={async () => {
-              await onLogOutlet({ temp_f: Number(outTemp), rh_pct: Number(outRh) })
+              await onLogOutlet({
+                temp_f: Number(outTemp),
+                rh_pct: Number(outRh),
+              })
               setOutTemp('')
               setOutRh('')
               onClose()
@@ -140,12 +195,6 @@ export function EquipmentPinEditor({
           >
             Save reading
           </Button>
-
-          {lastOutlet ? (
-            <p className="text-muted-foreground border-t pt-2 text-xs">
-              Last out: {lastOutlet.temp_f}°F / {lastOutlet.rh_pct}%
-            </p>
-          ) : null}
         </div>
       ) : (
         <p className="text-muted-foreground text-xs">
@@ -153,18 +202,50 @@ export function EquipmentPinEditor({
         </p>
       )}
 
-      <Button
-        size="sm"
-        variant="ghost"
-        className="text-destructive mt-2 w-full text-xs"
-        disabled={busy}
-        onClick={async () => {
-          await onPull()
-          onClose()
-        }}
-      >
-        Pull this one
-      </Button>
+      {!confirmPull && onUnassign && onPull && (
+        <div className="mt-2 grid gap-1.5">
+          <Button
+            type="button"
+            aria-label="Unassign"
+            aria-description="Returns to the tray. Billing continues."
+            className={`${ACTION_BUTTON} h-12 flex-col gap-0 px-1`}
+            disabled={busy}
+            onClick={async () => {
+              if (await onUnassign()) onClose()
+              else setError('Could not unassign equipment. Try again.')
+            }}
+          >
+            <span className="flex items-center gap-1.5">
+              <Inbox /> Unassign
+            </span>
+            <span className="text-xs font-normal">
+              Back to tray · Billing continues
+            </span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="text-destructive h-10"
+            disabled={busy}
+            onClick={() => {
+              setError('')
+              setConfirmPull(true)
+            }}
+          >
+            <Power /> Pull equipment
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive mt-2 text-xs">
+          {error}
+        </p>
+      )}
+      {dehu && !confirmPull && lastOutlet && (
+        <p className="text-muted-foreground mt-2 border-t pt-2 text-xs">
+          Last out: {lastOutlet.temp_f}°F / {lastOutlet.rh_pct}%
+        </p>
+      )}
     </Card>
   )
 }

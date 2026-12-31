@@ -856,6 +856,7 @@ export function RestorationProjectDetail({
         kind: 'equipment',
         label: EQUIPMENT_CODES.find(e => e.code === placement.catalog_code)?.label ?? placement.catalog_code,
         roomName: at.areaId ? detail?.areas.find(a => a.id === at.areaId)?.name : undefined,
+        movedAt: at.movedAt,
         glyph: equipmentGlyph(placement.catalog_code),
         // Dehus are boxes on the floor; air movers are points.
         shape: placement.catalog_code.startsWith('DHM') ? 'box' : 'dot',
@@ -1008,6 +1009,17 @@ export function RestorationProjectDetail({
       ? grainsPerPound(Number(latest.temp_f), Number(latest.rh_pct))
       : null
   }, [detail?.air_readings])
+
+  // A null room overrides any inherited pin for this visit. Only the
+  // position changes, so the rental and its billing dates stay intact.
+  async function assignEquipmentRoom(placementId: string, areaId: string | null) {
+    const saved = await call(
+      `/api/admin/ops/restoration/equipment/${placementId}`,
+      { method: 'PUT', body: JSON.stringify({ appointment_id: activeVisitId, area_id: areaId }) },
+      `move-${placementId}`,
+    )
+    return Boolean(saved)
+  }
 
   const selectedEquipment = useMemo(
     () => detail?.equipment.find((e) => e.id === selectedEquipmentId) ?? null,
@@ -2714,7 +2726,7 @@ export function RestorationProjectDetail({
               openings={planData.openings}
               pins={planPins}
               visitId={activeVisitId}
-              positionSaving={busy?.startsWith('move-')}
+              positionSaving={busy?.startsWith('move-') || busy === 'pull-equipment'}
               tool={planTool}
               roomNames={roomNames}
               attachWallId={planTool === 'attach' ? attachWall?.wallId : undefined}
@@ -2738,30 +2750,36 @@ export function RestorationProjectDetail({
               pinEditor={
                 !['move', 'pin'].includes(planTool) ? null : selectedEquipment ? (
                   <EquipmentPinEditor
-                    key={selectedEquipment.id}
+                    key={`${activeVisitId}-${selectedEquipment.id}`}
                     equipment={selectedEquipment}
+                    visitLabel={activeVisitDate ? shortDate(activeVisitDate) : 'the selected visit'}
                     label={
                       EQUIPMENT_CODES.find(
                         (e) => e.code === selectedEquipment.catalog_code,
                       )?.label ?? selectedEquipment.catalog_code
                     }
                     readings={detail.air_readings}
-                    busy={busy === 'dehu-outlet'}
+                    busy={busy !== null}
                     roomAirGpp={latestAffectedGpp}
                     onClose={() => setSelectedEquipmentId(null)}
-                    onPull={async () => {
-                      await fetch(
+                    onUnassign={!activeVisitId || financiallyLocked ? undefined : async () => {
+                      const saved = await assignEquipmentRoom(selectedEquipment.id, null)
+                      if (saved) setArmedTool(null)
+                      return saved
+                    }}
+                    onPull={!activeVisitId || financiallyLocked ? undefined : async () => {
+                      const pulled = await call(
                         `/api/admin/ops/restoration/equipment/${selectedEquipment.id}`,
                         {
                           method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
                             removed_at: new Date().toISOString(),
                             appointment_id: activeVisitId,
                           }),
                         },
+                        'pull-equipment',
                       )
-                      await load()
+                      return Boolean(pulled)
                     }}
                     onLogOutlet={(reading) =>
                       // Against this unit and this visit, so two dehus on one
@@ -3590,13 +3608,7 @@ export function RestorationProjectDetail({
                                         <select aria-label={`Room for ${row.catalog_code} unit ${index + 1}`}
                                           className="border-input bg-background mr-auto h-8 max-w-full rounded-md border px-2"
                                           value={room ?? ''} disabled={!activeVisitId || busy !== null}
-                                          onChange={e => void call(
-                                            `/api/admin/ops/restoration/equipment/${placementId}`,
-                                            { method: 'PUT', body: JSON.stringify({
-                                              appointment_id: activeVisitId, area_id: e.target.value || null,
-                                            }) },
-                                            `assign-${placementId}`,
-                                          )}>
+                                          onChange={e => void assignEquipmentRoom(placementId, e.target.value || null)}>
                                           <option value="">Unassigned</option>
                                           {detail.areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                                         </select>

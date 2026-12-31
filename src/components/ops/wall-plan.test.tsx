@@ -246,6 +246,23 @@ describe('off-map equipment', () => {
     { ...fan, id: 'mapped', xFt: 5, yFt: 6 },
     { kind: 'reading', id: 'reading', label: 'Reading', xFt: null, yFt: null },
   ]
+  it('puts the most recently unassigned unit on top of its tray stack', () => {
+    const onMovePin = vi.fn()
+    renderPlan({
+      tool: 'move',
+      pins: [
+        ...pins,
+        { ...fan, id: 'returned', movedAt: '2026-12-30T12:30:00Z' },
+        { ...fan, id: 'older', movedAt: '2026-12-30T11:30:00Z' },
+      ],
+      onMovePin,
+    })
+    const stack = screen.getByRole('button', { name: 'Air mover, 4 left' })
+    pointer(stack, 'pointerdown', 560, 75)
+    pointer(stack, 'pointermove', 440, 230)
+    pointer(stack, 'pointerup', 300, 150)
+    expect(onMovePin).toHaveBeenCalledWith('returned', 10, 3)
+  })
   it('drags one existing unit at a time and never calls the add tool', () => {
     const onDropPin = vi.fn(),
       onMovePin = vi.fn()
