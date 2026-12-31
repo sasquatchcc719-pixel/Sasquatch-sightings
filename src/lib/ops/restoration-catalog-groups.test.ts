@@ -11,6 +11,7 @@ describe('groupForConcept', () => {
       'Drywall, trim & insulation',
     )
     expect(groupForConcept('BASE', 'Tear out baseboard')).toBe('Drywall, trim & insulation')
+    expect(groupForConcept('TRID', 'Trim - Detach')).toBe('Drywall, trim & insulation')
     expect(groupForConcept('INS', 'Tear out and bag wet insulation')).toBe(
       'Drywall, trim & insulation',
     )

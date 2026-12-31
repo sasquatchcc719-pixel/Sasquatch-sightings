@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { loadEnabledCatalog } from '@/lib/ops/restoration-line-entry'
-import { resolveVariant, type WaterCategory } from '@/lib/ops/restoration-catalog'
+import { needsTrimLength, resolveVariant, type WaterCategory } from '@/lib/ops/restoration-catalog'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -67,6 +67,9 @@ export async function POST(
       if (!hit) {
         rejected.push(String(line.concept_code))
         continue
+      }
+      if (needsTrimLength(hit.code, line)) {
+        return NextResponse.json({ error: 'Enter the total length of detached trim in linear feet.' }, { status: 400 })
       }
       const quantity = Number(line.quantity ?? 1)
       const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1

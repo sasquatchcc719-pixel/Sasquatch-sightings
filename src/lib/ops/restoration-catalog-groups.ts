@@ -54,6 +54,7 @@ export function groupForConcept(conceptCode: string, description: string): Catal
     code.startsWith('DRYW') ||
     code.startsWith('DRYN') ||
     code.startsWith('BASE') ||
+    code === 'TRID' ||
     code.startsWith('INS') ||
     code.startsWith('ACT') ||
     code.startsWith('CAB') ||

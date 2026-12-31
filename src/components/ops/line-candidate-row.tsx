@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { isTrimDetach } from '@/lib/ops/restoration-catalog'
 import { MapQuantityPicker } from './map-quantity-picker'
 import {
   roomQuantity,
@@ -61,10 +62,11 @@ export function LineCandidateRow({
   ) => void | Promise<void>
   onDismiss?: () => void
 }) {
-  const [manual, setManual] = useState(String(defaultQuantity ?? 1))
+  const trim = isTrimDetach(code)
+  const [manual, setManual] = useState(String(defaultQuantity ?? (trim ? '' : 1)))
   const [choice, setChoice] = useState(initialRoomIds)
   const ids =
-    !daily && rooms.length && choice === undefined && defaultQuantity == null
+    !trim && !daily && rooms.length && choice === undefined && defaultQuantity == null
       ? rooms.map((r) => r.id)
       : (choice ?? null)
   const quantity = ids ? String(roomQuantity(rooms, ids)) : manual
@@ -89,6 +91,7 @@ export function LineCandidateRow({
             {code}
           </code>{' '}
           {label}
+          {trim && !valid ? ' · Enter total LF' : ''}
         </span>
         <span className="text-muted-foreground mt-0.5 block text-xs tabular-nums">
           ${unitPrice.toFixed(2)} per {daily ? 'day' : unit}
@@ -151,7 +154,7 @@ export function LineCandidateRow({
           <Trash2 className="text-muted-foreground h-4 w-4" />
         </button>
       ) : null}
-      {!daily && (
+      {!daily && !trim && (
         <MapQuantityPicker
           label={label}
           rooms={rooms}

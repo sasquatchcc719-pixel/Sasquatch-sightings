@@ -4,6 +4,7 @@ import {
   isBillable,
   listConcepts,
   matchesRestorationCatalogSearch,
+  needsTrimLength,
   normalizeRestorationCatalogItem,
   resolveVariant,
   type RestorationCatalogItem,
@@ -123,6 +124,36 @@ describe('listConcepts', () => {
     expect(concepts).toHaveLength(1)
     expect(concepts[0].label).toBe('Water extraction from carpeted floor')
   })
+})
+
+it('rejects room perimeter and missing trim lengths on work and estimates', () => {
+  expect(needsTrimLength('TRID', { map_room_ids: ['bed'], quantity: 54 })).toBe(
+    true,
+  )
+  expect(needsTrimLength('TRIDA', { quantity: null })).toBe(true)
+  expect(needsTrimLength('TRID', { quantity: 14 })).toBe(false)
+  expect(needsTrimLength('BASE', { map_room_ids: ['bed'] })).toBe(false)
+})
+
+it('finds trim detach by casing aliases without confusing it with baseboard or demolition', () => {
+  for (const query of [
+    'casing',
+    'casings',
+    'door casing',
+    'detach door trim',
+    'window casing',
+    'casing detached',
+  ]) {
+    expect(
+      matchesRestorationCatalogSearch(query, ['Trim - Detach', 'TRIDA']),
+    ).toBe(true)
+    expect(
+      matchesRestorationCatalogSearch(query, ['Tear out baseboard', 'BASE']),
+    ).toBe(false)
+    expect(
+      matchesRestorationCatalogSearch(query, ['Tear out trim', 'TRI']),
+    ).toBe(false)
+  }
 })
 
 describe('emergency service variants', () => {

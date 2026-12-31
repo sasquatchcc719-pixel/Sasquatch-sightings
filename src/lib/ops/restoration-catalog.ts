@@ -38,6 +38,29 @@ export type LossContext = {
 export const EMERGENCY_SERVICE_CONCEPT_CODE = 'ESRVD'
 const EMERGENCY_SERVICE_CONCEPT_LABEL = 'Emergency service call'
 
+// Both prices use the measured length of individual pieces of trim.
+export function isTrimDetach(code: string | null | undefined) {
+  return code === 'TRID' || code === 'TRIDA'
+}
+
+export function needsTrimLength(
+  code: string,
+  line: {
+    map_room_ids?: string[] | null
+    quantity?: number | null
+    units?: number | null
+  },
+) {
+  if (!isTrimDetach(code)) return false
+  const feet = Number(line.quantity)
+  return (
+    line.map_room_ids != null ||
+    line.units != null ||
+    !Number.isFinite(feet) ||
+    feet <= 0
+  )
+}
+
 /**
  * Xactimate names the after-hours emergency call ESRV and the daytime call
  * ESRVD, so the usual trailing-A variant rule does not apply. Keep this repair
@@ -64,6 +87,8 @@ const searchTokens = (value: string): string[] =>
     .match(/[a-z0-9]+/g)
     ?.map((token) => {
       if (token === 'fee' || token === 'fees') return 'call'
+      if (token === 'casings') return 'casing'
+      if (token === 'detached' || token === 'detaching') return 'detach'
       if (token === 'hr' || token === 'hrs') return 'hours'
       return token
     }) ?? []
@@ -85,6 +110,10 @@ export function matchesRestorationCatalogSearch(
 
   const wanted = searchTokens(normalizedQuery)
   const available = new Set(searchTokens(values.join(' ')))
+  if (values.some(isTrimDetach)) {
+    for (const alias of ['door', 'window', 'casing', 'trim', 'detach'])
+      available.add(alias)
+  }
   return wanted.length > 0 && wanted.every((token) => available.has(token))
 }
 

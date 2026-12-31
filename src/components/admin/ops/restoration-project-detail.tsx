@@ -87,6 +87,7 @@ import {
 import { CustomerContact } from '@/components/ops/customer-contact'
 import { MapQuantityPicker, SavedQuantity } from '@/components/ops/map-quantity-picker'
 import { measuredRooms, roomQuantity, roomLabel, type RoomSelection } from '@/lib/ops/restoration-map-quantity'
+import { isTrimDetach } from '@/lib/ops/restoration-catalog'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits } from '@/lib/ops/restoration-daily-billing'
 import {
@@ -249,6 +250,7 @@ type Detail = {
   air_readings: AirReading[]
   estimate_lines: Array<RoomSelection & {
     id: string
+    restoration_catalog_code: string | null
     name_snapshot: string
     quantity: number
     units: number | null
@@ -1020,6 +1022,9 @@ export function RestorationProjectDetail({
   )
 
   function proposedWork(line: ParsedLine) {
+    if (isTrimDetach(line.code)) {
+      return { concept_code: line.conceptCode, quantity: line.quantity ?? 0, map_room_ids: null }
+    }
     const rooms = roomsFor(line.unit)
     const ids = line.map_room_ids !== undefined ? line.map_room_ids
       : !line.daily && line.quantity == null && rooms.length ? rooms.map(r => r.id) : null
@@ -1917,7 +1922,7 @@ export function RestorationProjectDetail({
                     >
                       <Trash2 className="text-muted-foreground h-4 w-4" />
                     </button>
-                    {line.units == null && !project.estimate_signed_at && !financiallyLocked && roomsFor(line.unit).length > 0 && (
+                    {line.units == null && !isTrimDetach(line.restoration_catalog_code) && !project.estimate_signed_at && !financiallyLocked && roomsFor(line.unit).length > 0 && (
                       <MapQuantityPicker saved label={line.name_snapshot} rooms={roomsFor(line.unit)}
                         unit={line.unit} ids={line.map_room_ids ?? null} disabled={busy !== null}
                         onChange={ids => void call(
@@ -3537,7 +3542,7 @@ export function RestorationProjectDetail({
                         )
                       }
                     />
-                    {roomsFor(line.pricing_unit_snapshot).length > 0 && (
+                    {!isTrimDetach(line.restoration_catalog_code) && roomsFor(line.pricing_unit_snapshot).length > 0 && (
                       <MapQuantityPicker saved label={line.name_snapshot} rooms={roomsFor(line.pricing_unit_snapshot)}
                         unit={line.pricing_unit_snapshot} ids={line.map_room_ids ?? null} disabled={busy !== null}
                         onChange={ids => void call(

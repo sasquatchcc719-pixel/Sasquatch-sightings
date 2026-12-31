@@ -8,6 +8,7 @@ import {
   type RestorationCatalogItem,
 } from '@/lib/ops/restoration-catalog'
 import { isDailyBilled } from '@/lib/ops/restoration-daily-billing'
+import { trimRequest } from '@/lib/ops/restoration-trim'
 
 /**
  * Speech / shorthand -> restoration line items.
@@ -113,18 +114,20 @@ export async function parseRestorationLines(
   if (items.length === 0)
     return { ok: false, error: 'restoration catalog is empty' }
 
-  if (isEmergencyCallRequest(transcript)) {
+  const trim = trimRequest(transcript)
+  if (trim || isEmergencyCallRequest(transcript)) {
     return resolveScan(items, params, {
       lines: [
         {
-          concept_id: EMERGENCY_SERVICE_CONCEPT_CODE,
+          concept_id: trim ? 'TRID' : EMERGENCY_SERVICE_CONCEPT_CODE,
           heard: transcript,
-          quantity: 1,
+          quantity: trim ? trim.quantity : 1,
           days: null,
           confident: true,
         },
       ],
       unmatched: [],
+      visitNote: trim?.visitNote ?? [],
     })
   }
 
@@ -148,6 +151,8 @@ export async function parseRestorationLines(
     '',
     'If a quantity is clearly stated ("four hundred square feet", "sixty feet of"),',
     'return it as a number. If not stated, return null. Never invent a quantity.',
+    'Door and window casing, casing legs and door trim removed intact or detached are Trim - Detach (TRID), not baseboard or door removal.',
+    'For TRID, include the length in heard. Use total linear feet, multiplying pieces by length once (two 7-foot legs = 14 LF). Return null for a count alone. Do not infer the header, demolition or disposal.',
     '',
     'Equipment is rented by the day. For equipment, the number spoken is HOW MANY',
     'units ("eight fans" is eight air movers), and it goes in "quantity". If they',
@@ -229,6 +234,14 @@ export async function parseRestorationLines(
     }
   }
 
+  // Check this line's own words, never a measurement for nearby work.
+  for (const entry of parsed.lines ?? []) {
+    if (entry.concept_id !== 'TRID') continue
+    const heard = entry.heard ?? ''
+    const measured = trimRequest(heard)
+    if (measured) entry.quantity = measured.quantity
+    else if (!/(?:foot|feet|ft|lf)\b|['′’]/i.test(heard)) entry.quantity = null
+  }
   return resolveScan(items, params, parsed)
 }
 

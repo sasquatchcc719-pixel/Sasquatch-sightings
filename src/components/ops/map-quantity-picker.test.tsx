@@ -22,6 +22,30 @@ const areas = [
   },
 ]
 const rooms = measuredRooms(areas, 'SF')
+it.each(['TRID', 'TRIDA'])(
+  'requires actual casing length for %s instead of defaulting to room perimeter',
+  async (code) => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    render(
+      <LineCandidateRow
+        code={code}
+        unit="LF"
+        label="Trim - Detach"
+        unitPrice={1.12}
+        rooms={measuredRooms(areas, 'LF')}
+        defaultQuantity={null}
+        onAdd={onAdd}
+      />,
+    )
+    expect(screen.getByRole('spinbutton')).toHaveValue(null)
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+    await user.type(screen.getByRole('spinbutton'), '14')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(onAdd).toHaveBeenCalledWith(14, undefined, null)
+  },
+)
+
 const base = {
   code: 'PAD',
   label: 'Remove pad',

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
 import { loadEnabledCatalog } from '@/lib/ops/restoration-line-entry'
-import { resolveVariant, type WaterCategory } from '@/lib/ops/restoration-catalog'
+import { needsTrimLength, resolveVariant, type WaterCategory } from '@/lib/ops/restoration-catalog'
 import { isDailyBilled } from '@/lib/ops/restoration-daily-billing'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -69,6 +69,9 @@ export async function POST(
       if (!hit) {
         rejected.push(String(line.concept_code))
         continue
+      }
+      if (needsTrimLength(hit.code, line)) {
+        return NextResponse.json({ error: 'Enter the total length of detached trim in linear feet.' }, { status: 400 })
       }
       // Equipment is rented by the day, so it carries the two numbers a person
       // actually says — how many, for how long — and the quantity is their
