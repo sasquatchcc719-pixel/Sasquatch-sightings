@@ -2849,6 +2849,12 @@ export function RestorationProjectDetail({
               fullScreen={fullPlan}
               planVersion={planData.version}
               onCancelInset={() => { setPlanTool('move'); setAttachMessage(null) }}
+              onReviewRoom={placingRoom || editingRoom || attachingRoom ? undefined : () => {
+                setToolsOpen(false)
+                setRoomsOpen(false)
+                setAttachMessage(null)
+                setPlanTool('wall')
+              }}
               closetDraft={closetDraft}
               adjustCloset={adjustCloset}
               automaticDoor={automaticDoor}

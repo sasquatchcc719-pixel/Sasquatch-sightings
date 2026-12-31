@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -20,6 +21,7 @@ import {
 
 type Props = {
   active: boolean
+  onReviewRoom?: () => void
   nodes: PlanNode[]
   walls: PlanWall[]
   roomNames?: Record<string, string>
@@ -29,6 +31,7 @@ type Props = {
 
 export function useDrawnRoom({
   active,
+  onReviewRoom,
   nodes,
   walls,
   roomNames,
@@ -37,14 +40,56 @@ export function useDrawnRoom({
 }: Props) {
   const [ignored, setIgnored] = useState<string[]>([])
   const [selected, setSelected] = useState('')
+  // A move or corner edit can close a room too. Check saved walls only,
+  // so passing over a corner during a drag never offers a temporary room.
+  const detect = !!onPlanEdit && (active || !!onReviewRoom)
   const rooms = useMemo(
-    () => (active ? drawnRooms(nodes, walls) : []),
-    [active, nodes, walls],
+    () => (detect ? drawnRooms(nodes, walls) : []),
+    [detect, nodes, walls],
   )
   const room =
     rooms.find((r) => r.key === selected) ??
     rooms.find((r) => !ignored.includes(r.key))
-  if (!active || !rooms.length || !onPlanEdit) return null
+  if (!rooms.length || !onPlanEdit) return null
+  const dismiss = () => {
+    if (room) setIgnored((old) => [...old, room.key])
+    setSelected('')
+  }
+  if (!active) {
+    if (!room || !onReviewRoom) return null
+    return {
+      notice: (
+        <div
+          className="absolute top-1.5 left-1.5 z-20 flex max-w-[calc(100%-7rem)] items-center rounded-lg border border-sky-400 bg-slate-950 text-xs text-white shadow"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="min-h-11 px-2 text-left"
+            disabled={saving}
+            onClick={() => {
+              setSelected(room.key)
+              onReviewRoom()
+            }}
+          >
+            <span role="status" className="block">Room detected · {room.floor_sqft} SF</span>
+            <span className="font-semibold text-sky-300">Name or link</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss room suggestion"
+            className="grid size-11 shrink-0 place-items-center border-l border-sky-400/40"
+            disabled={saving}
+            onClick={dismiss}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      ),
+    }
+  }
   const offMap = Object.entries(roomNames ?? {}).filter(
     ([id]) => !walls.some((w) => w.areaId === id),
   )
@@ -71,7 +116,7 @@ export function useDrawnRoom({
               ))}
             </select>
           ) : (
-            <span>Closed outline</span>
+            <span role="status">Room detected</span>
           )}
           <span className="tabular-nums">
             {room.floor_sqft} SF · {room.plan_perimeter_ft} LF
@@ -82,10 +127,7 @@ export function useDrawnRoom({
           room={room}
           offMap={offMap}
           save={onPlanEdit}
-          dismiss={() => {
-            setIgnored((old) => [...old, room.key])
-            setSelected('')
-          }}
+          dismiss={dismiss}
         />
       </fieldset>
     ) : (
@@ -161,7 +203,7 @@ function RoomChoice({
               </option>
             ))}
           </select>
-          <p>Updates map quantities. Keeps affected measurements.</p>
+          <p>Linked invoice quantities will update. Affected measurements stay as entered.</p>
         </>
       ) : (
         <div className="grid grid-cols-[1fr_6rem] gap-2">

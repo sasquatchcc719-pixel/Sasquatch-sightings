@@ -502,7 +502,32 @@ it('keeps the room label on the floor when a deep inset removes the center', () 
   expect(parseFloat(label.style.left)).toBeCloseTo(((4 + 2.5) * 600) / 28)
 })
 
-describe('closed outlines in the Wall tool', () => {
+describe('closed outlines', () => {
+  it.each(['move', 'resize', 'corner', 'pivot'] as const)('offers an existing angled outline in %s without changing the job', tool => {
+    // The bathroom wraps around the bedroom step and shares three walls.
+    const nodes = [[0,13.5],[0,10.5],[4,10.5],[4,0],[4.75,0],[15,3.5],[15,13.5],[-4.5,13.5],[-4.5,2.73]]
+      .map(([x,y], i) => ({ id: String(i), x, y }))
+    const walls = [[0,1],[2,1],[3,2],[3,4],[4,5],[5,6],[6,0],[0,7],[7,8],[3,8]].map(([a,b], i) => ({
+      ...WALLS[0], id: String(i), startNodeId: String(a), endNodeId: String(b), areaId: i < 7 ? 'bed' : null,
+    }))
+    const onPlanEdit = vi.fn()
+    const onReviewRoom = vi.fn()
+    const plan = { nodes, walls, tool, onPlanEdit, onReviewRoom, openings: [], pins: [], roomNames: { bed: 'Bedroom', bath: 'Bathroom' } }
+    const view = render(<WallPlan {...plan} walls={walls.slice(0, -1)} />)
+    expect(screen.queryByText('Name or link')).toBeNull()
+    view.rerender(<WallPlan {...plan} />)
+    expect(screen.getByText('Room detected · 91.15 SF')).toBeTruthy()
+    fireEvent.click(screen.getByText('Name or link'))
+    expect(onReviewRoom).toHaveBeenCalledOnce()
+    view.rerender(<WallPlan {...plan} tool="wall" />)
+    expect(screen.getByText('91.15 SF · 41.7 LF')).toBeTruthy()
+    fireEvent.click(screen.getByText('Link existing'))
+    fireEvent.change(screen.getByLabelText('Off-map room'), { target: { value: 'bath' } })
+    expect(onPlanEdit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Link room'))
+    expect(onPlanEdit).toHaveBeenCalledWith(expect.objectContaining({ type: 'finishRoom', areaId: 'bath' }))
+  })
+
   const nodes = [...NODES, { id: 'c', x: 20, y: 6 }, { id: 'd', x: 0, y: 6 }]
   const walls = nodes.map((node, i) => ({
     ...WALLS[0],
@@ -511,6 +536,18 @@ describe('closed outlines in the Wall tool', () => {
     endNodeId: nodes[(i + 1) % nodes.length].id,
   }))
   const props = { nodes, walls, tool: 'wall', openings: [], roomNames: { bath: 'Guest bath' } }
+
+  it('can dismiss the notice without losing the option to name the room later', () => {
+    const plan = { ...props, pins: [], onPlanEdit: vi.fn(), onReviewRoom: vi.fn() }
+    const view = render(<WallPlan {...plan} tool="move" />)
+    fireEvent.click(screen.getByLabelText('Dismiss room suggestion'))
+    view.rerender(<WallPlan {...plan} tool="resize" />)
+    expect(screen.queryByText('Name or link')).toBeNull()
+    view.rerender(<WallPlan {...plan} tool="wall" />)
+    fireEvent.click(screen.getByText('Use closed outline (1)'))
+    expect(screen.getByLabelText('Room name')).toBeTruthy()
+    expect(plan.onPlanEdit).not.toHaveBeenCalled()
+  })
 
   it('measures every side, keeps walls without saving a room, and can reopen to link', () => {
     const onPlanEdit = vi.fn()

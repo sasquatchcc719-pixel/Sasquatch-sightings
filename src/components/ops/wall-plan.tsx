@@ -82,6 +82,7 @@ type Props = {
   fullScreen?: boolean
   planVersion?: string
   onCancelInset?: () => void
+  onReviewRoom?: () => void
   closets?: MappedCloset[]
   closetDraft?: MappedCloset | null
   adjustCloset?: boolean
@@ -131,6 +132,7 @@ export function WallPlan({
   fullScreen = false,
   planVersion,
   onCancelInset,
+  onReviewRoom,
   closets = [],
   closetDraft,
   adjustCloset,
@@ -437,7 +439,12 @@ export function WallPlan({
   })
 
   const equipmentDrag = useEquipmentDrag(canvas, placeExisting, positionSaving, visitId)
-  const drawn = useDrawnRoom({ active: tool === 'wall', nodes, walls, roomNames, saving, onPlanEdit })
+  const drawn = useDrawnRoom({
+    active: tool === 'wall', nodes, walls, roomNames, saving, onPlanEdit,
+    onReviewRoom: canSelectWall || tool === 'corner' || tool === 'pivot' ? onReviewRoom : undefined,
+  })
+  const roomNotice = !nodeDrag && !shift && !roomDrag && !editingWallId && !pivotChoices.length &&
+    !placing && !equipmentDrag.preview && drawn?.notice
   const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
   const activeCloset = closetDrag?.preview ?? closetDraft
   const visibleClosets = closets.filter(c => c.id !== activeCloset?.id && !walls.some(w => w.areaId === c.areaId && previewWallIds.has(w.id)))
@@ -1130,7 +1137,8 @@ export function WallPlan({
       {aim && (draft || shift || nodeDrag) && (
         <WallMagnifier aim={aim} draft={draft} walls={resolved} width={width} height={heightPx} scale={scale * zoom} toScreen={toScreen} />
       )}
-      {tool === 'resize' && !nodeDrag && !roomDrag && (!activeWallId || shift?.moves === null) && (
+      {roomNotice}
+      {!roomNotice && tool === 'resize' && !nodeDrag && !roomDrag && (!activeWallId || shift?.moves === null) && (
         <span className="pointer-events-none absolute inset-x-1 top-1 z-20 text-center text-xs">
           <span className="rounded bg-slate-950/90 px-2 py-1 text-white">
             {shift?.moves === null ? resizeLimit : 'Drag a wall to resize. Tap it to adjust the ends.'}
