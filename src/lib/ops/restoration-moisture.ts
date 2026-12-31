@@ -30,31 +30,8 @@ export type MoistureBand = 'dry' | 'drying' | 'wet' | 'unknown'
 export const DRY_WITHIN = 2
 export const DRYING_WITHIN = 15
 
-/**
- * Where a material normally reads when it is dry.
- *
- * **Only the wood family has a number here, and it is Charles's**, given for
- * framing on this job: *"the baseline was 10% which I think is pretty common."*
- * Wood is also the one material a moisture meter reads in true percent moisture
- * content, so a 10 means the same thing on any meter he owns.
- *
- * Drywall, plaster, insulation, concrete and tile are deliberately absent. I had
- * put 10 against every one of them — Charles's wood number applied to materials
- * that do not read like wood — and he found it out the honest way:
- *
- *   > *"these goals seem to be far above what I've experienced in the past. I'm
- *   > having to dial in numbers that I don't think I've ever achieved in order
- *   > to meet your green level."*
- *
- * He is right. Gypsum and concrete are read on relative or reference scales that
- * differ by meter, so a number invented for them is not conservative or generous
- * — it is meaningless, and it was quietly setting a target he could not hit.
- *
- * A point with no standard reads grey and says so, which is true. The standard
- * belongs to the job anyway: the S500 sets it from unaffected material of the
- * same kind in the same building, which is a reading to take, not a constant to
- * look up.
- */
+/** Standards stored when a point is created. Keep display-only references
+ * separate so they are never reported as measured values. */
 export const DEFAULT_DRY_STANDARD: Record<string, number> = {
   Framing: 10,
   Subfloor: 10,
@@ -66,6 +43,15 @@ export const DEFAULT_DRY_STANDARD: Record<string, number> = {
 export function defaultDryStandard(material: string | null | undefined): number | null {
   if (!material) return null
   return DEFAULT_DRY_STANDARD[material] ?? null
+}
+
+/** The team's starting reference for drywall is 10 on the meter scale.
+ * A point's own standard always wins, including zero. */
+export function displayDryStandard(point: {
+  material: string | null
+  dry_standard: number | null
+}): number | null {
+  return point.dry_standard ?? (point.material === 'Drywall' ? 10 : defaultDryStandard(point.material))
 }
 
 /**

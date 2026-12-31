@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   moistureBand,
   defaultDryStandard,
+  displayDryStandard,
   DEFAULT_DRY_STANDARD,
 } from './restoration-moisture'
 
@@ -32,6 +33,18 @@ describe('moistureBand', () => {
   it('counts a reading below the standard as dry, not as an error', () => {
     expect(moistureBand(4, 10)).toBe('dry')
   })
+})
+
+it('colors drywall against 10 without claiming a measured standard', () => {
+  const point = { material: 'Drywall', dry_standard: null }
+  expect(defaultDryStandard(point.material)).toBeNull()
+  expect(displayDryStandard(point)).toBe(10)
+  expect([null, 12, 13, 25, 37, 47, 65, 100].map(value =>
+    moistureBand(value, displayDryStandard(point)),
+  )).toEqual(['unknown', 'dry', 'drying', 'drying', 'wet', 'wet', 'wet', 'wet'])
+  expect(displayDryStandard({ ...point, dry_standard: 0 })).toBe(0)
+  expect(displayDryStandard({ ...point, dry_standard: 30 })).toBe(30)
+  expect(displayDryStandard({ ...point, material: 'Concrete' })).toBeNull()
 })
 
 describe('defaultDryStandard', () => {

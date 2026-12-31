@@ -332,7 +332,7 @@ describe('off-map equipment', () => {
   })
   it('supports tap to position a room-assigned unit and canceling a selection', () => {
     const onMovePin = vi.fn()
-    renderPlan({ tool: 'pin', pins, onMovePin })
+    renderPlan({ tool: 'move', pins, onMovePin })
     const fan = screen.getByRole('button', { name: /Air mover.*Bedroom/ })
     fireEvent.click(fan)
     fireEvent.click(fan)
@@ -382,9 +382,34 @@ describe('off-map equipment', () => {
     })
     expect(onMovePin).not.toHaveBeenCalled()
   })
+  it('keeps equipment still and distinguishes panning from reading taps', () => {
+    const onDropPin = vi.fn()
+    const onPinClick = vi.fn()
+    renderPlan({
+      tool: 'pin',
+      pins: [...pins, { kind: 'reading', id: 'r', label: 'Drywall 1', xFt: 2, yFt: 3, band: 'wet', value: 65 }],
+      onMovePin: vi.fn(), onDropPin, onPinClick,
+    })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    expect(screen.queryByRole('group', { name: 'Equipment off map' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Air mover' })).toBeDisabled()
+    pointer(canvas, 'pointerdown', 100, 120, 'touch')
+    pointer(canvas, 'pointermove', 150, 120, 'touch')
+    pointer(canvas, 'pointerup', 150, 120, 'touch')
+    fireEvent.click(canvas, { clientX: 150, clientY: 120 })
+    expect(onDropPin).not.toHaveBeenCalled()
+    pointer(canvas, 'pointerdown', 100, 120, 'touch')
+    pointer(canvas, 'pointerup', 100, 120, 'touch')
+    fireEvent.click(canvas, { clientX: 100, clientY: 120 })
+    const point = screen.getByRole('button', { name: 'Drywall 1' })
+    expect(point).toHaveClass('bg-red-600')
+    fireEvent.click(point)
+    expect(onPinClick).toHaveBeenCalledTimes(1)
+    expect(onDropPin).toHaveBeenCalledTimes(1)
+  })
   it('stays out of the way when drawing walls or adding a new pin', () => {
     renderPlan({ tool: 'wall', pins, onMovePin: vi.fn() })
-    renderPlan({ tool: 'pin', pins, armedPin: fan, onMovePin: vi.fn() })
+    renderPlan({ tool: 'pin', pins, onMovePin: vi.fn() })
     expect(
       screen.queryByRole('group', { name: 'Equipment off map' }),
     ).toBeNull()

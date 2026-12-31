@@ -45,7 +45,7 @@ import {
  *  - wall    : drag to draw a wall; ends snap to nearby corners so rooms close
  *  - corner  : drag a corner to move it, with every attached wall following
  *  - door    : tap a wall to host a door on it (never in open floor)
- *  - pin     : drop equipment or a reading point
+ *  - pin     : log material readings
  */
 
 export type PlanPin = {
@@ -100,8 +100,6 @@ type Props = {
   roomPreview?: { corners: Array<{ x: number; y: number }>; wallIds: string[]; name: string }
   onAttachWall?: (wallId: string, offsetFt: number) => void
   tool: WallPlanTool
-  /** Set when the pin tool should drop something on the next tap. */
-  armedPin?: { kind: 'equipment' | 'reading'; label: string } | null
   selectedPinId?: string | null
   positionSaving?: boolean
   visitId?: string | null
@@ -150,7 +148,6 @@ export function WallPlan({
   roomPreview,
   onAttachWall,
   tool,
-  armedPin,
   selectedPinId,
   positionSaving = false,
   visitId,
@@ -185,10 +182,12 @@ export function WallPlan({
     fixed?: Point
     preview?: MappedCloset
   } | null>(null)
-  const pinsActive = tool === 'pin' || tool === 'move'
+  const readingMode = tool === 'pin'
+  const pinsActive = readingMode || tool === 'move'
+  const readingPan = useRef(false)
   const canvas = useRef<HTMLDivElement | null>(null)
   const [selectedUnit, setSelectedUnit] = useState<{ id: string; visitId?: string | null } | null>(null)
-  const offMap = pinsActive && !armedPin && onMovePin
+  const offMap = tool === 'move' && onMovePin
     ? pins
         .filter(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null))
         // The first unit in each stack is the one dragged back onto the map.
@@ -601,7 +600,7 @@ export function WallPlan({
       inert={saving}
       ref={canvas}
       className={`border-border/60 relative touch-none overflow-hidden rounded-lg border bg-slate-50 select-none dark:bg-slate-900 ${
-        ['wall', 'door', 'attach', 'closet', 'pivot', 'detach'].includes(tool) || armedPin || placing
+        ['wall', 'door', 'attach', 'closet', 'pivot', 'detach'].includes(tool) || readingMode || placing
           ? 'cursor-crosshair'
           : tool === 'resize'
             ? 'cursor-move'
@@ -622,7 +621,7 @@ export function WallPlan({
         if (scale <= 0 || placing) return
         const rect = event.currentTarget.getBoundingClientRect()
 
-        if (tool === 'move' || tool === 'inset' || tool === 'wall') {
+        if (tool === 'move' || tool === 'inset' || tool === 'wall' || readingMode) {
           pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           try {
             event.currentTarget.setPointerCapture(event.pointerId)
@@ -630,6 +629,7 @@ export function WallPlan({
             // Capture is a nicety.
           }
           const points = [...pointersRef.current.values()]
+          if (readingMode) readingPan.current = points.length > 1
           if (points.length === 2) {
             // A second finger takes over even if the first started a wall.
             setDraft(null)
@@ -714,7 +714,7 @@ export function WallPlan({
         }
       }}
       onPointerMove={(event) => {
-        if (tool === 'move' || tool === 'inset' || tool === 'wall') {
+        if (tool === 'move' || tool === 'inset' || tool === 'wall' || readingMode) {
           if (!pointersRef.current.has(event.pointerId)) return
           pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           const points = [...pointersRef.current.values()]
@@ -736,6 +736,10 @@ export function WallPlan({
 
           const start = panStartRef.current
           if (start) {
+            if (readingMode && !readingPan.current) {
+              if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP_SLOP_PX) return
+              readingPan.current = true
+            }
             setPan({
               x: start.panX + (event.clientX - start.x),
               y: start.panY + (event.clientY - start.y),
@@ -967,7 +971,7 @@ export function WallPlan({
           }
           return
         }
-        if (tool === 'pin' && armedPin && onDropPin) {
+        if (readingMode && !readingPan.current && onDropPin) {
           onDropPin({
             xFt: Math.round(xFt * 100) / 100,
             yFt: Math.round(yFt * 100) / 100,
@@ -1520,7 +1524,10 @@ export function WallPlan({
           const pin = pins.find((p) => p.id === selectedPinId)
           if (!pin || pin.removed || pin.xFt == null || pin.yFt == null) return null
           const screen = toScreen(pin.xFt, pin.yFt)
-          const top = Math.max(8, Math.min(screen.top - 8, heightPx - 320))
+          // Leave the lower half of a phone free for its numeric keyboard.
+          const top = pin.kind === 'reading'
+            ? Math.max(8, Math.min(screen.top - 170, heightPx / 2 - 180))
+            : Math.max(8, Math.min(screen.top - 8, heightPx - 320))
           return (
             <div
               className="absolute z-20 w-64 max-w-[calc(100%-1rem)] touch-pan-y overflow-y-auto overscroll-contain"
@@ -1543,14 +1550,15 @@ export function WallPlan({
             .filter((pin) => pin.xFt != null && pin.yFt != null && !pin.removed)
             .map((pin) => {
               const screen = toScreen(pin.xFt ?? 0, pin.yFt ?? 0)
-              const draggable = pin.kind === 'equipment' && Boolean(onMovePin)
+              const inactive = !pinsActive || placing || (readingMode && pin.kind === 'equipment')
+              const draggable = pin.kind === 'equipment' && Boolean(onMovePin) && !readingMode
               return (
                 <button
                   key={pin.id}
                   type="button"
                   title={draggable ? `${pin.label} — drag to move it` : pin.label}
                   aria-label={pin.label}
-                  disabled={!pinsActive || Boolean(placing) || (draggable && positionSaving)}
+                  disabled={Boolean(inactive) || (draggable && positionSaving)}
                   {...(draggable
                     ? equipmentDrag.handlers(pin)
                     : { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() })}
@@ -1570,8 +1578,8 @@ export function WallPlan({
                     pin.kind === 'equipment'
                       ? `bg-sky-600 ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`
                       : BAND_PIN_CLASS[pin.band ?? 'unknown']
-                  } ${!pinsActive || placing ? 'pointer-events-none' : ''}`}
-                  style={{ left: screen.left, top: screen.top, opacity: equipmentDrag.preview?.pin.id === pin.id ? 0 : 1 }}
+                  } ${inactive ? 'pointer-events-none' : ''} ${readingMode && pin.kind === 'equipment' ? 'opacity-40' : ''}`}
+                  style={{ left: screen.left, top: screen.top, opacity: equipmentDrag.preview?.pin.id === pin.id ? 0 : undefined }}
                 >
                   {pin.kind === 'equipment' ? (pin.glyph ?? '◈') : (pin.value ?? '?')}
                 </button>

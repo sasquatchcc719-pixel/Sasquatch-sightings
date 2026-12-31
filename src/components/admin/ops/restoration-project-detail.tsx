@@ -92,7 +92,8 @@ import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits, isMapEquipment, validEquipmentCount } from '@/lib/ops/restoration-daily-billing'
 import {
   moistureBand,
-  defaultDryStandard,
+  displayDryStandard,
+  BAND_PIN_CLASS,
   BAND_LABEL,
 } from '@/lib/ops/restoration-moisture'
 import { SignatureModal } from '@/components/admin/ops/signature-modal'
@@ -521,11 +522,13 @@ export function RestorationProjectDetail({
   }>({ nodes: [], walls: [], openings: [], areas: [], version: '', canUndo: false })
   const [airflowDensity, setAirflowDensity] = useState<AirflowDensity>('normal')
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
-  const [armedTool, setArmedTool] = useState<{
-    kind: 'equipment' | 'reading'
-    label: string
-    code?: string
-  } | null>(null)
+  const [draftPoint, setDraftPoint] = useState<ReadingPoint | null>(null)
+  const [mapMaterial, setMapMaterial] = useState('Drywall')
+
+  function closePoint() {
+    setDraftPoint(null)
+    setSelectedPointId(null)
+  }
 
   const [depositAmount, setDepositAmount] = useState('1000')
   const [finalPaymentAmount, setFinalPaymentAmount] = useState('')
@@ -865,10 +868,6 @@ export function RestorationProjectDetail({
       })
     }
     for (const point of detail?.reading_points ?? []) {
-      const history = [...point.restoration_readings].sort(
-        (a, b) =>
-          new Date(a.taken_at).getTime() - new Date(b.taken_at).getTime(),
-      )
       // What was read ON this visit. Nothing is carried forward: a day nobody
       // worked has no readings, and showing the previous day's numbers on it
       // makes a visit that has not happened look done.
@@ -885,17 +884,24 @@ export function RestorationProjectDetail({
         // reading rather than staying grey until somebody fills in a number.
         band: moistureBand(
           latest ? Number(latest.value) : null,
-          point.dry_standard ?? defaultDryStandard(point.material),
+          displayDryStandard(point),
         ),
       })
     }
+    if (draftPoint && !draftPoint.id) {
+      pins.push({
+        id: 'draft', kind: 'reading', label: draftPoint.label,
+        xFt: draftPoint.map_x, yFt: draftPoint.map_y,
+      })
+    }
     return pins
-  }, [detail, activeVisitId, activeVisitDate, equipmentLocations])
+  }, [detail, activeVisitId, activeVisitDate, equipmentLocations, draftPoint])
 
-  const selectedPoint = useMemo(
+  const savedPoint = useMemo(
     () => detail?.reading_points.find((p) => p.id === selectedPointId) ?? null,
     [detail, selectedPointId],
   )
+  const selectedPoint = draftPoint ?? savedPoint
 
   // Safety conditions that change how the job is run, surfaced rather than
   // buried: contaminated water means no fans yet, and past 48 hours the
@@ -1175,7 +1181,7 @@ export function RestorationProjectDetail({
 
   function startRoomPlacement(standalone = false) {
     resetAttachment()
-    setArmedTool(null)
+    closePoint()
     setRoomsOpen(false)
     setEditingRoom(null)
     setNewRoomId(crypto.randomUUID())
@@ -1270,9 +1276,8 @@ export function RestorationProjectDetail({
       if (['clear', 'redraw', 'undo'].includes(action.type)) {
         setFitRevision(n => n + 1)
         setPlanTool('move')
-        setArmedTool(null)
+        closePoint()
         setSelectedEquipmentId(null)
-        setSelectedPointId(null)
         setToolsOpen(false)
       }
       if (action.type === 'clear') startRoomPlacement(true)
@@ -1407,6 +1412,24 @@ export function RestorationProjectDetail({
       </div>
     )
   }
+
+  const visitPicker = (
+    <select
+      aria-label="Visit these readings belong to"
+      className={`border-input bg-background h-10 min-w-0 rounded-md border px-1.5 text-xs ${planTool === 'pin' ? '@max-[320px]:col-span-full' : 'mb-2 w-full'}`}
+      value={activeVisitId ?? ''}
+      disabled={!activeVisitId || !!draftPoint || busy !== null}
+      onChange={e => { closePoint(); setActiveVisitId(e.target.value) }}
+    >
+      {!activeVisitId && <option value="">Select a visit first</option>}
+      {detail.visits.map(visit => (
+        <option key={visit.id} value={visit.id}>
+          {visit.visit_type === 'mitigation' ? 'Mitigation' : visit.visit_type === 'monitor'
+            ? `Monitor ${visit.visit_sequence ?? ''}` : 'Final'} · {shortDate(visit.appointment_date)}
+        </option>
+      ))}
+    </select>
+  )
 
   const undoMapButton = (
     <Button type="button" size="sm" variant="outline" className="h-10 min-w-0 gap-1 px-1"
@@ -2115,7 +2138,7 @@ export function RestorationProjectDetail({
             <button
               key={visit.id}
               type="button"
-              onClick={() => setActiveVisitId(visit.id)}
+              onClick={() => { closePoint(); setActiveVisitId(visit.id) }}
               className={`flex items-center justify-between rounded-md border px-3 py-2 text-left text-sm ${
                 visit.id === activeVisitId
                   ? 'border-primary bg-primary/5'
@@ -2324,7 +2347,7 @@ export function RestorationProjectDetail({
                 </Button>
               </div>
             )}
-            <div className={`grid gap-1.5 ${fullPlan ? 'col-span-full grid-cols-2' : 'grid-cols-[1fr_1.25fr_1fr]'}`}>
+            <div className={`gap-1.5 ${!fullPlan && planTool === 'pin' ? 'hidden' : 'grid'} ${fullPlan ? 'col-span-full grid-cols-2' : 'grid-cols-[1fr_1.25fr_1fr]'}`}>
               {!fullPlan && undoMapButton}
               <Button type="button" size="sm" className="h-10 min-w-0 gap-1 px-1" disabled={!!closetDraft || !planReady || mapSaving || attachingRoom || placingRoom}
                 onClick={() => { setToolsOpen(false); startRoomPlacement() }}>
@@ -2401,7 +2424,7 @@ export function RestorationProjectDetail({
             </div>
           ) : null}
 
-            {!placingRoom ? (
+            {!placingRoom && (fullPlan || planTool !== 'pin') ? (
               <div className="mb-2 grid gap-2">
                 <details key={String(fullPlan)} open className="group/tools min-w-0">
                   <summary hidden={fullPlan} className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
@@ -2423,7 +2446,7 @@ export function RestorationProjectDetail({
                           ['closet', 'Closet', Columns2],
                           ['detach', 'Detach', Unlink],
                           ['door', 'Door', DoorOpen],
-                          ['pin', 'Place', MapPin],
+                          ['pin', 'Readings', Droplets],
                         ] as const
                       ).map(([value, label, Icon, name]) => (
                         <button
@@ -2437,8 +2460,10 @@ export function RestorationProjectDetail({
                             resetAttachment()
                             if (value === 'closet') setRoomsOpen(false)
                             setPlanTool(value)
-                            if (value !== 'door' && value !== 'pin') setToolsOpen(false)
-                            if (value !== 'pin') setArmedTool(null)
+                            if (value !== 'door') setToolsOpen(false)
+                            if (value === 'pin') setRoomsOpen(false)
+                            closePoint()
+                            setSelectedEquipmentId(null)
                           }}
                           className={`flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[11px] leading-none font-medium disabled:opacity-50 @min-[300px]:text-xs ${
                             planTool === value
@@ -2557,146 +2582,44 @@ export function RestorationProjectDetail({
                   </div>
                 ) : null}
 
-                {planTool === 'pin' ? (
-                  <div className="grid grid-cols-2 gap-1.5 @min-[600px]:grid-cols-6">
-                    {armedTool ? (
-                      <button
-                        type="button"
-                        className="col-span-full min-h-9 rounded-md bg-sky-600 px-2 py-1 text-xs font-semibold text-white"
-                        onClick={() => setArmedTool(null)}
-                      >
-                        Placing {armedTool.label} — tap the plan (cancel)
-                      </button>
-                    ) : (
-                      <>
-                        {EQUIPMENT_CODES.map((equipment) => (
-                          <button
-                            key={equipment.code}
-                            type="button"
-                            className="border-border/60 hover:bg-muted/60 h-9 rounded-md border text-xs"
-                            onClick={() =>
-                              setArmedTool({
-                                kind: 'equipment',
-                                label: equipment.label,
-                                code: equipment.code,
-                              })
-                            }
-                          >
-                            + {equipment.label}
-                          </button>
-                        ))}
-                        <span className="contents">
-                          <select
-                            aria-label="Material for the next reading point"
-                            className="border-input bg-background h-9 min-w-0 rounded-md border px-2 text-xs"
-                            value={pointMaterial}
-                            onChange={(e) => setPointMaterial(e.target.value)}
-                          >
-                            {MATERIALS.map((material) => (
-                              <option key={material} value={material}>
-                                {material}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            className="h-9 rounded-md border border-amber-400 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
-                            onClick={() =>
-                              setArmedTool({
-                                kind: 'reading',
-                                label: `${pointMaterial} point`,
-                              })
-                            }
-                          >
-                            + Reading point
-                          </button>
-                        </span>
-                      </>
-                    )}
-                  </div>
-                ) : null}
               </div>
             ) : null}
 
-            {/*
-              Which visit everything on this screen is being recorded against.
-              It was invisible, and readings default to whichever visit is open
-              — so Sunday's monitor readings went onto the mitigation day
-              without a word. A reading is dated by its visit, so this line is
-              also the date that will appear in the report.
-            */}
-            {activeVisit && !closed ? (
-              <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-xs @min-[560px]:grid-cols-[auto_auto_1fr]">
-                <span className="text-muted-foreground">Visit</span>
-                <select
-                  aria-label="Visit these readings belong to"
-                  className="border-input bg-background h-9 min-w-0 rounded-md border px-2 text-xs"
-                  value={activeVisitId ?? ''}
-                  onChange={(e) => setActiveVisitId(e.target.value)}
-                >
-                  {detail.visits.map((visit) => (
-                    <option key={visit.id} value={visit.id}>
-                      {visit.visit_type === 'mitigation'
-                        ? 'Mitigation'
-                        : visit.visit_type === 'monitor'
-                          ? `Monitor${visit.visit_sequence ? ` ${visit.visit_sequence}` : ''}`
-                          : 'Final'}
-                      {' · '}
-                      {new Date(
-                        `${visit.appointment_date}T12:00:00`,
-                      ).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-muted-foreground col-span-full text-center @min-[560px]:col-span-1 @min-[560px]:text-right">
-                  Readings and photos save to this visit.
-                </span>
-              </div>
-            ) : null}
-
-            {/*
-              A visit that has not happened has no readings, and blanks on their
-              own look like something failed to load. Saying so is the
-              difference between an empty day and a broken screen.
-            */}
-            {activeVisitNotYet ? (
-              <p className="border-border/60 bg-muted/30 text-muted-foreground mb-3 rounded-lg border px-3 py-2 text-xs">
-                This visit has not happened yet — readings are blank because
-                nobody has taken them.
-              </p>
-            ) : null}
-
-            {planTool === 'pin' &&
-            detail.reading_points.some(
-              (p) => p.restoration_readings.length > 0,
-            ) ? (
-              // The colours have to say what they mean somewhere, or they are
-              // just decoration on a document that goes to a carrier.
-              <div className="text-muted-foreground mb-2 flex flex-wrap items-center gap-3 text-xs">
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />{' '}
-                  at dry standard
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />{' '}
-                  still drying
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> wet
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-slate-500" /> no
-                  standard set
-                </span>
-              </div>
-            ) : null}
-
+            {planTool !== 'pin' && activeVisit && visitPicker}
+            {activeVisitNotYet && planTool !== 'pin' && (
+              <p className="text-muted-foreground mb-2 text-xs">Upcoming visit · No readings yet</p>
+            )}
           </div>
           <div data-plan-context className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
+            {planTool === 'pin' && (
+              <div className="@container mb-1.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 @min-[320px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto]">
+                  <select
+                    aria-label="Material for the next reading"
+                    className="border-input bg-background h-10 min-w-0 rounded-md border px-1.5 text-sm"
+                    value={mapMaterial}
+                    disabled={Boolean(selectedPoint)}
+                    onChange={e => setMapMaterial(e.target.value)}
+                  >
+                    {MATERIALS.map(material => <option key={material}>{material}</option>)}
+                  </select>
+                  {visitPicker}
+                  <Button type="button" size="sm" variant="outline" className="h-10 px-3 @max-[320px]:col-start-2 @max-[320px]:row-start-1"
+                    disabled={busy !== null}
+                    onClick={() => { closePoint(); setPlanTool('move') }}>
+                    Done
+                  </Button>
+                </div>
+                <div className="text-muted-foreground mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                  {(['dry', 'drying', 'wet', 'unknown'] as const).map(band => (
+                    <span key={band} className="inline-flex items-center gap-1">
+                      <span className={`size-2 rounded-full ${BAND_PIN_CLASS[band]}`} />
+                      {{ dry: 'Dry', drying: 'Drying', wet: 'Wet', unknown: 'No data / goal' }[band]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             {showStart && !placingRoom && detail.areas.length > 0 ? (
               <div className="mb-2 grid grid-cols-2 gap-1.5">
                 <p className="text-muted-foreground col-span-2 text-xs">Previous measurements are saved in Rooms.</p>
@@ -2892,8 +2815,7 @@ export function RestorationProjectDetail({
                 }
                 setAttachMessage(null)
               }}
-              armedPin={armedTool}
-              selectedPinId={selectedPointId ?? selectedEquipmentId}
+              selectedPinId={selectedPoint ? selectedPoint.id || 'draft' : selectedEquipmentId}
               pinEditor={
                 !['move', 'pin'].includes(planTool) ? null : selectedEquipment ? (
                   <EquipmentPinEditor
@@ -2909,11 +2831,9 @@ export function RestorationProjectDetail({
                     busy={busy !== null}
                     roomAirGpp={latestAffectedGpp}
                     onClose={() => setSelectedEquipmentId(null)}
-                    onUnassign={!activeVisitId || financiallyLocked ? undefined : async () => {
-                      const saved = await assignEquipmentRoom(selectedEquipment.id, null)
-                      if (saved) setArmedTool(null)
-                      return saved
-                    }}
+                    onUnassign={!activeVisitId || financiallyLocked ? undefined : () =>
+                      assignEquipmentRoom(selectedEquipment.id, null)
+                    }
                     onPull={!activeVisitId || financiallyLocked ? undefined : async () => {
                       const pulled = await call(
                         `/api/admin/ops/restoration/equipment/${selectedEquipment.id}`,
@@ -2950,7 +2870,8 @@ export function RestorationProjectDetail({
                   />
                 ) : selectedPoint ? (
                   <MapPointEditor
-                    key={selectedPoint.id}
+                    key={`${activeVisitId}-${draftPoint ? 'draft' : selectedPoint.id}`}
+                    isDraft={!!draftPoint}
                     point={selectedPoint}
                     activeVisitId={activeVisitId}
                     visitLabel={
@@ -2963,7 +2884,7 @@ export function RestorationProjectDetail({
                           })}`
                         : 'No visit selected'
                     }
-                    onClose={() => setSelectedPointId(null)}
+                    onClose={closePoint}
                     onSave={(patch) =>
                       call(
                         `/api/admin/ops/restoration/reading-points/${selectedPoint.id}`,
@@ -2971,21 +2892,29 @@ export function RestorationProjectDetail({
                         `pt-${selectedPoint.id}`,
                       )
                     }
-                    onReading={(value) =>
-                      call(
-                        `/api/admin/ops/restoration/projects/${projectId}/readings`,
-                        {
-                          method: 'POST',
+                    onReading={async value => {
+                      const url = `/api/admin/ops/restoration/projects/${projectId}/readings`
+                      let id = selectedPoint.id
+                      if (!id) {
+                        const created = await call(url, {
+                          method: 'PUT',
                           body: JSON.stringify({
-                            kind: 'material',
-                            reading_point_id: selectedPoint.id,
-                            appointment_id: activeVisitId,
-                            value,
+                            label: selectedPoint.label, material: selectedPoint.material,
+                            map_x: selectedPoint.map_x, map_y: selectedPoint.map_y,
                           }),
-                        },
-                        `read-${selectedPoint.id}`,
-                      )
-                    }
+                        }, 'place-pin')
+                        if (!created?.point?.id) return null
+                        id = created.point.id
+                        // A retry after a failed reading must reuse the saved point.
+                        setDraftPoint({ ...selectedPoint, id })
+                      }
+                      return call(url, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          kind: 'material', reading_point_id: id, appointment_id: activeVisitId, value,
+                        }),
+                      }, `read-${id}`)
+                    }}
                     onEditReading={(readingId, value) =>
                       call(
                         `/api/admin/ops/restoration/readings/${readingId}`,
@@ -3001,12 +2930,12 @@ export function RestorationProjectDetail({
                       )
                     }
                     onRemove={async () => {
-                      await call(
+                      const removed = await call(
                         `/api/admin/ops/restoration/reading-points/${selectedPoint.id}`,
                         { method: 'DELETE' },
                         `pt-${selectedPoint.id}`,
                       )
-                      setSelectedPointId(null)
+                      if (removed) closePoint()
                     }}
                   />
                 ) : null
@@ -3023,44 +2952,16 @@ export function RestorationProjectDetail({
               onPlaceDoor={(wallId, offsetFt) => void editMap({ type: 'door', wallId, offsetFt, kind: openingKind, widthFt: openingWidth })}
               onMoveOpening={(id, wallId, offsetFt) => void editMap({ type: 'moveDoor', id, wallId, offsetFt })}
               onDeleteOpening={id => void editMap({ type: 'deleteDoor', id })}
-              onDropPin={async ({ xFt, yFt }) => {
-                const tool = armedTool
-                if (!tool) return
-                setArmedTool(null)
-                if (tool.kind === 'equipment' && tool.code) {
-                  await call(
-                    `/api/admin/ops/restoration/projects/${projectId}/equipment`,
-                    {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        catalog_code: tool.code,
-                        appointment_id: activeVisitId,
-                        count: 1,
-                        map_x: xFt,
-                        map_y: yFt,
-                      }),
-                    },
-                    'place-pin',
-                  )
-                } else {
-                  await call(
-                    `/api/admin/ops/restoration/projects/${projectId}/readings`,
-                    {
-                      method: 'PUT',
-                      body: JSON.stringify({
-                        label: `${pointMaterial} ${
-                          (detail.reading_points.filter(
-                            (p) => p.material === pointMaterial,
-                          ).length ?? 0) + 1
-                        }`,
-                        material: pointMaterial,
-                        map_x: xFt,
-                        map_y: yFt,
-                      }),
-                    },
-                    'place-pin',
-                  )
-                }
+              onDropPin={({ xFt, yFt }) => {
+                if (!activeVisitId || busy || selectedPoint) return
+                setSelectedEquipmentId(null)
+                const labels = new Set(detail.reading_points.map(p => p.label))
+                let number = 1
+                while (labels.has(`${mapMaterial} ${number}`)) number++
+                setDraftPoint({
+                  id: '', label: `${mapMaterial} ${number}`, material: mapMaterial,
+                  map_x: xFt, map_y: yFt, area_id: null, dry_standard: null, restoration_readings: [],
+                })
               }}
               onMovePin={!activeVisitId || financiallyLocked ? undefined : async (pinId, xFt, yFt) => {
                 // The move belongs to the visit being viewed, so moving a fan
@@ -3083,6 +2984,7 @@ export function RestorationProjectDetail({
                 if (!moved) setAttachMessage({ text: 'Could not save the equipment position. Try again.', error: true })
               }}
               onPinClick={(pin) => {
+                if (busy || draftPoint) return
                 if (pin.kind === 'equipment') {
                   setSelectedPointId(null)
                   setSelectedEquipmentId((current) =>
@@ -3096,7 +2998,7 @@ export function RestorationProjectDetail({
                 )
               }}
             />
-            {!fullPlan && activeVisitId && !financiallyLocked && ['move','pin'].includes(planTool) && !armedTool &&
+            {!fullPlan && activeVisitId && !financiallyLocked && planTool === 'move' &&
               planPins.some(pin => pin.kind === 'equipment' && !pin.removed && (pin.xFt == null || pin.yFt == null)) ? (
               <p className="mt-2 text-xs font-medium text-sky-700 dark:text-sky-300">
                 Drag an icon onto the map or tap it, then tap a spot. These units are already on the job.
@@ -3114,7 +3016,7 @@ export function RestorationProjectDetail({
                       ? 'Drag a corner to reshape the room. The map recalculates floor area and perimeter. Affected measurements stay as entered.'
                       : planTool === 'door'
                         ? 'Tap a wall to place. Drag one to move it along a wall or onto another. Tap to select, then Delete selected.'
-                        : 'Pick equipment or a reading point, then tap the plan.'}
+                        : 'Tap a spot to record a reading. Tap a numbered pin to update it.'}
             </p>
           </div>
 
@@ -4070,9 +3972,8 @@ export function RestorationProjectDetail({
             <Droplets className={SECTION_ICON} /> Material moisture readings
           </h2>
           <p className="text-muted-foreground mb-3 text-sm">
-            On the map, open <strong>Map tools → Place</strong>, choose the material,
-            then tap <strong>+ Reading point</strong> and tap the spot. Tap the same
-            pin each visit to log a reading.
+            Open <strong>Map tools → Readings</strong>, choose a material and tap
+            the map. Tap the same pin on later visits.
           </p>
 
           {/*
@@ -4087,7 +3988,7 @@ export function RestorationProjectDetail({
             standard over four days is an argument no invoice line makes.
           */}
           <div className="mb-4">
-            <DryingChart points={detail.reading_points} />
+            <DryingChart points={detail.reading_points.map(point => ({ ...point, dry_standard: displayDryStandard(point) }))} />
           </div>
 
           <div className="flex flex-col divide-y">
@@ -4101,7 +4002,7 @@ export function RestorationProjectDetail({
               const atGoal =
                 moistureBand(
                   latest ? Number(latest.value) : null,
-                  point.dry_standard ?? defaultDryStandard(point.material),
+                  displayDryStandard(point),
                 ) === 'dry'
               return (
                 <div
@@ -4159,7 +4060,7 @@ export function RestorationProjectDetail({
                       className="h-9 w-24"
                       type="number"
                       step="any"
-                      placeholder="goal %"
+                      placeholder={String(displayDryStandard(point) ?? 'Goal')}
                       aria-label="Dry standard"
                       defaultValue={point.dry_standard ?? ''}
                       onBlur={(e) =>
@@ -5237,6 +5138,7 @@ export function RestorationProjectDetail({
  */
 function MapPointEditor({
   point,
+  isDraft,
   activeVisitId,
   visitLabel,
   onSave,
@@ -5247,6 +5149,7 @@ function MapPointEditor({
   onClose,
 }: {
   point: ReadingPoint
+  isDraft: boolean
   activeVisitId: string | null
   visitLabel: string
   onSave: (patch: Record<string, unknown>) => void | Promise<unknown>
@@ -5257,6 +5160,8 @@ function MapPointEditor({
   onClose: () => void
 }) {
   const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [expanded, setExpanded] = useState(false)
 
   const history = [...point.restoration_readings].sort(
@@ -5265,55 +5170,83 @@ function MapPointEditor({
   // What was read on the visit being viewed, and nothing else. A visit with no
   // reading shows none — the history is below, dated, for context.
   const mine = readingForVisit(point.restoration_readings, activeVisitId)
-  const standard = point.dry_standard ?? defaultDryStandard(point.material)
-  const band = moistureBand(mine ? Number(mine.value) : null, standard)
+  const standard = displayDryStandard(point)
+  const band = moistureBand(value ? Number(value) : mine?.value, standard)
 
-  // Taking a reading is the whole reason the bubble opened, so saving one closes
-  // it. On a monitor day that is a dozen points in a row, and dismissing each
-  // one by hand afterwards is a dozen taps that say nothing.
-  function submit() {
+  // Only a successful save closes the editor and leaves the tool ready for another tap.
+  async function submit() {
     const numeric = Number(value)
-    if (!Number.isFinite(numeric) || value === '') return
-    // Re-reading a point on the same visit corrects that visit's number rather
-    // than stacking a second one on the same day.
-    if (mine) {
-      void onEditReading(mine.id, numeric)
-    } else {
-      void onReading(numeric)
+    if (saving || !activeVisitId || !Number.isFinite(numeric) || value === '' || numeric < 0) return
+    setSaving(true)
+    setFailed(false)
+    const saved = await (mine ? onEditReading(mine.id, numeric) : onReading(numeric))
+    setSaving(false)
+    if (!saved) {
+      setFailed(true)
+      return
     }
     setValue('')
-    if (!expanded) onClose()
+    onClose()
   }
 
   return (
-    <Card className="bg-card border-sky-400/60 p-3 shadow-lg dark:border-sky-500/50">
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <span className="min-w-0 text-sm font-medium">{point.label}</span>
-        <button type="button" aria-label="Close" onClick={onClose}>
-          <X className="text-muted-foreground h-4 w-4" />
+    <Card className="bg-card border-sky-400/60 p-2.5 shadow-lg dark:border-sky-500/50">
+      <div className="flex items-center justify-between gap-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <p className="text-sm font-medium">{point.label}</p>
+          <p className="text-muted-foreground text-xs">{visitLabel}</p>
+        </div>
+        <button type="button" className="text-destructive grid size-10 shrink-0 place-items-center"
+          aria-label={point.id ? `Remove point ${point.label}` : 'Discard point'}
+          disabled={saving}
+          onClick={() => {
+            if (!point.id) return onClose()
+            if (window.confirm(`Remove ${point.label} from the map? Saved readings stay in the report.`)) void onRemove()
+          }}>
+          <Trash2 className="size-4" />
         </button>
+        {point.id && (
+          <button type="button" className="grid size-10 shrink-0 place-items-center"
+            aria-label="Close" disabled={saving} onClick={onClose}>
+            <X className="size-4" />
+          </button>
+        )}
       </div>
-
-      <p className="text-muted-foreground mb-1 text-xs">{visitLabel}</p>
-      <div className="flex items-center gap-2">
+      <div className="mt-2 flex items-center gap-2">
         <Input
           autoFocus
-          className="h-10 flex-1 text-right text-base"
+          className="h-11 min-w-0 flex-1 text-right text-base"
           type="number"
           step="any"
+          min={0}
           inputMode="decimal"
-          placeholder={mine ? String(mine.value) : 'reading %'}
+          placeholder={mine ? String(mine.value) : 'Reading'}
           aria-label={`Reading for ${point.label}`}
+          disabled={saving || !activeVisitId}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
-          }}
+          onChange={e => setValue(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void submit() }}
         />
-        <Button size="sm" className={ACTION_BUTTON} onClick={submit}>
-          {mine ? 'Update' : 'Save'}
+        <Button type="button" size="sm" className={`${ACTION_BUTTON} h-11`} onClick={submit}
+          disabled={!activeVisitId || saving || !value || Number(value) < 0}>
+          {saving ? 'Saving…' : mine ? 'Update' : 'Save'}
         </Button>
       </div>
+      {failed && <p role="alert" className="text-destructive mt-1 text-xs">Reading not saved. Try again.</p>}
+      <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <span className={`size-2.5 rounded-full ${BAND_PIN_CLASS[band]}`} />
+        {standard == null ? 'No dry standard set' : (
+          <span>{point.dry_standard == null ? 'Default' : 'Dry standard'} {standard}
+            {band !== 'unknown' && ` · ${BAND_LABEL[band]}`}
+          </span>
+        )}
+      </div>
+      {!isDraft && (
+        <button type="button" className="mt-1 min-h-9 text-xs text-sky-700 dark:text-sky-300"
+          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Hide details' : 'Dry standard, material & history'}
+        </button>
+      )}
 
       {/*
         Every reading is editable and removable. They are typed one-handed in a
@@ -5321,7 +5254,7 @@ function MapPointEditor({
         drags the trend, and goes into the report an adjuster reads. Until now
         the only remedy was deleting the point and losing its whole history.
       */}
-      {history.length > 0 ? (
+      {expanded && history.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {history.map((reading) => (
             <span
@@ -5341,7 +5274,7 @@ function MapPointEditor({
                 defaultValue={Number(reading.value)}
                 onBlur={(e) => {
                   const value = Number(e.target.value)
-                  if (value >= 0 && value !== Number(reading.value)) {
+                  if (e.target.value && value >= 0 && value !== Number(reading.value)) {
                     void onEditReading(reading.id, value)
                   }
                 }}
@@ -5357,25 +5290,8 @@ function MapPointEditor({
             </span>
           ))}
         </div>
-      ) : (
-        <p className="text-muted-foreground mt-2 text-xs">no readings yet</p>
       )}
-      <p className="text-muted-foreground mt-1 text-xs">
-        {standard != null ? (
-          <>
-            dry at {standard}%
-            {band !== 'unknown' ? ` · ${BAND_LABEL[band]}` : ''}
-          </>
-        ) : (
-          // No invented number for this material. Say what is missing and why,
-          // rather than colouring the pin against a figure nobody chose.
-          <>
-            Set a dry standard — read an unaffected spot of the same material.
-          </>
-        )}
-      </p>
-
-      {expanded ? (
+      {expanded && (
         <div className="mt-3 flex flex-col gap-2 border-t pt-3">
           <Input
             className="h-9"
@@ -5386,9 +5302,11 @@ function MapPointEditor({
               if (label && label !== point.label) void onSave({ label })
             }}
           />
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <span>Material</span>
+            <span>Dry standard</span>
             <select
-              className="border-input bg-background h-9 flex-1 rounded-md border px-2 text-sm"
+              className="border-input bg-background h-10 min-w-0 rounded-md border px-1 text-base"
               aria-label="Material"
               value={point.material ?? ''}
               onChange={(e) =>
@@ -5402,32 +5320,17 @@ function MapPointEditor({
               ))}
             </select>
             <Input
-              className="h-9 w-24"
+              className="h-10 min-w-0"
               type="number"
               step="any"
-              placeholder="goal %"
+              inputMode="decimal"
+              placeholder={String(standard ?? 'Goal')}
               aria-label="Dry standard"
               defaultValue={point.dry_standard ?? ''}
               onBlur={(e) => void onSave({ dry_standard: e.target.value })}
             />
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-muted-foreground justify-start"
-            onClick={() => void onRemove()}
-          >
-            <Trash2 className="mr-1 h-4 w-4" /> Remove point
-          </Button>
         </div>
-      ) : (
-        <button
-          type="button"
-          className="text-muted-foreground mt-2 text-xs underline"
-          onClick={() => setExpanded(true)}
-        >
-          Rename, material, goal
-        </button>
       )}
     </Card>
   )
