@@ -35,6 +35,8 @@ import { Button } from '@/components/ui/button'
 import { CleaningReminderButtons } from '@/components/ops/cleaning-reminder-buttons'
 import { FiberCheckPanel } from '@/components/ops/fiber-check-panel'
 import { DirectionsButtons } from '@/components/ops/directions-buttons'
+import { CustomerTextHistory } from '@/components/ops/customer-text-history'
+import type { CustomerTextMessage } from '@/lib/ops/customer-text-history'
 import { StreetViewCard } from '@/components/ops/street-view-card'
 import { CustomerContact } from '@/components/ops/customer-contact'
 import { ServicePhoto } from '@/components/ops/service-photo'
@@ -280,16 +282,9 @@ type PromoCode = {
   use_count: number
 }
 
-type CustomerMessage = {
-  direction: 'inbound' | 'outbound'
-  content: string
-  timestamp: string | null
-  sentBy: string | null
-}
-
 type InvoiceLoadPayload = {
   invoice: InvoiceDetail
-  customerMessages?: CustomerMessage[]
+  customerMessages?: CustomerTextMessage[]
   paymentTexts?: PaymentTextSend[]
 }
 
@@ -544,7 +539,7 @@ export function InvoiceDetail({
   const [onMyWaySmsInfo, setOnMyWaySmsInfo] = useState<OnMyWaySmsInfo | null>(
     null,
   )
-  const [customerMessages, setCustomerMessages] = useState<CustomerMessage[]>(
+  const [customerMessages, setCustomerMessages] = useState<CustomerTextMessage[]>(
     [],
   )
   const [paymentTexts, setPaymentTexts] = useState<PaymentTextSend[]>([])
@@ -2441,61 +2436,7 @@ export function InvoiceDetail({
                   <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                   Text messages ({customerMessages.length})
                 </p>
-                <div className="max-h-80 space-y-2 overflow-y-auto">
-                  {customerMessages.map((msg, idx) => {
-                    const inbound = msg.direction === 'inbound'
-                    // Show the operator's name on outbound replies when we know
-                    // who sent it (Charles/Tiffany); collapse generic system
-                    // tags (admin, harry, …) to a plain "Us".
-                    const genericSenders = new Set([
-                      'admin',
-                      'admin_external',
-                      'harry',
-                      'system',
-                      'ai',
-                      'assistant',
-                      'bot',
-                    ])
-                    const senderLabel = inbound
-                      ? 'Customer'
-                      : msg.sentBy &&
-                          !genericSenders.has(msg.sentBy.toLowerCase().trim())
-                        ? msg.sentBy
-                        : 'Us'
-                    let stamp = ''
-                    if (msg.timestamp) {
-                      const parsed = new Date(msg.timestamp)
-                      if (!Number.isNaN(parsed.getTime())) {
-                        stamp = parsed.toLocaleString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })
-                      }
-                    }
-                    return (
-                      <div
-                        key={idx}
-                        className={`flex flex-col ${inbound ? 'items-start' : 'items-end'}`}
-                      >
-                        <div
-                          className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
-                            inbound
-                              ? 'bg-background text-foreground border-border/60 border'
-                              : 'bg-green-600 text-white'
-                          }`}
-                        >
-                          {msg.content}
-                        </div>
-                        <span className="text-muted-foreground mt-0.5 text-[11px]">
-                          {senderLabel}
-                          {stamp ? ` · ${stamp}` : ''}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
+                <CustomerTextHistory messages={customerMessages} />
               </div>
             ) : null}
 

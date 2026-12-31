@@ -24,6 +24,7 @@ import {
 } from '@/lib/server/lead-sources'
 import { isBlacklisted } from '@/lib/blacklist'
 import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
+import { loadCustomerTextHistory, type CustomerTextMessage } from '@/lib/ops/customer-text-history'
 import { loadInvoicePaymentTexts } from '@/lib/ops/load-payment-texts'
 import { settleOptionalInvoiceLookup } from '@/lib/ops/invoice-loading'
 import { syncRecordedInvoiceRevenue } from '@/lib/ops/revenue-from-invoice'
@@ -121,21 +122,10 @@ const INVOICE_SELECT = `
   )
 `
 
-export type InvoiceCustomerMessage = {
-  direction: 'inbound' | 'outbound'
-  content: string
-  timestamp: string | null
-  sentBy: string | null
-}
-
-// Build the running text thread shown on the invoice: every message exchanged
-// with this customer, pulled from the conversations the inbound SMS webhook
-// keeps (one row per source/phone). Inbound = the customer; outbound = replies
-// sent from the relay. Never throws — the invoice must load without it.
 async function loadCustomerMessages(
   supabase: ReturnType<typeof createAdminClient>,
   invoice: unknown,
-): Promise<InvoiceCustomerMessage[]> {
+): Promise<CustomerTextMessage[]> {
   try {
     const inv = invoice as {
       ops_appointments?:
@@ -154,39 +144,7 @@ async function loadCustomerMessages(
     const customerId = customer?.id
     if (!customerId) return []
 
-    const { data: conversations } = await supabase
-      .from('conversations')
-      .select('messages')
-      .eq('ops_customer_id', customerId)
-      .order('updated_at', { ascending: false })
-      .limit(5)
-
-    const collected: InvoiceCustomerMessage[] = []
-    for (const convo of conversations || []) {
-      const rows = Array.isArray(convo.messages)
-        ? (convo.messages as Array<Record<string, unknown>>)
-        : []
-      for (const row of rows) {
-        const content =
-          typeof row.content === 'string' ? row.content.trim() : ''
-        if (!content) continue
-        collected.push({
-          direction: row.role === 'user' ? 'inbound' : 'outbound',
-          content,
-          timestamp: typeof row.timestamp === 'string' ? row.timestamp : null,
-          sentBy: typeof row.sent_by === 'string' ? row.sent_by : null,
-        })
-      }
-    }
-
-    collected.sort((a, b) => {
-      const at = a.timestamp ? Date.parse(a.timestamp) : 0
-      const bt = b.timestamp ? Date.parse(b.timestamp) : 0
-      return at - bt
-    })
-
-    // Cap to the most recent 50 so a long-running thread can't bloat the payload.
-    return collected.slice(-50)
+    return await loadCustomerTextHistory(supabase, customerId, { limits: { conversations: 5, messages: 50 } })
   } catch (messageError) {
     console.error(
       '[ops/invoices/:id][GET] Failed to load customer messages:',

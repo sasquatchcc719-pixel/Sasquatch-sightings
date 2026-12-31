@@ -15,10 +15,21 @@ import {
  * broken image is worse than no panel. Previously this flag was hoisted into the
  * parent screen for no reason.
  */
-export function StreetViewCard({ address }: { address: ServiceAddressLike | null }) {
+export function StreetViewCard({
+  address,
+  showUnavailable = false,
+}: {
+  address: ServiceAddressLike | null
+  showUnavailable?: boolean
+}) {
   const [failed, setFailed] = useState(false)
 
-  if (!address || failed) return null
+  if (!address) return null
+  if (failed) {
+    return showUnavailable
+      ? <p className="text-muted-foreground text-xs">Street View unavailable for this address.</p>
+      : null
+  }
 
   const addressText = formatServiceAddress(address)
 

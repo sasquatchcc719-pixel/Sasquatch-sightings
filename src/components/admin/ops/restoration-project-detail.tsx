@@ -100,6 +100,7 @@ import { SignatureModal } from '@/components/admin/ops/signature-modal'
 import { nextVisitAction, type VisitStatus } from '@/lib/ops/arrival'
 import { captureDateFor } from '@/lib/ops/exif-capture-date'
 import { downscaleImage } from '@/lib/ops/downscale-image'
+import { RestorationCustomerMessages } from '@/components/ops/restoration-customer-messages'
 import { StreetViewCard } from '@/components/ops/street-view-card'
 import { DryingChart } from '@/components/ops/drying-chart'
 import {
@@ -110,6 +111,7 @@ import { EquipmentPinEditor } from '@/components/ops/equipment-pin-editor'
 import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
 import { equipmentCountEdit, equipmentLeftRunning } from '@/lib/ops/restoration-note-equipment'
 import { readingForVisit } from '@/lib/ops/restoration-visit-scope'
+import { restorationVisitReview } from '@/lib/ops/restoration-visit-review'
 import { positionForVisit, unitsByRoom } from '@/lib/ops/restoration-equipment-position'
 import { LOSS_SOURCES } from '@/lib/ops/restoration-loss-sources'
 import { useVisitDictation } from '@/components/ops/use-visit-dictation'
@@ -387,6 +389,8 @@ const PHOTO_PHASES = [
  */
 const SECTION_CARD =
   'border-border/60 bg-card/80 relative overflow-hidden p-3.5 sm:p-5 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-sky-500/70'
+const REVIEW_ACCENT = 'border-amber-500/65'
+const REVIEW_TEXT = 'text-amber-800 dark:text-amber-300'
 const SECTION_TITLE = 'flex items-center gap-2 text-lg font-semibold'
 const SECTION_ICON = 'h-4 w-4 text-sky-600 dark:text-sky-400'
 const PANEL_HEAD =
@@ -1468,10 +1472,49 @@ function RestorationProject({
   }
 
   const visitNoteText = noteTextFor(noteEdit, activeVisit)
+  const visitDay = toDateKey(new Date())
+  const reviewData = {
+    today: visitDay,
+    air: detail.air_readings,
+    points: detail.reading_points,
+    photos: detail.photos,
+    equipment: detail.equipment,
+  }
+  const review = restorationVisitReview(activeVisit, reviewData)
+  const materialReadingCount = review.materials
+  const photoCount = review.photos
+  const unsavedNote = Boolean(noteTranscript.trim()) || noteIsDirty(noteEdit, activeVisit)
+  const roomsMissing = planReady && (roomVolumes.length === 0 || missingFloor)
+  const needsReview = !closed && review.showReminders
+  const reviewItems = [
+    { id: 'loss-source', label: 'Select the source of loss', missing: !project.source_of_loss },
+    { id: 'floor-plan', label: 'Check room measurements', missing: roomsMissing },
+    { id: 'work-charges', label: 'No mitigation work logged', missing: review.workMissing && !financiallyLocked },
+    { id: 'equipment-charges', label: 'No equipment logged', missing: review.equipmentMissing && !financiallyLocked },
+    { id: 'visit-air-readings', label: `Air readings: ${review.missingAir.join(', ')}`, missing: review.missingAir.length > 0 },
+    { id: 'visit-note-section', label: unsavedNote ? 'Save the visit note' : 'No visit note saved', missing: unsavedNote || review.noteMissing },
+    { id: 'material-readings', label: 'No material readings logged', missing: materialReadingCount === 0 },
+    { id: 'visit-photos', label: 'No photos uploaded', missing: photoCount === 0 },
+  ].filter(item => needsReview && item.missing)
+  const reviewIds = new Set(reviewItems.map(item => item.id))
+  const otherVisitsToReview = !closed && activeVisit && !isMitigation
+    ? detail.visits.filter(visit => {
+        if (visit.id === activeVisitId || visit.status !== 'completed') return false
+        const result = restorationVisitReview(visit, reviewData)
+        return result.showReminders && (
+          result.noteMissing || result.missingAir.length > 0 || result.materials === 0 ||
+          result.photos === 0 || result.workMissing || result.equipmentMissing
+        )
+      })
+    : []
+
+  function sectionReviewClass(id: string) {
+    return reviewIds.has(id) ? REVIEW_ACCENT : ''
+  }
+
   const equipmentTally = activeVisitDate ? equipmentLeftRunning(detail.equipment, activeVisitDate) : ''
   const countEdit = equipmentCountEdit(visitNoteText, equipmentTally)
   const canSwitchVisit = busy === null && !draftPoint
-  const visitDay = toDateKey(new Date())
   const dayLabel = activeVisitDate === visitDay ? 'Today'
     : activeVisitDate && activeVisitDate > visitDay ? 'Upcoming' : 'Past visit'
   const multipleVisitsOnDay = detail.visits.some(
@@ -1555,8 +1598,9 @@ function RestorationProject({
               {closed ? 'Closed' : 'Active'}
             </Badge>
             <select
+              id="loss-source"
               aria-label="Source of loss"
-              className="border-input bg-background h-7 rounded-md border px-2 text-xs"
+              className={`bg-background scroll-mt-36 h-7 rounded-md border px-2 text-xs ${reviewIds.has('loss-source') ? REVIEW_ACCENT : 'border-input'}`}
               value={project.source_of_loss ?? ''}
               onChange={(e) =>
                 void call(
@@ -1688,10 +1732,13 @@ function RestorationProject({
             </p>
           ) : null}
           <DirectionsButtons address={address} />
+          <div className="mt-3 empty:hidden">
+            <StreetViewCard address={address} showUnavailable />
+          </div>
         </Card>
       ) : null}
 
-      <StreetViewCard address={address} />
+      {customer && <RestorationCustomerMessages projectId={projectId} className={SECTION_CARD} />}
 
       {/* ── Estimate ───────────────────────────────────────── */}
       <Card className={SECTION_CARD}>
@@ -2396,7 +2443,10 @@ function RestorationProject({
 
       {/* ── Floor plan ─────────────────────────────────────── */}
       {!closed ? (
-        <Card className={SECTION_CARD}>
+        <Card id="floor-plan" className={`${SECTION_CARD} ${sectionReviewClass('floor-plan')}`}>
+          {reviewIds.has('floor-plan') && (
+            <p className={`mb-1 text-xs font-medium ${REVIEW_TEXT}`}>Room measurements to review</p>
+          )}
           <div ref={workspace} popover={fullPlan ? 'manual' : undefined}
             tabIndex={fullPlan ? -1 : undefined}
             role={fullPlan ? 'region' : undefined} aria-label={fullPlan ? 'Full screen floor plan' : undefined}
@@ -3217,7 +3267,7 @@ function RestorationProject({
 
       {/* ── Work on this visit ─────────────────────────────── */}
       {activeVisit && !financiallyLocked ? (
-        <Card id="work-charges" className={`${SECTION_CARD} @container [overflow-wrap:anywhere]`}>
+        <Card id="work-charges" className={`${SECTION_CARD} ${sectionReviewClass('work-charges')} @container [overflow-wrap:anywhere]`}>
           {/*
             Collapsed on a monitor visit. Most monitors add no work at all —
             they are readings and a look around — so this card sat open taking
@@ -3247,6 +3297,10 @@ function RestorationProject({
               </span>
             </span>
           </button>
+
+          {reviewIds.has('work-charges') && (
+            <p className={`mb-2 text-xs font-medium ${REVIEW_TEXT}`}>No mitigation work logged</p>
+          )}
 
           {workOpen ? (
             <>
@@ -3556,12 +3610,12 @@ function RestorationProject({
 
       {/* ── Equipment ──────────────────────────────────────── */}
       {!financiallyLocked ? (
-        <details id="equipment-charges" className={`${SECTION_CARD} group/equipment @container [overflow-wrap:anywhere]`}>
+        <details id="equipment-charges" className={`${SECTION_CARD} ${sectionReviewClass('equipment-charges')} group/equipment @container [overflow-wrap:anywhere]`}>
           <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md group-open/equipment:mb-3 [&::-webkit-details-marker]:hidden">
             <h2 className={SECTION_TITLE}>
               <Wind className={SECTION_ICON} /> Equipment
             </h2>
-            <span className="text-muted-foreground ml-auto text-right text-sm tabular-nums">
+            <span className={`ml-auto text-right text-sm tabular-nums ${reviewIds.has('equipment-charges') ? REVIEW_TEXT : 'text-muted-foreground'}`}>
               {ledger.reduce((n, l) => n + l.running, 0)} running · {money(ledgerTotal)}
             </span>
             <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/equipment:rotate-180" aria-hidden="true" />
@@ -3879,10 +3933,15 @@ function RestorationProject({
 
       {/* ── Air readings ───────────────────────────────────── */}
       {!closed ? (
-        <Card className={SECTION_CARD}>
+        <Card id="visit-air-readings" className={`${SECTION_CARD} ${sectionReviewClass('visit-air-readings')}`}>
           <h2 className={`${SECTION_TITLE} mb-1`}>
             <Wind className={SECTION_ICON} /> Air readings
           </h2>
+          {reviewIds.has('visit-air-readings') && (
+            <p className={`mb-2 text-xs font-medium ${REVIEW_TEXT}`}>
+              Still to log: {review.missingAir.join(', ')}
+            </p>
+          )}
           <AirReadingsCard
             readings={detail.air_readings}
             activeVisitId={activeVisitId}
@@ -3930,10 +3989,15 @@ function RestorationProject({
 
       {/* ── The day's note ─────────────────────────────────── */}
       {activeVisit && !closed ? (
-        <Card className={SECTION_CARD}>
+        <Card id="visit-note-section" className={`${SECTION_CARD} ${sectionReviewClass('visit-note-section')}`}>
           <h2 className={`${SECTION_TITLE} mb-1`}>
             <Mic className={SECTION_ICON} /> Today&apos;s note
           </h2>
+          {reviewIds.has('visit-note-section') && (
+            <p className={`mb-1 text-xs font-medium ${REVIEW_TEXT}`}>
+              {unsavedNote ? 'Note has unsaved changes' : 'No note saved for this visit'}
+            </p>
+          )}
           <p className="text-muted-foreground mb-3 text-sm">
             Work scans and dictation add to this visit’s draft. Review and save it here.
           </p>
@@ -4041,10 +4105,16 @@ function RestorationProject({
 
       {/* ── Reading points (placed on day 1, tapped on every visit) ── */}
       {!closed ? (
-        <Card className={SECTION_CARD}>
-          <h2 className={`${SECTION_TITLE} mb-1`}>
-            <Droplets className={SECTION_ICON} /> Material moisture readings
-          </h2>
+        <details id="material-readings" className={`${SECTION_CARD} ${sectionReviewClass('material-readings')} group/material`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md group-open/material:mb-3 [&::-webkit-details-marker]:hidden">
+            <h2 className={SECTION_TITLE}>
+              <Droplets className={`${SECTION_ICON} shrink-0`} /> Material readings
+            </h2>
+            <span className={`ml-auto text-right text-sm tabular-nums ${reviewIds.has('material-readings') ? REVIEW_TEXT : 'text-muted-foreground'}`}>
+              {materialReadingCount} {materialReadingCount === 1 ? 'reading' : 'readings'}
+            </span>
+            <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/material:rotate-180" aria-hidden="true" />
+          </summary>
           <p className="text-muted-foreground mb-3 text-sm">
             Open <strong>Map tools → Readings</strong>, choose a material and tap
             the map. Tap the same pin on later visits.
@@ -4072,6 +4142,7 @@ function RestorationProject({
                   new Date(a.taken_at).getTime() -
                   new Date(b.taken_at).getTime(),
               )
+              const visitReading = readingForVisit(history, activeVisitId)
               const latest = history[history.length - 1]
               const atGoal =
                 moistureBand(
@@ -4150,34 +4221,57 @@ function RestorationProject({
                         )
                       }
                     />
-                    <Input
-                      className="h-9 w-20 text-right"
-                      type="number"
-                      step="any"
-                      placeholder="%"
-                      aria-label={`Reading for ${point.label}`}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter') return
-                        const input = e.target as HTMLInputElement
-                        const value = Number(input.value)
-                        if (!Number.isFinite(value) || input.value === '')
-                          return
-                        input.value = ''
-                        void call(
-                          `/api/admin/ops/restoration/projects/${projectId}/readings`,
-                          {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              kind: 'material',
-                              reading_point_id: point.id,
-                              appointment_id: activeVisitId,
-                              value,
-                            }),
-                          },
-                          `read-${point.id}`,
-                        )
+                    <form
+                      key={`${activeVisitId}-${visitReading?.id}-${visitReading?.value}`}
+                      className="flex min-w-0 items-center gap-1.5"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        if (!activeVisitId || busy) return
+                        const raw = String(new FormData(event.currentTarget).get('reading') ?? '')
+                        const value = Number(raw)
+                        if (!raw || !Number.isFinite(value) || value < 0) return
+                        if (visitReading) {
+                          if (Number(visitReading.value) === value) return
+                          void call(
+                            `/api/admin/ops/restoration/readings/${visitReading.id}`,
+                            { method: 'PATCH', body: JSON.stringify({ value }) },
+                            `rd-${visitReading.id}`,
+                          )
+                        } else {
+                          void call(
+                            `/api/admin/ops/restoration/projects/${projectId}/readings`,
+                            {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                kind: 'material',
+                                reading_point_id: point.id,
+                                appointment_id: activeVisitId,
+                                value,
+                              }),
+                            },
+                            `read-${point.id}`,
+                          )
+                        }
                       }}
-                    />
+                    >
+                      <Input
+                        className="h-9 w-20 text-right"
+                        name="reading"
+                        type="number"
+                        min={0}
+                        step="any"
+                        inputMode="decimal"
+                        required
+                        placeholder="%"
+                        aria-label={`Reading for ${point.label}`}
+                        defaultValue={visitReading?.value ?? ''}
+                        disabled={!activeVisitId}
+                      />
+                      <Button type="submit" size="sm" variant="outline" className="h-9 px-2"
+                        disabled={!activeVisitId || busy !== null}>
+                        {visitReading ? 'Update' : 'Log reading'}
+                      </Button>
+                    </form>
                     <button
                       type="button"
                       aria-label={`Remove ${point.label}`}
@@ -4271,15 +4365,21 @@ function RestorationProject({
               </Button>
             </div>
           </div>
-        </Card>
+        </details>
       ) : null}
 
       {/* ── Photos ─────────────────────────────────────────── */}
       {activeVisitId && !closed ? (
-        <Card className={SECTION_CARD}>
-          <h2 className={`${SECTION_TITLE} mb-1`}>
-            <Camera className={SECTION_ICON} /> Photos
-          </h2>
+        <details id="visit-photos" className={`${SECTION_CARD} ${sectionReviewClass('visit-photos')} group/photos`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md group-open/photos:mb-3 [&::-webkit-details-marker]:hidden">
+            <h2 className={SECTION_TITLE}>
+              <Camera className={SECTION_ICON} /> Photos
+            </h2>
+            <span className={`ml-auto text-right text-sm tabular-nums ${reviewIds.has('visit-photos') ? REVIEW_TEXT : 'text-muted-foreground'}`}>
+              {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
+            </span>
+            <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/photos:rotate-180" aria-hidden="true" />
+          </summary>
           <p className="text-muted-foreground mb-3 text-sm">
             Pick the phase once, then shoot as many as you need — they all land
             tagged. Uploading a backlog sorts each photo onto the visit it was
@@ -4390,17 +4490,21 @@ function RestorationProject({
 
           {detail.photos.length > 0 ? (
             <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+              <p className="text-muted-foreground col-span-full text-xs">Photos from all visits</p>
               {detail.photos.map((photo) => (
                 <figure
                   key={photo.id}
                   className="overflow-hidden rounded-md border"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo.public_url}
-                    alt={photo.restoration_phase ?? 'Job photo'}
-                    className="h-20 w-full object-cover"
-                  />
+                  <a href={photo.public_url} target="_blank" rel="noopener noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photo.public_url}
+                      loading="lazy"
+                      alt={photo.restoration_phase ?? 'Job photo'}
+                      className="h-20 w-full object-cover"
+                    />
+                  </a>
                   <figcaption className="bg-muted/40 text-muted-foreground truncate px-1.5 py-1 text-[10px]">
                     {PHOTO_PHASES.find(
                       (p) => p.value === photo.restoration_phase,
@@ -4410,7 +4514,7 @@ function RestorationProject({
               ))}
             </div>
           ) : null}
-        </Card>
+        </details>
       ) : null}
 
       {/* ── Money ──────────────────────────────────────────── */}
@@ -5118,6 +5222,45 @@ function RestorationProject({
             you no longer need, and builds the single invoice for the whole
             loss.
           </p>
+
+          {(reviewItems.length > 0 || otherVisitsToReview.length > 0) && (
+            <section aria-label="Before closing" className="mb-3 rounded-md border border-amber-500/60 bg-amber-500/5 p-3 text-sm">
+              <h3 className={`font-semibold ${REVIEW_TEXT}`}>Review before closing</h3>
+              {reviewItems.length > 0 && (
+                <ul className="mt-1 space-y-1">
+                  {reviewItems.map(item => (
+                    <li key={item.id}>
+                      <a className="underline underline-offset-2" href={`#${item.id}`}
+                        onClick={() => {
+                          const section = document.getElementById(item.id)
+                          if (section instanceof HTMLDetailsElement) section.open = true
+                        }}>
+                        {item.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {otherVisitsToReview.length > 0 && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer">
+                    {otherVisitsToReview.length} other completed {otherVisitsToReview.length === 1 ? 'visit' : 'visits'} to review
+                  </summary>
+                  <ul className="mt-1 space-y-1">
+                    {otherVisitsToReview.map(visit => (
+                      <li key={visit.id}>
+                        <button type="button" className="text-left underline underline-offset-2"
+                          disabled={!canSwitchVisit}
+                          onClick={() => { closePoint(); setActiveVisitId(visit.id) }}>
+                          {visitName(visit)} · {visitDateLabel(visit.appointment_date)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
 
           {/*
             What the invoice will say, before it says it. The deposit was taken
