@@ -3556,36 +3556,23 @@ function RestorationProject({
 
       {/* ── Equipment ──────────────────────────────────────── */}
       {!financiallyLocked ? (
-        <Card id="equipment-charges" className={`${SECTION_CARD} @container [overflow-wrap:anywhere]`}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2">
+        <details id="equipment-charges" className={`${SECTION_CARD} group/equipment @container [overflow-wrap:anywhere]`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md group-open/equipment:mb-3 [&::-webkit-details-marker]:hidden">
             <h2 className={SECTION_TITLE}>
               <Wind className={SECTION_ICON} /> Equipment
             </h2>
-            <span className="text-muted-foreground text-right text-sm">
-              {ledger.reduce((n, l) => n + l.running, 0)} running ·{' '}
-              {money(ledgerTotal)}
-              {activeVisitDate && activeVisitDate !== toDateKey(new Date()) ? (
-                // Looking back at an earlier visit shows what it had cost by
-                // then, not what it costs today.
-                <span className="block text-xs">
-                  as of{' '}
-                  {new Date(`${activeVisitDate}T12:00:00`).toLocaleDateString(
-                    'en-US',
-                    {
-                      month: 'short',
-                      day: 'numeric',
-                    },
-                  )}
-                </span>
-              ) : null}
+            <span className="text-muted-foreground ml-auto text-right text-sm tabular-nums">
+              {ledger.reduce((n, l) => n + l.running, 0)} running · {money(ledgerTotal)}
             </span>
-          </div>
+            <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/equipment:rotate-180" aria-hidden="true" />
+          </summary>
 
           {/*
             How many, then add. Setting ten fans is one action rather than ten
             taps on a phone in a wet basement — but it is still Charles's number
             and Charles's tap, which is the part that matters.
           */}
+          <h3 className="mb-2 text-sm font-medium">Add equipment</h3>
           <div className="mb-3 grid grid-cols-2 gap-2 @min-[520px]:flex @min-[520px]:flex-wrap">
             <div className="col-span-full flex min-w-0 gap-2">
               <Input
@@ -3605,7 +3592,7 @@ function RestorationProject({
                   className="border-input bg-background h-10 min-w-0 flex-1 rounded-md border px-2 text-sm"
                   onChange={(e) => setPlaceRoom(e.target.value)}
                 >
-                  <option value="">Room · Unassigned</option>
+                  <option value="">Choose room later</option>
                   {detail.areas.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
@@ -3887,7 +3874,7 @@ function RestorationProject({
               </div>
             </div>
           ) : null}
-        </Card>
+        </details>
       ) : null}
 
       {/* ── Air readings ───────────────────────────────────── */}
