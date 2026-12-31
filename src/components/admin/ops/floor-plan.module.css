@@ -1,0 +1,110 @@
+.panel {
+  display: contents;
+}
+
+.panel > [data-map-zoom] {
+  bottom: calc(env(safe-area-inset-bottom) + 8px);
+}
+
+/* A short landscape viewport needs all of its height for the drawing.
+   Keep the editor mounted so rotating preserves draft rooms and tool state. */
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 550px) {
+  .full {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .full:has(
+    [data-plan-menu],
+    [data-plan-context] > :not([data-plan-saving]),
+    [data-plan-actions] > fieldset,
+    [data-plan-actions] > button
+  ) {
+    grid-template-columns: clamp(246px, 33vw, 288px) minmax(0, 1fr);
+  }
+
+  .full > [aria-label='Floor plan canvas'] {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    min-width: 0;
+  }
+
+  .bar {
+    grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
+    align-content: start;
+    padding: 5px;
+    gap: 4px;
+  }
+
+  .bar > button {
+    height: 48px;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    padding: 0;
+  }
+
+  .bar > button:last-child span span {
+    display: none;
+  }
+
+  .panel {
+    display: block;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 5px 6px;
+    scrollbar-width: thin;
+  }
+
+  .panel > [data-plan-menu],
+  .panel > [data-plan-context],
+  .panel [data-plan-actions] > fieldset {
+    max-height: none;
+    overflow: visible;
+    padding-inline: 0;
+  }
+
+  .panel [data-plan-actions] > fieldset {
+    padding-inline: 6px;
+    display: block;
+    min-width: 0;
+  }
+
+  .panel [data-plan-actions] > [role='group'] {
+    grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  }
+
+  .panel [data-plan-actions] > [role='group'] button {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .panel > [data-map-zoom] {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+    margin-top: 4px;
+  }
+
+  .panel > [data-map-zoom] button {
+    width: 100%;
+    justify-content: center;
+    height: 40px;
+    padding: 0;
+  }
+
+  .panel button {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  .panel select,
+  .panel input {
+    min-width: 0;
+    max-width: 100%;
+  }
+}

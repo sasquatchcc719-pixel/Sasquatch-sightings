@@ -468,3 +468,60 @@ describe('insets through straight wall pivots', () => {
     expect(() => applyPlanEdit(plan, cut)).toThrow(/window/)
   })
 })
+
+it('snaps a loose end onto a single shared corner and keeps the joint through later edits', () => {
+  const p = bedroom()
+  const a = applyPlanEdit(p, { type: 'draw', x1: -5, y1: 0, x2: -1, y2: -1 })!
+  const loose = a.walls.at(-1)!
+  const end = loose.end_node_id
+  const join = {
+    type: 'move' as const,
+    moves: [{ id: end, x: 0, y: 0, joinTo: '0' }],
+  }
+  const joined = applyPlanEdit(a, join)!
+  expect(joined.nodes.some((n) => n.id === end)).toBe(false)
+  expect(joined.walls.at(-1)?.end_node_id).toBe('0')
+  expect(joined.areas).toEqual(a.areas)
+  expect(
+    applyPlanEdit(joined, {
+      type: 'move',
+      moves: [{ id: '0', x: 1, y: 1 }],
+    })!.walls.at(-1)?.end_node_id,
+  ).toBe('0')
+  expect(() =>
+    applyPlanEdit(a, {
+      type: 'move',
+      moves: [{ id: end, x: 0, y: 1, joinTo: '0' }],
+    }),
+  ).toThrow()
+  expect(() =>
+    applyPlanEdit(a, {
+      type: 'move',
+      moves: [{ id: '0', x: -1, y: -1, joinTo: end }],
+    }),
+  ).toThrow()
+  expect(() =>
+    applyPlanEdit(a, {
+      type: 'move',
+      moves: [{ id: end, x: -5, y: 0, joinTo: loose.start_node_id }],
+    }),
+  ).toThrow()
+})
+
+it('changes area when moving both ends of a wall together and protects openings', () => {
+  const p = bedroom()
+  const shift = (x: number) =>
+    applyPlanEdit(p, {
+      type: 'move',
+      moves: [
+        { id: '1', x, y: 0 },
+        { id: '2', x, y: 13.5 },
+      ],
+    })!
+  expect(shift(14).areas[0]).toMatchObject({
+    floor_sqft: 189,
+    plan_perimeter_ft: 55,
+  })
+  expect(shift(14).openings).toEqual(p.openings)
+  expect(() => shift(12)).toThrow(/door/)
+})

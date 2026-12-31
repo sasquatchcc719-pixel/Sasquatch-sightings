@@ -60,7 +60,7 @@ export const planAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('removeCloset'), areaId: id, id }),
   z.object({
     type: z.literal('move'),
-    moves: z.array(point.extend({ id })).min(1).max(1000),
+    moves: z.array(point.extend({ id, joinTo: id.optional() })).min(1).max(1000),
   }),
   z.object({
     type: z.literal('draw'),
@@ -475,6 +475,22 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
     if (loop) Object.assign(area, measureOutline(loop, area.plan_closets))
     else if (area.plan_closets.length)
       throw new Error('Draw the closet inside a closed room.')
+  }
+  // Join freehand walls after checking openings and lengths. Each measured
+  // room keeps its own corners, as it does when attaching or detaching.
+  if (action.type === 'move') {
+    for (const p of action.moves) {
+      if (!p.joinTo) continue
+      const from = node(p.id), to = node(p.joinTo)
+      const incident = plan.walls.filter(w => w.start_node_id === p.id || w.end_node_id === p.id)
+      if (moved.has(to.id) || from.x !== to.x || from.y !== to.y || !incident.length || incident.some(w => w.area_id))
+        throw new Error('Choose a free wall end and a matching corner.')
+      for (const w of incident) {
+        if (w.start_node_id === p.id) w.start_node_id = to.id
+        else w.end_node_id = to.id
+      }
+      plan.nodes = plan.nodes.filter(n => n.id !== p.id)
+    }
   }
   return plan
 }

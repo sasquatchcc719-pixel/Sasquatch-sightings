@@ -568,3 +568,81 @@ describe('Wall tool angle controls', () => {
     expect(onDrawWall).toHaveBeenLastCalledWith({ x1: 10, y1: 0, x2: 10, y2: 6 })
   })
 })
+
+describe('precision wall editing', () => {
+  it('magnifies a free drag and highlights the actual snapped endpoint until release', () => {
+    const onDrawWall = vi.fn()
+    renderPlan({ tool: 'wall', onDrawWall, openings: [] })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    fireEvent.click(screen.getByRole('button', { name: 'Free angle' }))
+    pointer(canvas, 'pointerdown', 200, 250, 'touch')
+    pointer(canvas, 'pointermove', 125, 123, 'touch')
+    expect(screen.getByLabelText('Wall magnifier')).toBeTruthy()
+    expect(screen.getByLabelText('Snap to corner')).toBeTruthy()
+    expect(onDrawWall).not.toHaveBeenCalled()
+    pointer(canvas, 'pointerup', 125, 123, 'touch')
+    expect(onDrawWall).toHaveBeenCalledWith(
+      expect.objectContaining({ x2: 0, y2: 0 }),
+    )
+    expect(screen.queryByLabelText('Wall magnifier')).toBeNull()
+  })
+
+  it('moves only the selected wall perpendicular to its length and supports exact inches', () => {
+    const onMoveRoom = vi.fn()
+    renderPlan({ tool: 'move', onMoveRoom })
+    fireEvent.click(screen.getByLabelText('Floor plan canvas'), {
+      clientX: 300,
+      clientY: 86,
+    })
+    const handle = screen.getByLabelText('Drag wall in or out')
+    pointer(handle, 'pointerdown', 300, 86, 'touch')
+    pointer(handle, 'pointermove', 309, 129, 'touch')
+    expect(screen.getByLabelText('Wall magnifier')).toBeTruthy()
+    pointer(handle, 'pointerup', 309, 129, 'touch')
+    expect(onMoveRoom).toHaveBeenCalledWith([
+      { id: 'a', x: 0, y: 2 },
+      { id: 'b', x: 20, y: 2 },
+    ])
+    fireEvent.change(screen.getByLabelText('Wall offset in inches'), {
+      target: { value: '6' },
+    })
+    fireEvent.click(screen.getByLabelText('Move wall up'))
+    expect(onMoveRoom).toHaveBeenLastCalledWith([
+      { id: 'a', x: 0, y: -0.5 },
+      { id: 'b', x: 20, y: -0.5 },
+    ])
+  })
+})
+
+it('keeps a sliding wall parallel, previews a matching corner and cancels without writing', () => {
+  const onMoveRoom = vi.fn()
+  const onPlanEdit = vi.fn()
+  renderPlan({
+    tool: 'move',
+    nodes: [...NODES, { id: 'c', x: 20, y: 2 }],
+    onPlanEdit,
+    onMoveRoom,
+  })
+  fireEvent.click(screen.getByLabelText('Floor plan canvas'), {
+    clientX: 300,
+    clientY: 86,
+  })
+  const handle = screen.getByLabelText('Drag wall in or out')
+  pointer(handle, 'pointerdown', 300, 86, 'touch')
+  pointer(handle, 'pointermove', 325, 124, 'touch')
+  expect(screen.getByLabelText('Snap to corner')).toBeTruthy()
+  fireEvent.pointerCancel(handle)
+  expect(screen.queryByLabelText('Wall magnifier')).toBeNull()
+  expect(onPlanEdit).not.toHaveBeenCalled()
+  expect(onMoveRoom).not.toHaveBeenCalled()
+  pointer(handle, 'pointerdown', 300, 86, 'touch')
+  pointer(handle, 'pointermove', 325, 124, 'touch')
+  pointer(handle, 'pointerup', 325, 124, 'touch')
+  expect(onPlanEdit).toHaveBeenCalledWith({
+    type: 'move',
+    moves: [
+      { id: 'a', x: 0, y: 2 },
+      { id: 'b', x: 20, y: 2, joinTo: 'c' },
+    ],
+  })
+})

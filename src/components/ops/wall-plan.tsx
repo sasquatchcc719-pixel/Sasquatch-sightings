@@ -4,7 +4,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useInsetCorner } from './inset-corner'
 import { useDrawnRoom, WallMeasurements } from './drawn-room'
 import { cornerAngle, drawPoint, squareEnd } from '@/lib/ops/restoration-drawn-room'
-import { Minus, Plus, Scan } from 'lucide-react'
+import { Minus, Plus, Scan, MoveVertical } from 'lucide-react'
+import { type Aim, WallMagnifier, WallOffset, shiftedEnds, slideTarget, wallNormal } from './wall-precision'
 import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
 import {
@@ -14,6 +15,7 @@ import {
 import { BAND_PIN_CLASS, type MoistureBand } from '@/lib/ops/restoration-moisture'
 import {
   endPointForLength,
+  findNodeNear,
   findLoops,
   formatFeetInches,
   loopAt,
@@ -75,6 +77,7 @@ export type PlanPin = {
 export type WallPlanTool = 'move' | 'wall' | 'resize' | 'corner' | 'door' | 'pin' | 'attach' | 'pivot' | 'inset' | 'detach' | 'closet'
 
 type Props = {
+  controlsPanel?: { className: string; menu: React.ReactNode; footer: React.ReactNode }
   fullScreen?: boolean
   planVersion?: string
   onCancelInset?: () => void
@@ -123,6 +126,7 @@ type Props = {
 }
 
 export function WallPlan({
+  controlsPanel,
   fullScreen = false,
   planVersion,
   onCancelInset,
@@ -217,6 +221,11 @@ export function WallPlan({
   const [mapZoom, setZoom] = useState(1)
   const [mapPan, setPan] = useState({ x: 0, y: 0 })
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null)
+  const [aim, setAim] = useState<Aim | null>(null)
+  const [shift, setShift] = useState<{ wall: ReturnType<typeof resolveWalls>[number]; down: Point; offset: number; hit?: ReturnType<typeof slideTarget> } | null>(null)
+  const cornerDown = useRef<Point | null>(null)
+  if (tool !== 'move' && selectedWallId) setSelectedWallId(null)
+  if (tool !== 'move' && shift) setShift(null)
   /** Live pointers, so two fingers can be told from one. */
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null)
@@ -226,7 +235,7 @@ export function WallPlan({
   const [draft, setDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
   const [freeAngle, setFreeAngle] = useState(false)
   if (tool !== 'wall' && freeAngle) setFreeAngle(false)
-  const [nodeDrag, setNodeDrag] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [nodeDrag, setNodeDrag] = useState<(PlanNode & { joinTo?: string }) | null>(null)
   const [editingWallId, setEditingWallId] = useState<string | null>(null)
   const [lengthDraft, setLengthDraft] = useState('')
   // Only the editing tools claim taps on a length label. Under the Wall tool a
@@ -261,12 +270,17 @@ export function WallPlan({
   } | null>(null)
 
   const liveNodes = useMemo(() => {
+    if (shift) {
+      const ends = shiftedEnds(shift.wall, shift.offset)
+      return nodes.map(n => ends.find(p => p.id === n.id) ?? n)
+    }
     const withNode = nodes.map((n) =>
       nodeDrag?.id === n.id ? { ...n, x: nodeDrag.x, y: nodeDrag.y } : n,
     )
     return roomDrag ? offsetNodes(withNode, roomDrag.ids, roomDrag.dx, roomDrag.dy) : withNode
-  }, [nodes, nodeDrag, roomDrag])
+  }, [nodes, nodeDrag, roomDrag, shift])
   const resolved = useMemo(() => resolveWalls(liveNodes, walls), [liveNodes, walls])
+  const selectedWall = tool === 'move' && resolved.find(w => w.id === selectedWallId)
   const cornerDegrees = nodeDrag && cornerAngle(resolved, nodeDrag)
 
   const previewWallIds = new Set(roomPreview?.wallIds)
@@ -367,6 +381,7 @@ export function WallPlan({
 
   const snapReach = (pointerType: string) =>
     pointerType === 'touch' ? Math.max(0.4, Math.min(0.7, 11 / (scale * zoom))) : 0.4
+  const cornerReach = (pointerType: string) => Math.min(1.5, (pointerType === 'touch' ? 20 : 10) / (scale * zoom))
 
   /** Screen pixels -> plan feet, through the pan and zoom. */
   const toPlan = (clientX: number, clientY: number, rect: DOMRect) => ({
@@ -380,6 +395,22 @@ export function WallPlan({
     left: (xFt - bounds.minX + paddingFt) * scale * zoom + pan.x,
     top: (yFt - bounds.minY + paddingFt) * scale * zoom + pan.y,
   })
+
+  function fingerAt(event: React.PointerEvent): Point {
+    const el = canvas.current!
+    const p = toPlan(event.clientX - el.clientLeft, event.clientY - el.clientTop, el.getBoundingClientRect())
+    return { x: p.xFt, y: p.yFt }
+  }
+
+  // A short return may be narrower than a thumb. Put its slide handle
+  // beside the wall so both endpoint handles remain available.
+  const mid = selectedWall && toScreen((selectedWall.start.x + selectedWall.end.x) / 2, (selectedWall.start.y + selectedWall.end.y) / 2)
+  let handle = mid
+  if (mid && selectedWall && selectedWall.lengthFt * scale * zoom < 84) {
+    const n = wallNormal(selectedWall)
+    const distance = (width / 2 - mid.left) * n.x + (heightPx / 2 - mid.top) * n.y > 0 ? 46 : -46
+    handle = { left: mid.left + n.x * distance, top: mid.top + n.y * distance }
+  }
 
   function placeExisting(id: string, clientX: number, clientY: number) {
     const rect = canvas.current?.getBoundingClientRect()
@@ -439,7 +470,20 @@ export function WallPlan({
     setDoorDrag({ run, opening, part, down: at })
   }
 
-  return (
+  const zoomControls = fullScreen && !closetDraft && !placing && (tool !== 'inset' || height > 320) && (
+    <div data-map-zoom role="group" aria-label="Map zoom"
+      className="bg-background/95 absolute bottom-2 left-2 z-10 flex rounded-lg border shadow-lg"
+      onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      <button type="button" className="grid size-11 place-items-center" aria-label="Zoom out"
+        onClick={() => zoomAt(zoom / 1.3)}><Minus className="size-5" /></button>
+      <button type="button" className="flex items-center gap-1 border-x px-3 text-sm font-medium"
+        onClick={fitPlan}><Scan className="size-4" /> Fit</button>
+      <button type="button" className="grid size-11 place-items-center" aria-label="Zoom in"
+        onClick={() => zoomAt(zoom * 1.3)}><Plus className="size-5" /></button>
+    </div>
+  )
+
+  const controls = (
     <>
     {inset?.controls}
     {tool === 'wall' && (
@@ -459,6 +503,24 @@ export function WallPlan({
       </div>
     )}
     {drawn?.controls}
+    {selectedWall && <WallOffset key={selectedWall.id} wall={selectedWall}
+      saving={saving || !!shift || !!nodeDrag} offset={shift?.offset}
+      move={onMoveRoom ? feet => onMoveRoom(shiftedEnds(selectedWall, feet)) : undefined}
+      remove={() => { onDeleteWall?.(selectedWall.id); setSelectedWallId(null) }}
+      close={() => setSelectedWallId(null)} />}
+    </>
+  )
+
+  return (
+    <>
+    {controlsPanel ? (
+      <div className={controlsPanel.className}>
+        {controlsPanel.menu}
+        <div data-plan-actions className="contents">{controls}</div>
+        {controlsPanel.footer}
+        {zoomControls}
+      </div>
+    ) : controls}
     <div
       aria-label="Floor plan canvas"
       aria-busy={saving}
@@ -547,7 +609,9 @@ export function WallPlan({
 
         if (tool !== 'wall') return
         const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
-        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt, freeAngle ? 0.4 : snapReach(event.pointerType))
+        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt, snapReach(event.pointerType))
+        const snap = findNodeNear(nodes,x1,y1,.012) ? 'corner' : wallNear(resolved,x1,y1,.01) ? 'wall' : undefined
+        setAim({point:{x:x1,y:y1},finger:{x:xFt,y:yFt},snap})
         // Capture the pointer, or the drag dies the moment it leaves this
         // element — which is most drags, especially on a phone.
         try {
@@ -631,14 +695,18 @@ export function WallPlan({
         if (!draft || tool !== 'wall') return
         const down = pointersRef.current.get(event.pointerId)
         if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) < TAP_SLOP_PX) {
+          setAim(null)
           if (draft.x1 !== draft.x2 || draft.y1 !== draft.y2) setDraft({ ...draft, x2: draft.x1, y2: draft.y1 })
           return
         }
         const rect = event.currentTarget.getBoundingClientRect()
         const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
+        const corner = freeAngle && findNodeNear(nodes.filter(n => n.x !== draft.x1 || n.y !== draft.y1), xFt, yFt, cornerReach(event.pointerType))
         const end = freeAngle
-          ? drawPoint(liveNodes, resolved, xFt, yFt)
+          ? corner || drawPoint(liveNodes, resolved, xFt, yFt)
           : squareEnd(resolved, { x: draft.x1, y: draft.y1 }, { x: xFt, y: yFt }, snapReach(event.pointerType))
+        const snap = findNodeNear(nodes,end.x,end.y,.012) ? 'corner' : wallNear(resolved,end.x,end.y,.01) ? 'wall' : undefined
+        setAim({point:end,finger:{x:xFt,y:yFt},snap})
         setDraft({ ...draft, x2: end.x, y2: end.y })
       }}
       onPointerUp={(event) => {
@@ -695,11 +763,14 @@ export function WallPlan({
         setDraft(null)
       }}
       onPointerUpCapture={(event) => {
+        setAim(null)
         pointersRef.current.delete(event.pointerId)
         if (pointersRef.current.size < 2) pinchRef.current = null
         if (pointersRef.current.size === 0) panStartRef.current = null
       }}
       onPointerCancel={(event) => {
+        setAim(null)
+        setShift(null)
         pointersRef.current.delete(event.pointerId)
         pinchRef.current = null
         panStartRef.current = null
@@ -730,7 +801,7 @@ export function WallPlan({
         }
         if (tool === 'move') {
           // Tap a wall to select it; tap the empty plan to let it go.
-          const hit = wallNear(resolved, xFt, yFt, 1.5 / zoom)
+          const hit = wallNear(resolved, xFt, yFt, 18 / (scale * zoom))
           setSelectedWallId(hit ? hit.wall.id : null)
           return
         }
@@ -892,7 +963,7 @@ export function WallPlan({
                   wall.id === attachWallId
                     ? 'stroke-sky-500'
                     : wall.id === selectedWallId && tool === 'move'
-                      ? 'stroke-red-500'
+                      ? 'stroke-sky-500'
                       : 'stroke-slate-700 dark:stroke-slate-300'
                 }
               />
@@ -976,7 +1047,10 @@ export function WallPlan({
         </>
       ) : null}
 
-      {scale > 0 && tool === 'wall' && (
+      {aim && (draft || shift || nodeDrag) && (
+        <WallMagnifier aim={aim} draft={draft} walls={resolved} width={width} height={heightPx} scale={scale * zoom} toScreen={toScreen} />
+      )}
+      {scale > 0 && (tool === 'wall' || selectedWall) && (
         <WallMeasurements walls={resolved} draft={draft} width={width} height={heightPx} toScreen={toScreen} />
       )}
 
@@ -1241,39 +1315,56 @@ export function WallPlan({
         )
       })()}
 
-      {/*
-        A selected wall, and the X that removes it.
-        Deleting a wall used to mean switching to the Corner tool and tapping
-        its measurement — undiscoverable, and no use at all when the wall was
-        drawn by accident while trying to tap something else.
-      */}
-      {scale > 0 && tool === 'move' && selectedWallId
-        ? (() => {
-            const wall = resolved.find((w) => w.id === selectedWallId)
-            if (!wall) return null
-            const mid = toScreen(
-              (wall.start.x + wall.end.x) / 2,
-              (wall.start.y + wall.end.y) / 2,
-            )
-            return (
-                <button
-                  type="button"
-                  aria-label="Delete this wall"
-                  title={`Delete this ${formatFeetInches(wall.lengthFt)} wall`}
-                  className="absolute z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white bg-red-600 text-sm font-bold text-white shadow"
-                  style={{ left: mid.left, top: mid.top }}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onDeleteWall?.(wall.id)
-                    setSelectedWallId(null)
-                  }}
-                >
-                  ×
-                </button>
-            )
-          })()
-        : null}
+      {mid && handle && handle !== mid && onMoveRoom && (
+        <svg className="pointer-events-none absolute inset-0 size-full">
+          <line x1={mid.left} y1={mid.top} x2={handle.left} y2={handle.top} strokeWidth={2} strokeDasharray="4 3" className="stroke-sky-400" />
+        </svg>
+      )}
+      {scale > 0 && selectedWall && handle && onMoveRoom && (
+        <button
+          type="button"
+          aria-label="Drag wall in or out"
+          className="absolute z-20 grid size-10 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full border-2 border-white bg-sky-700 text-white shadow"
+          style={handle}
+          onClick={event => event.stopPropagation()}
+          onPointerDown={event => {
+            event.stopPropagation()
+            try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Optional. */ }
+            setShift({ wall: selectedWall, down: fingerAt(event), offset: 0 })
+          }}
+          onPointerMove={event => {
+            event.stopPropagation()
+            if (!shift) return
+            const { wall, down } = shift
+            const finger = fingerAt(event)
+            const n = wallNormal(wall)
+            const travel = (finger.x - down.x) * n.x + (finger.y - down.y) * n.y
+            const moved = Math.abs(travel) * scale * zoom >= TAP_SLOP_PX
+            const excluded = new Set(walls.filter(w => (wall.areaId && w.areaId === wall.areaId) ||
+              [wall.startNodeId, wall.endNodeId].some(id => w.startNodeId === id || w.endNodeId === id))
+              .flatMap(w => [w.startNodeId, w.endNodeId]))
+            const hit = moved ? slideTarget(wall, nodes.filter(n => !excluded.has(n.id)), travel, snapReach(event.pointerType)) : undefined
+            const offset = hit?.offset ?? (moved ? snapToGrid(travel, 1 / 12) : 0)
+            setShift({ ...shift, offset, hit })
+            const [a,b] = shiftedEnds(wall,offset)
+            setAim({ finger, activeWall: wall.id, point: hit?.point ?? { x: (a.x+b.x)/2, y: (a.y+b.y)/2 }, snap: hit ? 'corner' : undefined })
+          }}
+          onPointerUp={event => {
+            event.stopPropagation()
+            if (shift?.offset) {
+              const { wall, offset, hit } = shift
+              const moves = shiftedEnds(wall, offset)
+              if (onPlanEdit && hit && !walls.some(w => w.areaId && (w.startNodeId === hit.source || w.endNodeId === hit.source))) {
+                onPlanEdit({type: 'move', moves: moves.map(p => p.id === hit.source ? {...p, joinTo: hit.point.id} : p)})
+              } else onMoveRoom(moves)
+            }
+            setShift(null)
+          }}
+          onPointerCancel={() => setShift(null)}
+        >
+          <MoveVertical className="size-5" style={{ transform: 'rotate(' + Math.atan2(selectedWall.end.y - selectedWall.start.y, selectedWall.end.x - selectedWall.start.x) + 'rad)' }} />
+        </button>
+      )}
 
       {/* Corner handles, only while the corner tool is active. */}
       {tool === 'corner' && cornerDegrees != null && (
@@ -1281,35 +1372,54 @@ export function WallPlan({
           {cornerDegrees}°
         </span>
       )}
-      {scale > 0 && tool === 'corner'
-        ? liveNodes.map((node) => {
+      {scale > 0 && (tool === 'corner' || selectedWall)
+        ? liveNodes.filter(node => !selectedWall || selectedWall.startNodeId === node.id || selectedWall.endNodeId === node.id).map((node) => {
             const screen = toScreen(node.x, node.y)
             return (
               <button
                 key={node.id}
                 type="button"
                 aria-label="Corner"
-                className="absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-slate-700 shadow active:cursor-grabbing dark:bg-slate-200"
+                className="absolute z-10 h-6 w-6 after:absolute after:-inset-2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-slate-700 shadow active:cursor-grabbing dark:bg-slate-200"
                 style={{ left: screen.left, top: screen.top }}
                 onPointerDown={(event) => {
                   event.stopPropagation()
                   try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Optional in embedded browsers. */ }
+                  cornerDown.current = {x:event.clientX, y:event.clientY}
                   setNodeDrag({ id: node.id, x: node.x, y: node.y })
                 }}
                 onPointerCancel={() => setNodeDrag(null)}
                 onPointerMove={(event) => {
                   if (nodeDrag?.id !== node.id) return
-                  const rect = event.currentTarget.parentElement?.getBoundingClientRect()
-                  if (!rect) return
-                  const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
-                  setNodeDrag({ id: node.id, x: snapToGrid(xFt), y: snapToGrid(yFt) })
+                  event.stopPropagation()
+                  const down = cornerDown.current
+                  if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) < TAP_SLOP_PX) {
+                    setNodeDrag(nodes.find(n => n.id === node.id) ?? null)
+                    setAim(null)
+                    return
+                  }
+                  const finger = fingerAt(event)
+                  const attached = walls.filter(w => w.startNodeId === node.id || w.endNodeId === node.id)
+                  const rooms = new Set(attached.map(w => w.areaId).filter(Boolean))
+                  const excluded = new Set(walls.filter(w => attached.includes(w) || (w.areaId && rooms.has(w.areaId)))
+                    .flatMap(w => [w.startNodeId, w.endNodeId]))
+                  const target = findNodeNear(nodes.filter(n => !excluded.has(n.id)), finger.x, finger.y, cornerReach(event.pointerType))
+                  const fixed = resolved.filter(w => w.startNodeId !== node.id && w.endNodeId !== node.id)
+                  const wallHit = !target && !rooms.size && wallNear(fixed, finger.x, finger.y, snapReach(event.pointerType))
+                  const point = target || (wallHit ? drawPoint([], fixed, finger.x, finger.y, snapReach(event.pointerType))
+                    : { x: roundFeet(snapToGrid(finger.x, 1 / 12)), y: roundFeet(snapToGrid(finger.y, 1 / 12)) })
+                  setNodeDrag({ id: node.id, x: point.x, y: point.y, joinTo: !rooms.size ? target?.id : undefined })
+                  setAim({ finger, point, activeWall: selectedWallId ?? attached[0]?.id, snap: target ? 'corner' : wallHit ? 'wall' : undefined })
                 }}
+                onClick={event => event.stopPropagation()}
                 onPointerUp={(event) => {
+                  event.stopPropagation()
                   if (nodeDrag?.id !== node.id) return
                   if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
                   const original = nodes.find(n => n.id === node.id)
                   if (original && (original.x !== nodeDrag.x || original.y !== nodeDrag.y)) {
-                    onMoveNode?.(node.id, nodeDrag.x, nodeDrag.y)
+                    if (nodeDrag.joinTo && onPlanEdit) onPlanEdit({ type: 'move', moves: [nodeDrag] })
+                    else onMoveNode?.(node.id, nodeDrag.x, nodeDrag.y)
                   }
                   setNodeDrag(null)
                 }}
@@ -1382,19 +1492,8 @@ export function WallPlan({
             })
         : null}
 
-      {fullScreen && !closetDraft && !placing && (tool !== 'inset' || height > 320) && (
-        <div data-map-zoom role="group" aria-label="Map zoom"
-          className="bg-background/95 absolute bottom-2 left-2 z-10 flex rounded-lg border shadow-lg"
-          onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-          <button type="button" className="grid size-11 place-items-center" aria-label="Zoom out"
-            onClick={() => zoomAt(zoom / 1.3)}><Minus className="size-5" /></button>
-          <button type="button" className="flex items-center gap-1 border-x px-3 text-sm font-medium"
-            onClick={fitPlan}><Scan className="size-4" /> Fit</button>
-          <button type="button" className="grid size-11 place-items-center" aria-label="Zoom in"
-            onClick={() => zoomAt(zoom * 1.3)}><Plus className="size-5" /></button>
-        </div>
-      )}
-      {offMap.length > 0 && (
+      {!controlsPanel && zoomControls}
+      {!selectedWall && offMap.length > 0 && (
         <OffMapEquipment
           key={visitId}
           pins={offMap}

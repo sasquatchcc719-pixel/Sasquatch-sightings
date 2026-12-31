@@ -41,6 +41,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import planLayout from './floor-plan.module.css'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -1411,6 +1412,13 @@ export function RestorationProjectDetail({
     </Button>
   )
 
+  const attachSubmit = planTool === 'attach' && placementName ? (
+    <Button type="submit" form="room-placement-form" className="mt-2 w-full sm:w-auto"
+      disabled={!roomPreview || attachingRoom}>
+      {attachingRoom ? 'Saving…' : `Attach ${placementName}`}
+    </Button>
+  ) : null
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-28">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2276,21 +2284,28 @@ export function RestorationProjectDetail({
             tabIndex={fullPlan ? -1 : undefined}
             role={fullPlan ? 'region' : undefined} aria-label={fullPlan ? 'Full screen floor plan' : undefined}
             className={fullPlan
-              ? 'bg-background text-foreground fixed inset-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
+              ? planLayout.full + ' bg-background text-foreground fixed inset-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
               : 'contents'}>
           {fullPlan && (
-            <div className="mx-auto grid w-full max-w-xl shrink-0 grid-cols-3 gap-1.5 px-2 py-1.5">
+            <div className={planLayout.bar + " mx-auto grid w-full max-w-xl shrink-0 grid-cols-3 gap-1.5 px-2 py-1.5"}>
               <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" aria-expanded={toolsOpen}
                 onClick={() => setToolsOpen(!toolsOpen)}>
                 <SlidersHorizontal className="size-4" /> Map tools
               </Button>
               {undoMapButton}
-              <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" onClick={() => setFullPlan(false)}>
+              <Button type="button" aria-label="Exit full screen" variant="outline" size="sm" className="h-10 gap-1 px-1" onClick={() => setFullPlan(false)}>
                 <Minimize className="size-4" /> <span>Exit<span className="max-[420px]:sr-only"> full screen</span></span>
               </Button>
             </div>
           )}
-          <div className={!fullPlan ? '@container' : toolsOpen ? '@container max-h-[42dvh] shrink-0 overflow-y-auto overscroll-contain p-2' : 'hidden'}>
+          <WallPlan
+            key={fitRevision}
+            controlsPanel={{
+              className: fullPlan ? planLayout.panel : 'contents',
+              footer: fullPlan && attachSubmit,
+              menu: (
+                <>
+          <div data-plan-menu={toolsOpen || undefined} className={!fullPlan ? '@container' : toolsOpen ? '@container max-h-[42dvh] shrink-0 overflow-y-auto overscroll-contain p-2' : 'hidden'}>
           <div className="mb-2 grid items-center gap-2 @min-[600px]:grid-cols-[auto_1fr]">
             {!fullPlan && (
               <div className="flex items-center justify-between gap-2">
@@ -2676,7 +2691,7 @@ export function RestorationProjectDetail({
             ) : null}
 
           </div>
-          <div className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
+          <div data-plan-context className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
             {showStart && !placingRoom && detail.areas.length > 0 ? (
               <div className="mb-2 grid grid-cols-2 gap-1.5">
                 <p className="text-muted-foreground col-span-2 text-xs">Previous measurements are saved in Rooms.</p>
@@ -2796,7 +2811,7 @@ export function RestorationProjectDetail({
               </form>
             ) : null}
 
-            {mapSaving ? <p role="status" className="mb-1 text-xs">Saving map…</p> : null}
+            {mapSaving ? <p data-plan-saving role="status" className="mb-1 text-xs">Saving map…</p> : null}
             {planTool === 'pivot' || (planTool === 'closet' && !closetDraft) || planTool === 'detach' ? (
               <p className="mb-2 text-sm font-medium">
                 {planTool === 'pivot' ? 'Tap a wall to add a pivot, then drag the new corner.'
@@ -2828,8 +2843,9 @@ export function RestorationProjectDetail({
               />
             ) : null}
           </div>
-            <WallPlan
-              key={fitRevision}
+                </>
+              ),
+            }}
               fullScreen={fullPlan}
               planVersion={planData.version}
               onCancelInset={() => { setPlanTool('move'); setAttachMessage(null) }}
@@ -3075,15 +3091,10 @@ export function RestorationProjectDetail({
                 Drag an icon onto the map or tap it, then tap a spot. These units are already on the job.
               </p>
             ) : null}
-            {planTool === 'attach' && placementName ? (
-              <Button type="submit" form="room-placement-form" className="mt-2 w-full sm:w-auto"
-                disabled={!roomPreview || attachingRoom}>
-                {attachingRoom ? 'Saving…' : `Attach ${placementName}`}
-              </Button>
-            ) : null}
+            {!fullPlan && attachSubmit}
             <p hidden={fullPlan} className="text-muted-foreground mt-1 text-xs">
               {['attach', 'pivot', 'detach', 'closet', 'inset'].includes(planTool) ? null : planTool === 'move'
-                ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
+                ? 'Drag to pan or pinch to zoom. Tap a wall to move it, adjust its ends or delete it.'
                 : planTool === 'wall'
                   ? 'Drag from a corner or wall. Use Free angle for diagonals or Corner to adjust later. Close the outline to create or link a room.'
                   : planTool === 'resize'
