@@ -114,15 +114,15 @@ export function insetFromDrag(
   const det = cross(width, depth)
   const limit = (n: number, length: number) =>
     Math.max(0.5, Math.min(maxInset(length), roundFeet(n)))
+  // Use the same one-inch increments shown on the wall labels. Keep a
+  // typed dimension untouched when dragging along the other axis.
+  const move = (start: number, change: number, length: number) => {
+    const deltaFt = snapToGrid(change, 1 / 12)
+    return limit(deltaFt ? snapToGrid(start + deltaFt, 1 / 12) : start, length)
+  }
   return {
-    widthFt: limit(
-      initialWidth + snapToGrid(cross(delta, depth) / det, 0.25),
-      width.length,
-    ),
-    depthFt: limit(
-      initialDepth + snapToGrid(cross(width, delta) / det, 0.25),
-      depth.length,
-    ),
+    widthFt: move(initialWidth, cross(delta, depth) / det, width.length),
+    depthFt: move(initialDepth, cross(width, delta) / det, depth.length),
   }
 }
 

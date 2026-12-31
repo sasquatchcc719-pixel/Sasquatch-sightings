@@ -389,6 +389,36 @@ describe('inset corner', () => {
     openings: [],
     roomNames: { bed: 'Bedroom' },
   }
+  it('shows live wall lengths across a straight pivot while pulling the inset', () => {
+    const onPlanEdit = vi.fn()
+    renderPlan({
+      ...props,
+      nodes: [...nodes, { id: 'p', x: 1.73, y: 0 }],
+      walls: [
+        ...walls.slice(1),
+        { ...walls[0], endNodeId: 'p' },
+        { ...walls[0], id: 'tail', startNodeId: 'p' },
+      ],
+      onPlanEdit,
+    })
+    const handle = screen.getAllByRole('button', { name: /Inset corner of Bedroom/ })
+      .find((button) => parseFloat(button.style.left) < 100 && parseFloat(button.style.top) < 100)!
+    const labels = () => screen.getAllByLabelText(/^(Inset|Wall) length /)
+      .map((el) => el.textContent).sort()
+    expect(labels()).toEqual(['12′', '12′', '20′', '20′'])
+    pointer(handle, 'pointerdown', 86, 86, 'touch')
+    pointer(handle, 'pointermove', 172, 300, 'touch')
+    expect(labels()).toEqual(['10′', '12′', '16′', '20′', '2′', '4′'])
+    pointer(handle, 'pointermove', 174, 300, 'touch')
+    expect(screen.getByLabelText('Inset length 4′ 1″')).toBeTruthy()
+    expect(screen.getByLabelText('Wall length 15′ 11″')).toBeTruthy()
+    expect(screen.getByText('15′ 11″ of wall left')).toBeTruthy()
+    expect(screen.getByText('2′ of wall left')).toBeTruthy()
+    pointer(handle, 'pointerup', 174, 300, 'touch')
+    fireEvent.change(screen.getByLabelText('Width (ft)'), { target: { value: '4.5' } })
+    expect(screen.getByLabelText('Wall length 15′ 6″')).toBeTruthy()
+    expect(onPlanEdit).not.toHaveBeenCalled()
+  })
   it('previews a drag, allows exact edits and submits one action only on Save', () => {
     const onPlanEdit = vi.fn()
     renderPlan({ ...props, onPlanEdit })

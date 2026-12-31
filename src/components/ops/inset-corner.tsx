@@ -11,6 +11,7 @@ import {
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
 import type { MappedCloset, Point } from '@/lib/ops/restoration-plan-geometry'
 import {
+  formatFeetInches,
   TAP_SLOP_PX,
   type PlanNode,
   type PlanWall,
@@ -177,20 +178,54 @@ export function useInsetCorner({
             ))}
           </div>
           <p
-            className={`min-h-8 text-xs sm:col-span-2 sm:mt-1 sm:min-h-4 ${error ? 'text-destructive' : ''}`}
+            className={`min-h-8 text-xs sm:col-span-2 sm:mt-1 sm:grid sm:min-h-4 sm:grid-cols-2 sm:gap-x-3 ${error ? 'text-destructive' : ''}`}
             role={error ? 'alert' : undefined}
           >
             {error ??
-              (preview
-                ? preview.measured.floor_sqft +
-                  ' SF remaining · Affected measurements kept'
-                : 'Drag a blue corner inward or tap to set its size.')}
+              (preview && corner ? (
+                <>
+                  <span className="grid grid-cols-2 gap-2 font-medium text-sky-700 tabular-nums sm:col-start-2 sm:row-start-1 dark:text-sky-300">
+                    <span>
+                      {formatFeetInches(corner.width.length - widthFt)} of wall
+                      left
+                    </span>
+                    <span>
+                      {formatFeetInches(corner.depth.length - depthFt)} of wall
+                      left
+                    </span>
+                  </span>
+                  <span className="sm:col-start-1 sm:row-start-1">
+                    {preview.measured.floor_sqft} SF remaining · Affected measurements kept
+                  </span>
+                </>
+              ) : (
+                'Drag a blue corner inward or tap to set its size.'
+              ))}
           </p>
         </>
       )}
     </fieldset>
   )
   const xy = (p: Point) => toScreen(p.x, p.y)
+  // Label the visible runs, not the individual records split by straight
+  // pivots. Keep the original outline when there is no valid preview.
+  const outline =
+    selected?.corners[0].loop
+      .filter((p, i, loop) => {
+        const a = loop[(i + loop.length - 1) % loop.length]
+        const b = loop[(i + 1) % loop.length]
+        const dx = b.x - a.x,
+          dy = b.y - a.y
+        return (
+          Math.abs(dx * (p.y - a.y) - dy * (p.x - a.x)) >
+          0.01 * Math.hypot(dx, dy)
+        )
+      })
+      .flatMap<Point>((p) => {
+        if (!preview || !corner || p.id !== corner.origin.id) return [p]
+        const path = [preview.a, preview.inside, preview.b]
+        return corner.widthFirst ? path : path.reverse()
+      }) ?? []
   const points = (...ps: Point[]) =>
     ps
       .map((p) => {
@@ -246,6 +281,33 @@ export function useInsetCorner({
             />
           </svg>
         )}
+        {outline.map((a, i) => {
+          const b = outline[(i + 1) % outline.length]
+          const dx = b.x - a.x,
+            dy = b.y - a.y
+          const length = Math.hypot(dx, dy)
+          const label = formatFeetInches(length)
+          const cut = a === preview?.inside || b === preview?.inside
+          const position = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2)
+          // Move short labels beside the wall so handles can't cover them.
+          if (Math.abs(dx) > Math.abs(dy)) {
+            if (length * pixelsPerFt < 78)
+              position.top += corner && corner.depth.y < 0 ? 26 : -26
+          } else if (length * pixelsPerFt < 56) {
+            position.left += corner && corner.width.x < 0 ? -42 : 42
+          }
+          return (
+            <span
+              key={i}
+              role="img"
+              aria-label={(cut ? 'Inset' : 'Wall') + ' length ' + label}
+              className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap text-white tabular-nums shadow ${cut ? 'bg-sky-700' : 'bg-slate-800'}`}
+              style={position}
+            >
+              {label}
+            </span>
+          )
+        })}
         {selected.corners.map((c, i) => {
           const current = c === corner && preview
           const screen = xy(current ? current.inside : c.origin)
@@ -280,7 +342,7 @@ export function useInsetCorner({
               type="button"
               aria-label={'Inset corner of ' + selected.name + ' ' + (i + 1)}
               aria-pressed={c === corner}
-              className="group absolute z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none place-items-center active:cursor-grabbing"
+              className="absolute z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none place-items-center active:cursor-grabbing"
               style={screen}
               onPointerDown={(e) => {
                 e.stopPropagation()
@@ -324,14 +386,6 @@ export function useInsetCorner({
               <span
                 className={`size-6 rounded-full border-2 border-white bg-sky-600 shadow ${c === corner ? 'ring-4 ring-sky-400/60' : ''}`}
               />
-              {current && (
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute bottom-full mb-2 hidden rounded bg-sky-700 px-1.5 py-1 text-xs font-semibold whitespace-nowrap text-white group-active:block"
-                >
-                  {widthFt}′ × {depthFt}′
-                </span>
-              )}
             </button>
           )
         })}
