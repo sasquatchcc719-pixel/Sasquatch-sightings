@@ -32,7 +32,7 @@ export function RestorationChargeRemoveButton({
       type="button"
       size="sm"
       variant="ghost"
-      className="text-destructive hover:text-destructive h-8 gap-1.5"
+      className="text-destructive hover:text-destructive h-10 gap-1.5 px-2"
       disabled={disabled || status === 'deleting' || status === 'deleted'}
       aria-label={`${buttonLabel}: ${target}`}
       onClick={async () => {

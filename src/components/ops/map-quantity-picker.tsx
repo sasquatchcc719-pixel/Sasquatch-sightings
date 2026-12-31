@@ -112,7 +112,7 @@ export function SavedQuantity({
   const [draft, setDraft] = useState<string | null>(null)
   return (
     <Input
-      className="h-8 w-20 text-right"
+      className="h-10 w-24 px-2 text-right tabular-nums"
       type="number"
       min={0}
       step="any"

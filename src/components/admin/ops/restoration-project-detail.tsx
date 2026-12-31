@@ -123,7 +123,11 @@ import {
   unitDays,
 } from '@/lib/ops/restoration-equipment-ledger'
 import { buildRestorationBillingSummary } from '@/lib/ops/restoration-billing-summary'
-import { EquipmentBillingDateEditor } from '@/components/admin/ops/equipment-billing-date-editor'
+import {
+  EquipmentBillingDateEditor,
+  equipmentDateGrid,
+  EquipmentDateField,
+} from '@/components/admin/ops/equipment-billing-date-editor'
 import { RestorationChargeRemoveButton } from '@/components/admin/ops/restoration-charge-remove-button'
 import { deleteRestorationChargeAndRefresh } from '@/lib/ops/restoration-charge-client'
 
@@ -341,10 +345,11 @@ function toDateKey(date: Date): string {
 const money = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 
-const shortDate = (value: string) =>
+const shortDate = (value: string, showYear = false) =>
   new Date(`${value}T12:00:00`).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
+    year: showYear ? 'numeric' : undefined,
   })
 
 /** The standard arc of a water-loss file, which is also how the report is organised. */
@@ -367,12 +372,15 @@ const PHOTO_PHASES = [
  * so when something is amber on this screen it always means "not dry yet".
  */
 const SECTION_CARD =
-  'border-border/60 bg-card/80 relative overflow-hidden p-5 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-sky-500/70'
+  'border-border/60 bg-card/80 relative overflow-hidden p-3.5 sm:p-5 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-sky-500/70'
 const SECTION_TITLE = 'flex items-center gap-2 text-lg font-semibold'
 const SECTION_ICON = 'h-4 w-4 text-sky-600 dark:text-sky-400'
 const PANEL_HEAD =
   'bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:text-sky-200 px-3 py-2 text-xs'
 const ACTION_BUTTON = 'bg-sky-600 text-white hover:bg-sky-500'
+
+const PAYMENT_ROW =
+  'grid grid-cols-1 gap-2 @min-[260px]:grid-cols-[minmax(0,1fr)_9rem] @min-[440px]:grid-cols-[10rem_10rem]'
 
 const MATERIALS = [
   'Drywall',
@@ -1362,11 +1370,11 @@ export function RestorationProjectDetail({
     const target = `${code} ${unit} in ${room}, in ${shortDate(placedOn)}, out ${shortDate(removedOn)}, ID ${placementId.slice(-8)}`
     return (
       <div key={placementId} className="border-border/60 flex w-full flex-wrap items-center gap-2 border-t pt-2 text-xs">
-        <div className="mr-auto min-w-0 break-words">
+        <div className="mr-auto min-w-0 [overflow-wrap:anywhere]">
           <div className="font-medium">{unit} · {room}</div>
           <div className="text-muted-foreground">Pulled {shortDate(removedOn)}</div>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           <Button type="button" size="sm" variant="outline"
             className="h-9 gap-1 border-sky-500/40 px-2 text-sky-700 dark:text-sky-300"
             disabled={busy !== null}
@@ -1417,7 +1425,7 @@ export function RestorationProjectDetail({
   ) : null
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-28">
+    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-1 pt-4 pb-28 sm:px-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -3221,7 +3229,7 @@ export function RestorationProjectDetail({
 
       {/* ── Work on this visit ─────────────────────────────── */}
       {activeVisit && !financiallyLocked ? (
-        <Card id="work-charges" className={SECTION_CARD}>
+        <Card id="work-charges" className={`${SECTION_CARD} @container scroll-mt-24 [overflow-wrap:anywhere]`}>
           {/*
             Collapsed on a monitor visit. Most monitors add no work at all —
             they are readings and a look around — so this card sat open taking
@@ -3230,7 +3238,7 @@ export function RestorationProjectDetail({
           */}
           <button
             type="button"
-            className="mb-3 flex w-full items-center justify-between text-left"
+            className="mb-3 flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 text-left"
             onClick={() => setWorkOpenOverride(!workOpen)}
           >
             <h2 className={SECTION_TITLE}>
@@ -3516,7 +3524,7 @@ export function RestorationProjectDetail({
                     key={line.id}
                     className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm"
                   >
-                    <span className="min-w-0 basis-full sm:flex-1">{line.name_snapshot}</span>
+                    <span className="min-w-0 basis-full @min-[470px]:flex-1">{line.name_snapshot}</span>
                     <SavedQuantity
                       label={line.name_snapshot}
                       quantity={line.quantity}
@@ -3527,10 +3535,10 @@ export function RestorationProjectDetail({
                         `qty-${line.id}`,
                       )}
                     />
-                    <span className="text-muted-foreground w-10 text-xs">
+                    <span className="text-muted-foreground text-xs">
                       {line.pricing_unit_snapshot}
                     </span>
-                    <span className="w-20 text-right font-medium">
+                    <span className="ml-auto text-right font-medium tabular-nums">
                       {money(Number(line.line_total))}
                     </span>
                     <RestorationChargeRemoveButton
@@ -3570,8 +3578,8 @@ export function RestorationProjectDetail({
 
       {/* ── Equipment ──────────────────────────────────────── */}
       {!financiallyLocked ? (
-        <Card id="equipment-charges" className={SECTION_CARD}>
-          <div className="mb-3 flex items-center justify-between">
+        <Card id="equipment-charges" className={`${SECTION_CARD} @container scroll-mt-24 [overflow-wrap:anywhere]`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2">
             <h2 className={SECTION_TITLE}>
               <Wind className={SECTION_ICON} /> Equipment
             </h2>
@@ -3600,31 +3608,40 @@ export function RestorationProjectDetail({
             taps on a phone in a wet basement — but it is still Charles's number
             and Charles's tap, which is the part that matters.
           */}
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Input
-              className="h-8 w-16 text-right"
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              aria-label="How many to place"
-              value={placeCount}
-              onChange={(e) => setPlaceCount(e.target.value)}
-            />
-            {detail.areas.length > 0 && (
-              <select aria-label="Room for new equipment" value={roomNames[placeRoom] ? placeRoom : ''}
-                className="border-input bg-background h-8 max-w-full rounded-md border px-2 text-sm"
-                onChange={e => setPlaceRoom(e.target.value)}>
-                <option value="">Room · Unassigned</option>
-                {detail.areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            )}
+          <div className="mb-3 grid grid-cols-2 gap-2 @min-[520px]:flex @min-[520px]:flex-wrap">
+            <div className="col-span-full flex min-w-0 gap-2">
+              <Input
+                className="h-10 w-16 shrink-0 text-right"
+                type="number"
+                min={1}
+                max={60}
+                step={1}
+                aria-label="How many to place"
+                value={placeCount}
+                onChange={(e) => setPlaceCount(e.target.value)}
+              />
+              {detail.areas.length > 0 && (
+                <select
+                  aria-label="Room for new equipment"
+                  value={roomNames[placeRoom] ? placeRoom : ''}
+                  className="border-input bg-background h-10 min-w-0 flex-1 rounded-md border px-2 text-sm"
+                  onChange={(e) => setPlaceRoom(e.target.value)}
+                >
+                  <option value="">Room · Unassigned</option>
+                  {detail.areas.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             {EQUIPMENT_CODES.map((equipment) => (
               <Button
                 key={equipment.code}
                 size="sm"
                 variant="outline"
-                className="gap-1 border-sky-500/40 text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40"
+                className="h-10 gap-1 border-sky-500/40 px-1 text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40 @min-[520px]:px-3"
                 disabled={
                   busy === `place-${equipment.code}` ||
                   !(Number(placeCount) > 0)
@@ -3668,16 +3685,16 @@ export function RestorationProjectDetail({
                 const line = ledger.find((l) => l.code === row.catalog_code)
                 return (
                   <div key={row.catalog_code} className="py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1">
-                        <code className="text-xs">{row.catalog_code}</code>{' '}
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 @max-[245px]:grid-cols-1">
+                      <span>
+                        <code className="text-muted-foreground text-xs">{row.catalog_code}</code>{' '}
                         {row.description}
                       </span>
-                      <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
-                        {money(Number(row.unit_price))} × {line?.unitDays ?? 0}d
-                      </span>
-                      <span className="w-20 text-right font-medium">
+                      <span className="font-medium tabular-nums">
                         {money((line?.unitDays ?? 0) * Number(row.unit_price))}
+                      </span>
+                      <span className="text-muted-foreground col-span-full text-xs tabular-nums">
+                        {line?.unitDays ?? 0} unit-day{line?.unitDays === 1 ? '' : 's'} × {money(Number(row.unit_price))}
                       </span>
                     </div>
                     {line && (
@@ -3694,7 +3711,7 @@ export function RestorationProjectDetail({
                     )}
                     {line ? (
                       <details className="mt-1">
-                        <summary className="text-muted-foreground cursor-pointer text-xs">
+                        <summary className="cursor-pointer py-2 text-xs font-medium text-sky-700 dark:text-sky-300">
                           Manage {line.units.length} placement
                           {line.units.length === 1 ? '' : 's'}
                           {line.pulled ? ` · ${line.pulled} pulled · Restore or edit` : ' — rooms, dates and removal'}
@@ -3712,18 +3729,15 @@ export function RestorationProjectDetail({
                             .map((batch) => (
                               <div
                                 key={`${batch.placedOn}-${batch.removedOn ?? 'on'}`}
-                                className="border-border/60 flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"
+                                className="border-border/60 @container flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"
                               >
-                                <span className="tabular-nums">
-                                  ×{batch.units}
+                                <span className="text-muted-foreground tabular-nums">
+                                  {batch.units} unit{batch.units === 1 ? '' : 's'} × {batch.days} day{batch.days === 1 ? '' : 's'} = {batch.unitDays} unit-day{batch.unitDays === 1 ? '' : 's'}
                                 </span>
-                                <label className="flex items-center gap-1">
-                                  <span className="text-muted-foreground">
-                                    in
-                                  </span>
-                                  <Input
-                                    className="h-7 w-32 text-xs"
-                                    type="date"
+                                <div className={`${equipmentDateGrid} basis-full`}>
+                                  <EquipmentDateField
+                                    label="In"
+                                    code={row.catalog_code}
                                     defaultValue={batch.placedOn}
                                     onBlur={(e) => {
                                       if (
@@ -3744,14 +3758,9 @@ export function RestorationProjectDetail({
                                       )
                                     }}
                                   />
-                                </label>
-                                <label className="flex items-center gap-1">
-                                  <span className="text-muted-foreground">
-                                    out
-                                  </span>
-                                  <Input
-                                    className="h-7 w-32 text-xs"
-                                    type="date"
+                                  <EquipmentDateField
+                                    label="Out"
+                                    code={row.catalog_code}
                                     defaultValue={batch.removedOn ?? ''}
                                     onBlur={(e) => {
                                       const value = e.target.value || null
@@ -3769,12 +3778,7 @@ export function RestorationProjectDetail({
                                       )
                                     }}
                                   />
-                                </label>
-                                <span className="text-muted-foreground tabular-nums">
-                                  {batch.days} day{batch.days === 1 ? '' : 's'}{' '}
-                                  each = {batch.unitDays} unit-day
-                                  {batch.unitDays === 1 ? '' : 's'}
-                                </span>
+                                </div>
                                 {batch.ids.map((placementId) => {
                                   if (batch.removedOn) {
                                     return pulledEquipmentRow(placementId, row.catalog_code, batch, Number(row.unit_price))
@@ -3782,13 +3786,13 @@ export function RestorationProjectDetail({
                                   const at = equipmentLocations.positions.get(placementId)
                                   const room = equipmentLocations.rooms.get(placementId) ?? null
                                   return (
-                                    <div key={placementId} className="border-border/60 flex basis-full flex-wrap items-center gap-2 border-t pt-2">
+                                    <div key={placementId} className="border-border/60 flex min-w-0 basis-full flex-wrap items-center gap-2 border-t pt-2">
                                       <span>Unit {unitNumbers.get(placementId)}</span>
                                       {at?.x != null && at?.y != null ? (
                                         <span className="mr-auto">{equipmentRoomName(room)} · On map</span>
                                       ) : (
                                         <select aria-label={`Room for ${row.catalog_code} unit ${unitNumbers.get(placementId)}`}
-                                          className="border-input bg-background mr-auto h-8 max-w-full rounded-md border px-2"
+                                          className="border-input bg-background mr-auto h-10 min-w-0 max-w-full rounded-md border px-2"
                                           value={room ?? ''} disabled={!activeVisitId || busy !== null}
                                           onChange={e => void assignEquipmentRoom(placementId, e.target.value || null)}>
                                           <option value="">Unassigned</option>
@@ -3847,7 +3851,7 @@ export function RestorationProjectDetail({
                   ),
                 ).flatMap(([code, all]) => unitsByRoom(all, equipmentLocations.rooms).map(({room, ids}) => (
                   <div key={code + room} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 @max-[275px]:basis-full">
                       <code className="font-mono text-xs text-sky-600 dark:text-sky-400">
                         {code}
                       </code>{' '}
@@ -4066,8 +4070,9 @@ export function RestorationProjectDetail({
             <Droplets className={SECTION_ICON} /> Material moisture readings
           </h2>
           <p className="text-muted-foreground mb-3 text-sm">
-            Points are placed once and re-read on every monitor visit, so you
-            can see a spot trending down — or stalling.
+            On the map, open <strong>Map tools → Place</strong>, choose the material,
+            then tap <strong>+ Reading point</strong> and tap the spot. Tap the same
+            pin each visit to log a reading.
           </p>
 
           {/*
@@ -4434,71 +4439,69 @@ export function RestorationProjectDetail({
       ) : null}
 
       {/* ── Money ──────────────────────────────────────────── */}
-      <Card id="money" className={`${SECTION_CARD} border-sky-500/30`}>
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            <h2 className={SECTION_TITLE}>
-              <DollarSign className={SECTION_ICON} /> Money
-            </h2>
-            <p className="text-muted-foreground mt-1 text-sm">
-              {financiallyLocked
-                ? 'These charges are locked because the job is closed or invoiced.'
-                : 'Every charge on the whole job to date. No estimate required.'}
-            </p>
-          </div>
-          <div className="shrink-0 text-right">
+      <Card
+        id="money"
+        className={`${SECTION_CARD} @container scroll-mt-24 border-sky-500/30 [overflow-wrap:anywhere]`}
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className={SECTION_TITLE}>
+            <DollarSign className={SECTION_ICON} /> Money
+          </h2>
+          <div className="ml-auto text-right">
             <span className="text-muted-foreground block text-xs">
               Current charges
             </span>
-            <span className="text-2xl font-semibold text-sky-700 tabular-nums dark:text-sky-300">
+            <span className="text-xl font-semibold text-sky-700 tabular-nums dark:text-sky-300">
               {money(detail.totals.gross_subtotal)}
             </span>
           </div>
+          {financiallyLocked && (
+            <p className="text-muted-foreground basis-full text-xs">
+              Charges are locked because the job is closed or invoiced.
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-4">
           <section aria-labelledby="money-work">
-            <div className="mb-1 flex items-center justify-between gap-3 border-b pb-2">
+            <div className="flex flex-wrap items-center gap-x-2 border-b pb-2">
               <h3 id="money-work" className="font-semibold">
                 Work charges
               </h3>
-              <div className="flex items-center gap-3">
-                {!financiallyLocked ? (
-                  <a
-                    href="#work-charges"
-                    className="text-xs text-sky-700 underline underline-offset-2 dark:text-sky-300"
-                  >
-                    Add or edit
-                  </a>
-                ) : null}
-                <span className="font-medium tabular-nums">
-                  {money(detail.totals.work)}
-                </span>
-              </div>
+              {!financiallyLocked && (
+                <a
+                  href="#work-charges"
+                  className="py-2 text-xs text-sky-700 underline underline-offset-2 @max-[275px]:order-last @max-[275px]:basis-full dark:text-sky-300"
+                >
+                  Add or edit
+                </a>
+              )}
+              <span className="ml-auto font-semibold tabular-nums">
+                {money(detail.totals.work)}
+              </span>
             </div>
             {billingSummary.work.length > 0 ? (
               <div className="divide-y">
                 {billingSummary.work.map((line) => (
-                  <div
-                    key={line.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 text-sm"
-                  >
-                    <div className="min-w-0">
+                  <div key={line.id} className="py-3 text-sm">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 @max-[250px]:grid-cols-1">
                       <p className="font-medium">{line.description}</p>
-                      <p className="text-muted-foreground mt-0.5 text-xs capitalize">
-                        {line.visitType ?? 'visit'} ·{' '}
-                        {shortDate(line.appointmentDate)}
-                        {line.mapRoomIds?.length ? ` · ${roomLabel(roomsFor(line.unit), line.mapRoomIds)}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end">
-                      <p className="font-medium tabular-nums">
+                      <p className="font-semibold tabular-nums">
                         {money(line.lineTotal)}
                       </p>
-                      <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+                      <p className="text-muted-foreground col-span-full text-xs tabular-nums">
                         {line.quantity.toLocaleString()}
                         {line.unit ? ` ${line.unit}` : ''} ×{' '}
                         {money(line.unitPrice)}
+                      </p>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
+                      <p className="text-muted-foreground min-w-32 flex-1 text-xs capitalize">
+                        {line.visitType ?? 'visit'} ·{' '}
+                        {shortDate(line.appointmentDate)}
+                        {line.mapRoomIds?.length
+                          ? ` · ${roomLabel(roomsFor(line.unit), line.mapRoomIds)}`
+                          : ''}
                       </p>
                       {!financiallyLocked ? (
                         <RestorationChargeRemoveButton
@@ -4526,19 +4529,11 @@ export function RestorationProjectDetail({
           </section>
 
           <section aria-labelledby="money-equipment">
-            <div className="mb-1 flex items-center justify-between gap-3 border-b pb-2">
-              <div>
-                <h3 id="money-equipment" className="font-semibold">
-                  Equipment charges
-                </h3>
-                {!financiallyLocked && billingSummary.equipment.length > 0 ? (
-                  <p className="text-muted-foreground mt-0.5 text-xs">
-                    Edit the dates below and save. An out date stops daily
-                    accrual.
-                  </p>
-                ) : null}
-              </div>
-              <span className="font-medium tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 border-b pb-2">
+              <h3 id="money-equipment" className="font-semibold">
+                Equipment charges
+              </h3>
+              <span className="ml-auto font-semibold tabular-nums">
                 {money(detail.totals.equipment)}
               </span>
             </div>
@@ -4546,94 +4541,125 @@ export function RestorationProjectDetail({
               <div className="divide-y">
                 {billingSummary.equipment.map((line) => (
                   <div key={line.code} className="py-3 text-sm">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium">
-                          <code className="mr-1 text-xs">{line.code}</code>
-                          {line.description}
-                        </p>
-                        <p className="text-muted-foreground mt-1 text-xs">
-                          {equipmentRoomSummary(line.batches.flatMap(batch => batch.ids))}
-                        </p>
-                        <p className="text-muted-foreground mt-1 text-xs">
-                          {line.running} running
-                          {line.pulled > 0 ? ` · ${line.pulled} pulled` : ''}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-medium tabular-nums">
-                          {money(line.lineTotal)}
-                        </p>
-                        <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
-                          {line.unitDays.toLocaleString()} unit-day
-                          {line.unitDays === 1 ? '' : 's'} ×{' '}
-                          {money(line.unitPrice)}
-                        </p>
-                      </div>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 @max-[250px]:grid-cols-1">
+                      <p className="font-medium">
+                        <code className="text-muted-foreground mr-1 text-xs">
+                          {line.code}
+                        </code>
+                        {line.description}
+                      </p>
+                      <p className="font-semibold tabular-nums">
+                        {money(line.lineTotal)}
+                      </p>
+                      <p className="text-muted-foreground col-span-full text-xs tabular-nums">
+                        {line.unitDays.toLocaleString()} unit-day
+                        {line.unitDays === 1 ? '' : 's'} ×{' '}
+                        {money(line.unitPrice)}
+                      </p>
                     </div>
-                    <div className="mt-2 flex flex-col gap-2">
+                    <div className="mt-2 grid gap-2">
                       {line.batches.map((batch, index) => (
-                        <div key={batch.ids.join('-')}>
-                          <p className="text-muted-foreground text-xs">{equipmentRoomSummary(batch.ids)}</p>
-                          <EquipmentBillingDateEditor
-                            id={`equipment-dates-${line.code.replace(/[^a-zA-Z0-9]/g, '-')}-${index}`}
-                            code={line.code}
-                            units={batch.units}
-                            placedOn={batch.placedOn}
-                            removedOn={batch.removedOn}
-                            disabled={financiallyLocked}
-                            onSave={async (placedOn, removedOn) =>
-                              Boolean(
-                                await call(
-                                  `/api/admin/ops/restoration/projects/${projectId}/equipment/days`,
-                                  {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({
-                                      ids: batch.ids,
-                                      placed_on: placedOn,
-                                      removed_on: removedOn,
-                                    }),
-                                  },
-                                  `billing-dates-${batch.ids[0]}`,
-                                ),
-                              )
-                            }
-                          />
-                          {!financiallyLocked && batch.removedOn ? (
-                            <div className="mt-2 grid gap-2">
-                              {batch.ids.map(placementId => pulledEquipmentRow(
-                                placementId, line.code, batch, line.unitPrice,
-                              ))}
-                            </div>
-                          ) : !financiallyLocked ? (
-                            <div className="flex flex-wrap items-center justify-end gap-1 px-2 pt-1">
-                              <span className="text-muted-foreground mr-auto text-xs">
-                                Each button removes only that one placement.
-                              </span>
-                              {batch.ids.map((placementId) => (
-                                <RestorationChargeRemoveButton
-                                  key={placementId}
-                                  label={`Remove unit ${unitNumbers.get(placementId)} · ${equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)}`}
-                                  target={`${line.code} unit ${unitNumbers.get(placementId)}, in ${shortDate(batch.placedOn)}, still running, ID ${placementId.slice(-8)}`}
-                                  amount={
-                                    unitDays(
-                                      batch.placedOn,
-                                      batch.removedOn,
-                                      toDateKey(new Date()),
-                                    ) * line.unitPrice
-                                  }
-                                  disabled={busy !== null}
-                                  onRemove={() =>
-                                    removeCharge(
-                                      `/api/admin/ops/restoration/equipment/${placementId}?projectId=${encodeURIComponent(projectId)}`,
-                                      `money-del-equipment-${placementId}`,
-                                      `Removed one ${line.code} placement and refreshed the job total.`,
-                                    )
-                                  }
-                                />
-                              ))}
-                            </div>
-                          ) : null}
+                        <div
+                          key={batch.ids.join('-')}
+                          className="bg-muted/25 min-w-0 rounded-md border px-3 text-xs"
+                        >
+                          <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 pt-2">
+                            <span className="font-medium">
+                              {batch.units}{' '}
+                              {batch.removedOn ? 'pulled' : 'running'}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {batch.removedOn
+                                ? `${shortDate(batch.placedOn, true)} – ${shortDate(batch.removedOn, true)}`
+                                : `Since ${shortDate(batch.placedOn, true)}`}
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground mt-1 last:pb-2">
+                            {equipmentRoomSummary(batch.ids)}
+                          </p>
+                          {!financiallyLocked && (
+                            <details className="group/units">
+                              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-1 font-medium text-sky-700 dark:text-sky-300 [&::-webkit-details-marker]:hidden">
+                                {batch.removedOn
+                                  ? 'Edit dates, restore or remove'
+                                  : batch.units === 1
+                                    ? 'Edit dates or remove unit'
+                                    : 'Edit dates or remove units'}
+                                <ChevronDown className="size-4 shrink-0 group-open/units:rotate-180" />
+                              </summary>
+                              <EquipmentBillingDateEditor
+                                id={`equipment-dates-${line.code.replace(/[^a-zA-Z0-9]/g, '-')}-${index}`}
+                                code={line.code}
+                                units={batch.units}
+                                placedOn={batch.placedOn}
+                                removedOn={batch.removedOn}
+                                onSave={async (placedOn, removedOn) =>
+                                  Boolean(
+                                    await call(
+                                      `/api/admin/ops/restoration/projects/${projectId}/equipment/days`,
+                                      {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({
+                                          ids: batch.ids,
+                                          placed_on: placedOn,
+                                          removed_on: removedOn,
+                                        }),
+                                      },
+                                      `billing-dates-${batch.ids[0]}`,
+                                    ),
+                                  )
+                                }
+                              />
+                              {batch.removedOn ? (
+                                <div className="grid grid-cols-1 gap-2 pb-2">
+                                  {batch.ids.map((placementId) =>
+                                    pulledEquipmentRow(
+                                      placementId,
+                                      line.code,
+                                      batch,
+                                      line.unitPrice,
+                                    ),
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="divide-y border-t">
+                                  {batch.ids.map((placementId) => (
+                                    <div
+                                      key={placementId}
+                                      className="flex flex-wrap items-center justify-between gap-x-1 py-1"
+                                    >
+                                      <span className="min-w-24 flex-1">
+                                        Unit {unitNumbers.get(placementId)} ·{' '}
+                                        {equipmentRoomName(
+                                          equipmentLocations.rooms.get(
+                                            placementId,
+                                          ) ?? null,
+                                        )}
+                                      </span>
+                                      <RestorationChargeRemoveButton
+                                        target={`${line.code} unit ${unitNumbers.get(placementId)} in ${equipmentRoomName(equipmentLocations.rooms.get(placementId) ?? null)}, in ${shortDate(batch.placedOn)}, still running, ID ${placementId.slice(-8)}`}
+                                        amount={
+                                          unitDays(
+                                            batch.placedOn,
+                                            batch.removedOn,
+                                            toDateKey(new Date()),
+                                          ) * line.unitPrice
+                                        }
+                                        disabled={busy !== null}
+                                        onRemove={() =>
+                                          removeCharge(
+                                            `/api/admin/ops/restoration/equipment/${placementId}?projectId=${encodeURIComponent(projectId)}`,
+                                            `money-del-equipment-${placementId}`,
+                                            `Removed one ${line.code} placement and refreshed the job total.`,
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </details>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -4646,17 +4672,10 @@ export function RestorationProjectDetail({
               </p>
             )}
           </section>
-
-          <div className="flex items-center justify-between border-t-2 border-sky-500/30 pt-3 text-base font-semibold">
-            <span>Running job total</span>
-            <span className="text-sky-700 tabular-nums dark:text-sky-300">
-              {money(detail.totals.gross_subtotal)}
-            </span>
-          </div>
         </div>
 
-        <div className="mt-5 flex flex-col gap-1 border-t pt-4 text-sm">
-          <div className="flex justify-between font-medium">
+        <div className="flex flex-col gap-2 border-t-2 border-sky-500/30 pt-3 text-sm">
+          <div className="flex flex-wrap justify-between gap-x-2 font-medium">
             <span>Job subtotal</span>
             <span className="tabular-nums">
               {money(detail.totals.gross_subtotal)}
@@ -4669,19 +4688,21 @@ export function RestorationProjectDetail({
             rule, so the box is prefilled and editable, and it comes off the
             bottom line rather than off any one line item.
           */}
-          <div className="flex items-center justify-between gap-2 border-t pt-2">
-            <span className="text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+            <span className="text-muted-foreground min-w-28 flex-1">
               Deductible split
               {detail.project.deductible ? (
-                <span className="ml-1 text-xs">
-                  (deductible {money(Number(detail.project.deductible))})
+                <span className="block text-xs">
+                  {money(Number(detail.project.deductible))} deductible
                 </span>
               ) : null}
             </span>
-            <div className="flex items-center gap-1">
-              <span className="text-muted-foreground text-xs">−$</span>
+            <div className="ml-auto flex items-center gap-1">
+              <span className="text-muted-foreground text-xs whitespace-nowrap">
+                −$
+              </span>
               <Input
-                className="h-8 w-24 text-right"
+                className="h-10 w-28 px-2 text-right"
                 type="number"
                 min={0}
                 step="any"
@@ -4718,7 +4739,7 @@ export function RestorationProjectDetail({
             </div>
           </div>
 
-          <div className="mt-1 flex justify-between border-t pt-2 text-base font-semibold">
+          <div className="mt-1 flex flex-wrap justify-between gap-x-2 border-t pt-2 text-base font-semibold">
             <span>
               {detail.totals.deductible_credit > 0
                 ? 'Customer owes'
@@ -4738,7 +4759,7 @@ export function RestorationProjectDetail({
               {detail.payments.map((payment) => (
                 <div
                   key={payment.id}
-                  className="flex items-center justify-between gap-2"
+                  className="flex flex-wrap items-center justify-between gap-x-2"
                 >
                   <span className="text-muted-foreground text-xs">
                     {payment.kind} · {payment.method.replace(/_/g, ' ')}
@@ -4749,6 +4770,7 @@ export function RestorationProjectDetail({
                       <button
                         type="button"
                         aria-label="Remove this payment"
+                        className="grid size-10 place-items-center"
                         onClick={() =>
                           void call(
                             `/api/admin/ops/restoration/payments/${payment.id}`,
@@ -4788,10 +4810,10 @@ export function RestorationProjectDetail({
         {detail.totals.balance_cents > 0 ? (
           <div className="mt-4 flex flex-col gap-3 border-t pt-4">
             <Label>Collect final payment</Label>
-            <div className="flex gap-2">
+            <div className={PAYMENT_ROW}>
               <Input
                 aria-label="Final payment amount"
-                className="w-28"
+                className="h-11 min-w-0 px-2 tabular-nums"
                 type="number"
                 min={1}
                 step="any"
@@ -4799,7 +4821,7 @@ export function RestorationProjectDetail({
                 onChange={(e) => setFinalPaymentAmount(e.target.value)}
               />
               <Button
-                className="flex-1"
+                className="h-11"
                 disabled={
                   busy === 'final-payment-tap' ||
                   !(Number(finalPaymentAmount) > 0) ||
@@ -4844,6 +4866,7 @@ export function RestorationProjectDetail({
             </div>
             <Button
               variant="outline"
+              className="h-11 @min-[440px]:w-[20.5rem]"
               disabled={busy === 'final-payment-link'}
               onClick={() =>
                 call(
@@ -4859,10 +4882,10 @@ export function RestorationProjectDetail({
                 'Text pay link'
               )}
             </Button>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={PAYMENT_ROW}>
               <Input
                 aria-label="Check amount"
-                className="w-28"
+                className="h-11 min-w-0 px-2 tabular-nums"
                 type="number"
                 min={0}
                 step="any"
@@ -4871,6 +4894,7 @@ export function RestorationProjectDetail({
               />
               <Button
                 variant="outline"
+                className="h-11"
                 disabled={
                   busy === 'final-payment-check' ||
                   !(Number(checkAmount) > 0) ||
@@ -4900,12 +4924,12 @@ export function RestorationProjectDetail({
         ) : null}
 
         {isMitigation && !closed && detail.totals.paid_cents === 0 ? (
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-4 flex flex-col gap-2 border-t pt-4">
             <Label htmlFor="deposit-amount">Deposit</Label>
-            <div className="flex gap-2">
+            <div className={PAYMENT_ROW}>
               <Input
                 id="deposit-amount"
-                className="w-28"
+                className="h-11 min-w-0 px-2 tabular-nums"
                 type="number"
                 min={1}
                 step="any"
@@ -4913,7 +4937,7 @@ export function RestorationProjectDetail({
                 onChange={(e) => setDepositAmount(e.target.value)}
               />
               <Button
-                className="flex-1"
+                className="h-11"
                 disabled={busy === 'deposit-link' || Number(depositAmount) <= 0}
                 onClick={async () => {
                   setBusy('deposit-link')
@@ -4966,14 +4990,14 @@ export function RestorationProjectDetail({
           because a customer can pay twice.
         */}
         {!closed ? (
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-4 flex flex-col gap-2 border-t pt-4">
             <Label htmlFor="recorded-amount">
               Record a payment already taken
             </Label>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-1 gap-2 @min-[280px]:grid-cols-[minmax(0,1fr)_10rem] @min-[430px]:grid-cols-[10rem_10rem_6rem]">
               <Input
                 id="recorded-amount"
-                className="w-28"
+                className="h-11 min-w-0 px-2 tabular-nums"
                 type="number"
                 min={0}
                 step="any"
@@ -4983,7 +5007,7 @@ export function RestorationProjectDetail({
               />
               <select
                 aria-label="How it was paid"
-                className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+                className="border-input bg-background h-11 min-w-0 rounded-md border px-2"
                 value={recordedMethod}
                 onChange={(e) => setRecordedMethod(e.target.value)}
               >
@@ -4995,6 +5019,7 @@ export function RestorationProjectDetail({
               </select>
               <Button
                 variant="outline"
+                className="col-span-full h-11 @min-[430px]:col-span-1"
                 disabled={
                   busy === 'deposit' ||
                   !(Number(recordedAmount) > 0) ||
@@ -5023,10 +5048,52 @@ export function RestorationProjectDetail({
           </div>
         ) : null}
 
+        <Button
+          asChild
+          variant="outline"
+          className="mt-4 h-auto min-h-11 w-full gap-2 px-2 whitespace-normal"
+        >
+          <a
+            href={`/api/admin/ops/restoration/projects/${projectId}/report`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FileText className="h-4 w-4" />
+            Drying report (PDF)
+          </a>
+        </Button>
+
+        <Button
+          variant="outline"
+          className="mt-2 h-auto min-h-11 w-full gap-2 px-2 whitespace-normal"
+          disabled={busy === 'email-report'}
+          onClick={() =>
+            call(
+              `/api/admin/ops/restoration/projects/${projectId}/report/email`,
+              { method: 'POST' },
+              'email-report',
+            )
+          }
+        >
+          {busy === 'email-report' ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Mail className="h-4 w-4" />
+          )}
+          Email report to customer
+        </Button>
+
+        {project.invoice_id ? (
+          <Button asChild variant="outline" className="mt-2 w-full">
+            <Link href={`/admin/operations/invoices/${project.invoice_id}`}>
+              Open invoice
+            </Link>
+          </Button>
+        ) : null}
         {!closed ? (
           <Button
             variant="ghost"
-            className="text-destructive hover:bg-destructive/10 mt-4 w-full gap-2"
+            className="text-destructive hover:bg-destructive/10 mt-5 h-auto min-h-11 w-full gap-2 whitespace-normal"
             disabled={busy === 'delete-project'}
             onClick={async () => {
               const visits = detail.visits.length
@@ -5065,45 +5132,6 @@ export function RestorationProjectDetail({
             Delete this water loss
           </Button>
         ) : null}
-
-        <Button asChild variant="outline" className="mt-4 w-full gap-2">
-          <a
-            href={`/api/admin/ops/restoration/projects/${projectId}/report`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <FileText className="h-4 w-4" />
-            Drying report (PDF)
-          </a>
-        </Button>
-
-        <Button
-          variant="outline"
-          className="mt-2 w-full gap-2"
-          disabled={busy === 'email-report'}
-          onClick={() =>
-            call(
-              `/api/admin/ops/restoration/projects/${projectId}/report/email`,
-              { method: 'POST' },
-              'email-report',
-            )
-          }
-        >
-          {busy === 'email-report' ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Mail className="h-4 w-4" />
-          )}
-          Email report to customer
-        </Button>
-
-        {project.invoice_id ? (
-          <Button asChild variant="outline" className="mt-2 w-full">
-            <Link href={`/admin/operations/invoices/${project.invoice_id}`}>
-              Open invoice
-            </Link>
-          </Button>
-        ) : null}
       </Card>
 
       {/* ── Close ──────────────────────────────────────────── */}
@@ -5123,14 +5151,14 @@ export function RestorationProjectDetail({
             opening the invoice afterwards to check.
           */}
           <div className="border-border/60 mb-3 flex flex-col gap-1 rounded-md border p-3 text-sm">
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-2">
               <span className="text-muted-foreground">Work and equipment</span>
               <span className="tabular-nums">
                 {money(detail.totals.gross_subtotal)}
               </span>
             </div>
             {detail.totals.deductible_credit > 0 ? (
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-2">
                 <span className="text-muted-foreground">Deductible split</span>
                 <span className="tabular-nums">
                   −{money(detail.totals.deductible_credit)}
@@ -5138,7 +5166,7 @@ export function RestorationProjectDetail({
               </div>
             ) : null}
             {detail.totals.paid_cents > 0 ? (
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-2">
                 <span className="text-muted-foreground">
                   Deposit already taken
                 </span>
@@ -5147,7 +5175,7 @@ export function RestorationProjectDetail({
                 </span>
               </div>
             ) : null}
-            <div className="mt-1 flex justify-between border-t pt-2 font-semibold">
+            <div className="mt-1 flex flex-wrap justify-between gap-x-2 border-t pt-2 font-semibold">
               <span>
                 {detail.totals.balance_cents < 0
                   ? 'Refund to the customer'
@@ -5165,7 +5193,7 @@ export function RestorationProjectDetail({
             </div>
           </div>
           <Button
-            className="w-full gap-2"
+            className="h-auto min-h-11 w-full gap-2 px-2 whitespace-normal"
             disabled={busy === 'close'}
             onClick={() =>
               void call(
