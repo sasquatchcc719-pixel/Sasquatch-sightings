@@ -108,6 +108,7 @@ import {
 } from '@/components/ops/air-readings-card'
 import { EquipmentPinEditor } from '@/components/ops/equipment-pin-editor'
 import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
+import { equipmentCountEdit, equipmentLeftRunning } from '@/lib/ops/restoration-note-equipment'
 import { readingForVisit } from '@/lib/ops/restoration-visit-scope'
 import { positionForVisit, unitsByRoom } from '@/lib/ops/restoration-equipment-position'
 import { LOSS_SOURCES } from '@/lib/ops/restoration-loss-sources'
@@ -1467,6 +1468,9 @@ function RestorationProject({
     )
   }
 
+  const visitNoteText = noteTextFor(noteEdit, activeVisit)
+  const equipmentTally = activeVisitDate ? equipmentLeftRunning(detail.equipment, activeVisitDate) : ''
+  const countEdit = equipmentCountEdit(visitNoteText, equipmentTally)
   const canSwitchVisit = busy === null && !draftPoint
   const visitDay = toDateKey(new Date())
   const dayLabel = activeVisitDate === visitDay ? 'Today'
@@ -3954,10 +3958,8 @@ function RestorationProject({
 
           {/*
             Dictate, then clean up. The model is given the day's real figures —
-            the readings taken, the equipment running — so it can refer to them,
-            and told it may use nothing else. It drafts into the box below rather
-            than saving: a note that goes to an adjuster gets read by Charles
-            first.
+            the readings taken. Equipment counts stay linked to the equipment log
+            so a pull after dictation can still be reflected in the draft.
           */}
           <Textarea
             rows={3}
@@ -4000,9 +4002,28 @@ function RestorationProject({
             id="visit-note"
             rows={4}
             placeholder="What you saw, what moved, what still needs attention…"
-            value={noteTextFor(noteEdit, activeVisit)}
+            value={visitNoteText}
             onChange={(e) => dictation.change({ note: e.target.value, feedback: undefined })}
           />
+          {(detail.equipment.length > 0 || countEdit?.updatesCount) && (
+            <div className="border-border/70 mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border px-2.5 py-1.5 text-xs">
+              <div role="status">
+                <span className="font-medium">Equipment left running</span>
+                <span className="text-muted-foreground"> · {equipmentTally || 'None'}</span>
+                {countEdit?.updatesCount && (
+                  <p className="mt-0.5 text-amber-700 dark:text-amber-300">The count in this note differs from the equipment log.</p>
+                )}
+              </div>
+              {countEdit && (
+                <Button type="button" size="sm" variant="outline" className="min-h-9"
+                  disabled={busy !== null}
+                  onClick={() => dictation.change({ note: countEdit.text, feedback: undefined })}
+                >
+                  {countEdit.updatesCount ? 'Update draft count' : 'Add count to draft'}
+                </Button>
+              )}
+            </div>
+          )}
           {/*
             An explicit Save. A drafted note that was never touched afterwards
             fired no blur and was never written — Charles wrote today's note,

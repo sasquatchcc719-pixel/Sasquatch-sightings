@@ -9,10 +9,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * wet basement does not happen; talking does.
  *
  * The division of labour is the same as the line-item scanner. The model tidies
- * WORDS. It is given the day's facts — the readings actually taken, the
- * equipment actually running — so it can refer to them, and it is told plainly
- * that it may use nothing else. It never decides a category, a price, or
- * whether something is dry.
+ * WORDS. It is given the day's readings so it can refer to them. Equipment
+ * counts come from the equipment log separately and can change after drafting.
  */
 
 const MODEL = process.env.RESTORATION_NOTE_MODEL || 'gpt-5.5'
@@ -22,7 +20,6 @@ export type VisitFacts = {
   visitDate: string
   areas: Array<{ name: string; sqft: number | null }>
   readings: Array<{ label: string; material: string | null; value: number }>
-  equipment: Array<{ code: string; units: number }>
   airReadings: Array<{ role: string; tempF: number | null; rhPct: number | null }>
 }
 
@@ -41,7 +38,7 @@ export async function loadVisitFacts(
     .maybeSingle()
   if (!visit) return null
 
-  const [{ data: areas }, { data: points }, { data: equipment }, { data: air }] =
+  const [{ data: areas }, { data: points }, { data: air }] =
     await Promise.all([
       supabase
         .from('restoration_areas')
@@ -52,33 +49,11 @@ export async function loadVisitFacts(
         .select('label, material, restoration_readings(value, appointment_id)')
         .eq('project_id', params.projectId),
       supabase
-        .from('restoration_equipment_placements')
-        .select('catalog_code')
-        .eq('project_id', params.projectId)
-        .is('removed_at', null),
-      supabase
         .from('restoration_air_readings')
         .select('role, temp_f, rh_pct')
         .eq('reading_status', 'measured')
         .eq('appointment_id', params.appointmentId),
     ])
-
-  // Plain names, not catalog codes: the note is read by a customer and an
-  // adjuster, and "8 DRY and 1 DHM>>" means nothing to either of them.
-  const EQUIPMENT_NAMES: Record<string, string> = {
-    DRY: 'air mover',
-    'DRY+': 'air mover',
-    'DRY++': 'air mover',
-    'DHM>': 'dehumidifier',
-    'DHM>>': 'dehumidifier',
-    NAFAN: 'air scrubber',
-  }
-  const byCode = new Map<string, number>()
-  for (const row of equipment ?? []) {
-    const code = String(row.catalog_code)
-    const name = EQUIPMENT_NAMES[code] ?? code
-    byCode.set(name, (byCode.get(name) ?? 0) + 1)
-  }
 
   return {
     visitLabel: String(visit.visit_type ?? 'visit'),
@@ -99,7 +74,6 @@ export async function loadVisitFacts(
         value: Number(r.value),
       }))
     }),
-    equipment: [...byCode.entries()].map(([code, units]) => ({ code, units })),
     airReadings: (air ?? []).map((r) => ({
       role: String(r.role),
       tempF: r.temp_f == null ? null : Number(r.temp_f),
@@ -136,15 +110,6 @@ export function buildNotePrompt(facts: VisitFacts, transcript: string): string {
           .join(', '),
     )
   }
-  if (facts.equipment.length > 0) {
-    lines.push(
-      'EQUIPMENT RUNNING: ' +
-        facts.equipment
-          .map((e) => `${e.units} ${e.code}${e.units === 1 ? '' : 's'}`)
-          .join(', '),
-    )
-  }
-
   lines.push('', 'WHAT THE TECHNICIAN SAID:', transcript.trim())
   return lines.join('\n')
 }
@@ -170,6 +135,9 @@ export async function draftVisitNote(
     'You may use ONLY what the technician said and the figures given to you above',
     'it. Do not invent a reading, a room, a piece of equipment, or a cause. If he',
     'rambles or corrects himself, take the corrected version and drop the rest.',
+    'Describe equipment work the technician reported. Only state a count of',
+    'equipment left running if they explicitly gave that remaining count.',
+    'A count pulled or placed never establishes how many are left running.',
     '',
     'Never state that anything is dry, or that the job is finished, unless he said',
     'so — that is his call and it has consequences.',

@@ -9,10 +9,6 @@ const facts: VisitFacts = {
     { label: '1', material: 'Framing', value: 25 },
     { label: '2', material: 'Framing', value: 30 },
   ],
-  equipment: [
-    { code: 'air mover', units: 8 },
-    { code: 'dehumidifier', units: 1 },
-  ],
   airReadings: [{ role: 'affected', tempF: 77, rhPct: 38 }],
 }
 
@@ -24,12 +20,10 @@ describe('buildNotePrompt', () => {
     expect(prompt).toContain('affected 77°F / 38% RH')
   })
 
-  it('names equipment in words a customer can read', () => {
-    // "8 DRY and 1 DHM>>" means nothing to a homeowner or an adjuster, and this
-    // note is read by both.
-    const prompt = buildNotePrompt(facts, 'moved two fans')
-    expect(prompt).toContain('8 air movers, 1 dehumidifier')
-    expect(prompt).not.toMatch(/DHM|DRY\b/)
+  it('leaves the remaining equipment count to the equipment log', () => {
+    const prompt = buildNotePrompt(facts, 'three fans were pulled')
+    expect(prompt).not.toContain('EQUIPMENT RUNNING')
+    expect(prompt).toContain('three fans were pulled')
   })
 
   it('keeps what was said separate from what is known', () => {
@@ -37,13 +31,13 @@ describe('buildNotePrompt', () => {
     // the database, everything below it is Charles talking.
     const prompt = buildNotePrompt(facts, 'the closet is still not moving')
     const [known, said] = prompt.split('WHAT THE TECHNICIAN SAID:')
-    expect(known).toContain('EQUIPMENT RUNNING')
+    expect(known).toContain('AIR READINGS TAKEN TODAY')
     expect(said.trim()).toBe('the closet is still not moving')
   })
 
   it('leaves out sections the day has nothing for', () => {
     const bare = buildNotePrompt(
-      { ...facts, readings: [], airReadings: [], equipment: [] },
+      { ...facts, readings: [], airReadings: [] },
       'walked it, nothing changed',
     )
     expect(bare).not.toContain('MOISTURE READINGS')
