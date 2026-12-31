@@ -187,7 +187,7 @@ export function resizeRoomOutline(
   dimensions: RoomDimensions,
 ) {
   const room = existingRoom(nodes, walls, areaId)
-  if (!room) return null
+  if (!room) return firstRoomCorners(nodes, dimensions)
   const { corners } = room
   const axes = roomAxes(corners, geometry)
   if (

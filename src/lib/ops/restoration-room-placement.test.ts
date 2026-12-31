@@ -35,6 +35,14 @@ const request = {
 }
 
 describe('snapping an affected area to a wall', () => {
+  it('draws a saved room again after Clear, including when the dimensions stayed the same', () => {
+    const saved = { length_ft: 15, width_ft: 12 }
+    expect(resizeRoomOutline([], [], 'bedroom', saved, {lengthFt: 15, widthFt: 12}))
+      .toEqual(firstRoomCorners([], {lengthFt: 15, widthFt: 12}))
+    expect(resizeRoomOutline(bedroom.nodes, bedroom.walls, 'bathroom', saved, {lengthFt: 7, widthFt: 5}))
+      .toEqual(firstRoomCorners(bedroom.nodes, {lengthFt: 7, widthFt: 5}))
+  })
+
   it('moves only the existing bathroom corners to the outside of the tapped wall', () => {
     const nodes = [...bedroom.nodes, ...bathroom.nodes]
     const walls = [...bedroom.walls, ...bathroom.walls]

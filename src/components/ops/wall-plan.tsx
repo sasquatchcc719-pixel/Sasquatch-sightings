@@ -1383,7 +1383,7 @@ export function WallPlan({
           Tap the map to position {placing.label.toLowerCase()}. Tap the icon again to cancel.
         </span>
       )}
-      {walls.length === 0 && !draft && !offMap.length ? (
+      {walls.length === 0 && !draft && !offMap.length && (tool === 'wall' || !Object.keys(roomNames ?? {}).length) ? (
         <p className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm">
           {tool === 'wall'
             ? 'Drag anywhere here to draw your first wall.'

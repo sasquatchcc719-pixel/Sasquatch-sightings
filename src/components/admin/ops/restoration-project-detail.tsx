@@ -1120,6 +1120,10 @@ export function RestorationProjectDetail({
       .map(group => `${equipmentRoomName(group.room)} × ${group.ids.length}`).join(' · ')
   }
   const hasAnchorWalls = planData.walls.some((wall) => !wall.isPartialHeight)
+  const hasRoomWalls = planData.walls.some(wall => wall.areaId)
+  const measuredCount = planData.areas.filter(area => roomDimensions(area.geometry)).length
+  const showStart = planReady && !hasRoomWalls && !editingRoom && !closetDraft && planTool === 'move'
+  const [fitRevision, setFitRevision] = useState(0)
   const placingRoom = firstRoomOpen || planTool === 'attach'
   const selectedAttachWall = planData.walls.find((wall) => wall.id === attachWall?.wallId)
   const attachOptions = detail?.areas.filter((area) => area.id !== selectedAttachWall?.areaId) ?? []
@@ -1127,7 +1131,7 @@ export function RestorationProjectDetail({
   const creatingRoom = attachAreaId === 'new' || (!attachAreaId && attachOptions.length === 0)
   const placementName = creatingRoom ? roomDraft.name.trim() : roomToAttach?.name
   const placementAreaId = creatingRoom ? newRoomId : roomToAttach?.id
-  const needsDimensions = creatingRoom || Boolean(roomToAttach &&
+  const needsDimensions = creatingRoom || Boolean(firstRoomOpen && roomToAttach) || Boolean(roomToAttach &&
     !roomDimensions(roomToAttach.geometry) &&
     !planData.walls.some((wall) => wall.areaId === roomToAttach.id))
   const enteredDimensions = needsDimensions && roomDimensions({
@@ -1163,14 +1167,15 @@ export function RestorationProjectDetail({
     setAttachMessage(null)
   }
 
-  function startRoomPlacement() {
+  function startRoomPlacement(standalone = false) {
     resetAttachment()
     setArmedTool(null)
     setRoomsOpen(false)
     setEditingRoom(null)
     setNewRoomId(crypto.randomUUID())
-    setFirstRoomOpen(!hasAnchorWalls)
-    setPlanTool(hasAnchorWalls ? 'attach' : 'move')
+    if (standalone || !hasAnchorWalls) setAttachAreaId('new')
+    setFirstRoomOpen(standalone || !hasAnchorWalls)
+    setPlanTool(standalone || !hasAnchorWalls ? 'move' : 'attach')
   }
 
   async function savePlacedRoom() {
@@ -1185,6 +1190,7 @@ export function RestorationProjectDetail({
     try {
       await saveRoomRequest('POST', { ...command, newRoom })
       const [refreshed] = await Promise.all([loadPlan(), load()])
+      setFitRevision(n => n + 1)
       resetAttachment()
       setPlanTool('move')
       setRoomsOpen(false)
@@ -1229,7 +1235,11 @@ export function RestorationProjectDetail({
   }
 
   async function editMap(action: PlanAction) {
-    if (mapSaving || !planReady || placingRoom) return
+    if (mapSaving || !planReady || attachingRoom || (placingRoom && !(firstRoomOpen && action.type === 'undo'))) return
+    if (firstRoomOpen && action.type === 'undo') {
+      if ((roomDraft.name || roomDraft.lengthFt || roomDraft.widthFt) && !window.confirm('Discard this unsaved room and undo the last map edit?')) return
+      resetAttachment()
+    }
     if (editingRoom) {
       setAttachMessage({ text: 'Save or cancel the room edit first.', error: true })
       return
@@ -1251,6 +1261,16 @@ export function RestorationProjectDetail({
       if (closetSaved) closeCloset()
       const [refreshed] = await Promise.all([loadPlan(), load()])
       if (!refreshed) throw new Error('Edit saved. Refresh to see the latest map.')
+      if (['clear', 'redraw', 'undo'].includes(action.type)) {
+        setFitRevision(n => n + 1)
+        setPlanTool('move')
+        setArmedTool(null)
+        setSelectedEquipmentId(null)
+        setSelectedPointId(null)
+        setToolsOpen(false)
+      }
+      if (action.type === 'clear') startRoomPlacement(true)
+      if (action.type === 'redraw') setAttachMessage({ text: 'Rooms drawn from saved measurements.' })
       if (closetSaved) setAttachMessage({ text: action.type === 'closet' ? 'Closet saved.' : 'Closet removed.' })
       if (action.type === 'move' && action.moves.length === 1) {
         const moved = action.moves[0]
@@ -1276,8 +1296,6 @@ export function RestorationProjectDetail({
         setAttachMessage({ text: 'Room detached. Drag it into position or use Attach room again.' })
       }
       if (action.type === 'undo') {
-        setPlanTool('move')
-        setArmedTool(null)
         setAttachMessage({ text: 'Last map edit undone. Affected measurements kept.' })
       }
     } catch (error) {
@@ -1290,6 +1308,12 @@ export function RestorationProjectDetail({
   async function saveRoomEdits(area: Detail['areas'][number], fields: RoomMeasurements, dimensions?: RoomDimensions) {
     await saveRoomRequest('PATCH', { areaId: area.id, updatedAt: area.updated_at, fields, dimensions })
     const [refreshed] = await Promise.all([loadPlan(), load()])
+    if (dimensions) {
+      setFitRevision(n => n + 1)
+      setRoomsOpen(false)
+      setToolsOpen(false)
+      setPlanTool('move')
+    }
     setEditingRoom(null)
     setAttachMessage({ text: refreshed ? `${fields.name} was saved.` : 'Room saved. Refresh to see the updated map.' })
   }
@@ -1375,7 +1399,7 @@ export function RestorationProjectDetail({
   const undoMapButton = (
     <Button type="button" size="sm" variant="outline" className="h-10 min-w-0 gap-1 px-1"
       title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
-      disabled={!!closetDraft || !planReady || !planData.canUndo || mapSaving || attachingRoom || placingRoom || Boolean(editingRoom)}
+      disabled={!!closetDraft || !planReady || !planData.canUndo || mapSaving || attachingRoom || planTool === 'attach' || Boolean(editingRoom)}
       onClick={() => void editMap({ type: 'undo' })}>
       <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
     </Button>
@@ -2307,13 +2331,14 @@ export function RestorationProjectDetail({
                 if (corners) {
                   try { measured = measureOutline(corners, []) } catch { /* Legacy open or crossed outlines have no reliable totals. */ }
                 }
+                const offMap = planReady && !planData.walls.some(w => w.areaId === area.id)
                 const room = expanded ? editableRoomDimensions(planData.nodes, planData.walls, area.id, area.geometry) : null
                 return (
                   <div key={area.id}>
                     <button type="button" aria-expanded={expanded}
                       className="hover:bg-muted/50 flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm font-medium"
                       onClick={() => setEditingRoom(expanded ? null : area.id)}>
-                      <span>{area.name}</span>
+                      <span>{area.name}{offMap ? <span className="text-muted-foreground text-xs"> · Off map</span> : null}</span>
                       <span className="text-muted-foreground flex items-center gap-2 text-xs">
                         {area.affected_sqft != null ? `${area.affected_sqft} SF affected` : null}
                         <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
@@ -2326,7 +2351,7 @@ export function RestorationProjectDetail({
                     ) : null}
                     {room ? (
                       <RestorationRoomEditor key={`${area.id}-${area.updated_at}`} area={area}
-                        dimensions={room.dimensions} custom={room.custom}
+                        dimensions={room.dimensions} custom={room.custom} offMap={!!offMap}
                         onCancel={() => setEditingRoom(null)}
                         onSave={(fields, dimensions) => saveRoomEdits(area, fields, dimensions)}
                         onRemove={async () => {
@@ -2401,7 +2426,7 @@ export function RestorationProjectDetail({
                       ))}
                     </div>
                     <div className="grid auto-cols-fr grid-flow-col gap-1.5 empty:hidden">
-                      {detail.areas.length > 0 ? (
+                      {measuredCount > 0 ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -2425,7 +2450,7 @@ export function RestorationProjectDetail({
                           className="text-muted-foreground hover:text-destructive h-9 gap-1.5 px-1"
                           disabled={!!closetDraft || mapSaving}
                           onClick={() => {
-                            if (window.confirm('Clear all walls, closets and doors? Your room entries will stay in Rooms.')) {
+                            if (window.confirm('Clear walls, closets and doors and start a new drawing? Saved measurements stay in Rooms. Equipment and charges stay on the job.')) {
                               void editMap({ type: 'clear' })
                             }
                           }}
@@ -2646,6 +2671,19 @@ export function RestorationProjectDetail({
 
           </div>
           <div className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
+            {showStart && !placingRoom && detail.areas.length > 0 ? (
+              <div className="mb-2 grid grid-cols-2 gap-1.5">
+                <p className="text-muted-foreground col-span-2 text-xs">Previous measurements are saved in Rooms.</p>
+                <Button type="button" size="sm" className="h-10" disabled={mapSaving}
+                  onClick={() => { setToolsOpen(false); startRoomPlacement(true) }}>
+                  <Plus /> New room
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-10" disabled={mapSaving}
+                  onClick={() => { setToolsOpen(false); setPlanTool('wall') }}>
+                  <BrickWall /> Draw walls
+                </Button>
+              </div>
+            ) : null}
             {attachMessage ? (
               <p
                 role={attachMessage.error ? 'alert' : 'status'}
@@ -2661,6 +2699,11 @@ export function RestorationProjectDetail({
                   event.preventDefault()
                   void savePlacedRoom()
                 }}>
+                {firstRoomOpen && detail.areas.length > 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    {creatingRoom ? 'Saved rooms stay on the job. Choose one below to update it without counting it twice.' : 'Saving updates this room and its map-based quantities. Affected measurements stay as entered.'}
+                  </p>
+                ) : null}
                 {!firstRoomOpen ? (
                   <p className="text-sm font-medium">
                     {!attachWall
@@ -2684,7 +2727,8 @@ export function RestorationProjectDetail({
                           onChange={(event) => {
                             setAttachAreaId(event.target.value)
                             setAttachRotated(false)
-                            setRoomDraft({ name: '', lengthFt: '', widthFt: '', ceilingFt: '8' })
+                            const saved = firstRoomOpen && roomDimensions(attachOptions.find(a => a.id === event.target.value)?.geometry ?? null)
+                            setRoomDraft({ name: '', lengthFt: saved ? String(saved.lengthFt) : '', widthFt: saved ? String(saved.widthFt) : '', ceilingFt: '8' })
                             setAttachMessage(null)
                           }}
                         >
@@ -2704,6 +2748,7 @@ export function RestorationProjectDetail({
                     {needsDimensions ? (
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" key={attachAreaId}>
                         <RoomDimensionFields required disabled={attachingRoom}
+                          dimensions={firstRoomOpen && roomToAttach ? roomDimensions(roomToAttach.geometry) : null}
                           onChange={(field, value) => setRoomDraft((draft) => ({ ...draft, [field]: value }))} />
                         {creatingRoom ? (
                           <label className="space-y-1 text-sm">
@@ -2735,6 +2780,12 @@ export function RestorationProjectDetail({
                   }}>
                     Cancel
                   </Button>
+                  {firstRoomOpen && (
+                    <Button type="button" variant="outline" size="sm" disabled={attachingRoom}
+                      onClick={() => { resetAttachment(); setPlanTool('wall'); setToolsOpen(false) }}>
+                      Draw walls
+                    </Button>
+                  )}
                 </div>
               </form>
             ) : null}
@@ -2772,6 +2823,7 @@ export function RestorationProjectDetail({
             ) : null}
           </div>
             <WallPlan
+              key={fitRevision}
               fullScreen={fullPlan}
               planVersion={planData.version}
               onCancelInset={() => { setPlanTool('move'); setAttachMessage(null) }}

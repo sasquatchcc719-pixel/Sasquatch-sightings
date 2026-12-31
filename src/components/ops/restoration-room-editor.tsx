@@ -66,6 +66,7 @@ export function RestorationRoomEditor({
   area,
   dimensions,
   custom,
+  offMap,
   onSave,
   onCancel,
   onRemove,
@@ -73,6 +74,7 @@ export function RestorationRoomEditor({
   area: RoomMeasurements
   dimensions: RoomDimensions | null
   custom: boolean
+  offMap: boolean
   onSave: (
     fields: RoomMeasurements,
     dimensions?: RoomDimensions,
@@ -107,7 +109,7 @@ export function RestorationRoomEditor({
         },
         lengthFt !== null &&
           widthFt !== null &&
-          (lengthFt !== dimensions?.lengthFt || widthFt !== dimensions?.widthFt)
+          (offMap || lengthFt !== dimensions?.lengthFt || widthFt !== dimensions?.widthFt)
           ? { lengthFt, widthFt }
           : undefined,
       ),
@@ -188,7 +190,7 @@ export function RestorationRoomEditor({
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy}>
-          Save room
+          {offMap ? 'Save and draw room' : 'Save room'}
         </Button>
         <Button
           type="button"

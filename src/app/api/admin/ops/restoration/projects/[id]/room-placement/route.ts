@@ -122,9 +122,11 @@ async function saveRoom(request: NextRequest, params: Promise<{ id: string }>) {
     let nextGeometry: ReturnType<typeof toGeometry> | null = null
     if (placement) {
       const entered = dimensions.safeParse(placement).data
-      const size = roomDimensions(geometry) ?? entered
       if ('first' in placement) {
-        if (plan.walls.some((wall) => !wall.isPartialHeight)) return stale()
+        // A few freehand lines are not a measured room. Keep them intact
+        // and start the new rectangle beside them.
+        if (plan.walls.some((wall) => wall.areaId && !wall.isPartialHeight)) return stale()
+        const size = entered ?? roomDimensions(geometry)
         if (!size)
           return reply('Enter the room’s length and width in feet.', 400)
         corners = firstRoomCorners(plan.nodes, size)
@@ -151,7 +153,7 @@ async function saveRoom(request: NextRequest, params: Promise<{ id: string }>) {
         )
           return stale()
       }
-      if (!roomDimensions(geometry) && entered)
+      if (entered && ('first' in placement || !roomDimensions(geometry)))
         nextGeometry = toGeometry(entered)
     } else if (edit?.dimensions) {
       try {

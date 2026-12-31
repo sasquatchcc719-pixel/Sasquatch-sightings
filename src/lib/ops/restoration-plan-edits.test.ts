@@ -54,6 +54,19 @@ function bedroom(): PlanSnapshot {
   }
 }
 
+it('keeps measurements after clearing and redraws beside new hand-drawn walls', () => {
+  const original = bedroom()
+  const empty = applyPlanEdit(original, { type: 'clear' })!
+  expect(empty.areas).toEqual(original.areas)
+  expect(empty.walls).toHaveLength(0)
+  const sketch = applyPlanEdit(empty, { type: 'draw', x1: 0, y1: 0, x2: 10, y2: 0 })!
+  const drawn = applyPlanEdit(sketch, { type: 'redraw' })!
+  expect(drawn.walls).toHaveLength(5)
+  expect(drawn.walls[0]).toEqual(sketch.walls[0])
+  expect(drawn.nodes.slice(2).every(n => n.x >= 13)).toBe(true)
+  expect(drawn.areas).toEqual(original.areas)
+})
+
 it('moves the door to the correct segment, measures the angled floor and preserves manually entered values', () => {
   const initial = bedroom()
   const manual = {

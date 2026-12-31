@@ -375,7 +375,10 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
       const replaced = new Set(
         plan.walls.filter((w) => w.area_id).map((w) => w.id),
       )
-      let x = 0
+      // Leave room for any freehand work drawn after clearing the map.
+      const handDrawn = new Set(plan.walls.filter(w => !w.area_id)
+        .flatMap(w => [w.start_node_id, w.end_node_id]))
+      let x = handDrawn.size ? Math.max(...nodes.filter(n => handDrawn.has(n.id)).map(n => n.x)) + 3 : 0
       for (const area of areas) {
         const dims = roomDimensions(area.geometry)
         if (!dims) continue
