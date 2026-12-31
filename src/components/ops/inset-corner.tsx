@@ -340,6 +340,9 @@ export function useInsetCorner({
   return {
     controls,
     layer,
-    trimmed: preview && corner ? [corner.width.id, corner.depth.id] : [],
+    trimmed:
+      preview && corner
+        ? [...corner.width.segments, ...corner.depth.segments].map((s) => s.id)
+        : [],
   }
 }

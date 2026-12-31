@@ -196,7 +196,7 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
         offsetFt: o.offset_ft,
         widthFt: o.width_ft,
       }))
-      const { a, b, inside } = insetPreview(
+      const { a, b, inside, widthCut, depthCut } = insetPreview(
         corner,
         widthFt,
         depthFt,
@@ -205,26 +205,29 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
       )
       // Shorten only this room's edges. Leave a shared node at the original
       // location for the neighbouring room and any attached freehand wall.
-      function trim(wallId: string, point: Point, distance: number) {
-        const wall = required(plan.walls.find((w) => w.id === wallId))
+      function trim({ segment, trimFt }: typeof widthCut, point: Point) {
+        const wall = required(plan.walls.find((w) => w.id === segment.id))
         const end = addNode(point)
-        if (wall.start_node_id === nodeId) {
+        if (segment.fromStart) {
           wall.start_node_id = end
-          for (const o of plan.openings.filter((o) => o.wall_id === wallId))
-            o.offset_ft = roundFeet(o.offset_ft - distance)
+          for (const o of plan.openings.filter((o) => o.wall_id === wall.id))
+            o.offset_ft = roundFeet(o.offset_ft - trimFt)
         } else wall.end_node_id = end
         moved.add(end)
         return end
       }
       const inner = addNode(inside)
-      addWall(trim(corner.width.id, a, widthFt), inner, areaId)
-      addWall(inner, trim(corner.depth.id, b, depthFt), areaId)
+      addWall(trim(widthCut, a), inner, areaId)
+      addWall(inner, trim(depthCut, b), areaId)
+      removeWalls(
+        new Set([...widthCut.removed, ...depthCut.removed].map((s) => s.id)),
+      )
       if (
         !plan.walls.some(
           (w) => w.start_node_id === nodeId || w.end_node_id === nodeId,
         )
       )
-        plan.nodes = nodes.filter((n) => n.id !== nodeId)
+        plan.nodes = plan.nodes.filter((n) => n.id !== nodeId)
       touched.add(areaId)
       break
     }

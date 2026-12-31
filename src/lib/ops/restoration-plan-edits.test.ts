@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   applyPlanEdit,
   planAction,
@@ -380,4 +380,91 @@ it('cuts every outside corner and can add a second inset without redrawing the f
     expect(twice.areas[0].floor_sqft).toBe(176.5)
     expect(twice.nodes).toHaveLength(8)
   }
+})
+
+describe('insets through straight wall pivots', () => {
+  const cut = {
+    type: 'inset' as const,
+    areaId: 'bed',
+    nodeId: '0',
+    widthFt: 4,
+    depthFt: 10,
+  }
+  function split(plan: PlanSnapshot, wallId: string, offsetFt: number) {
+    return applyPlanEdit(plan, { type: 'pivot', wallId, offsetFt })!
+  }
+
+  it('allows 4 × 10 across the 1.73 ft pivot, keeping the door and affected area', () => {
+    const plan = split(bedroom(), 'wall0', 1.73)
+    Object.assign(plan.areas[0], { affected_sqft: 12 })
+    const next = applyPlanEdit(plan, cut)!
+    expect(next.areas[0]).toMatchObject({
+      floor_sqft: 162.5,
+      plan_perimeter_ft: 57,
+      affected_sqft: 12,
+    })
+    expect(next.nodes).toContainEqual(expect.objectContaining({ x: 4, y: 10 }))
+    expect(next.nodes).toHaveLength(6)
+    expect(next.walls).toHaveLength(6)
+    expect(next.openings[0]).toMatchObject({
+      wall_id: plan.walls[4].id,
+      offset_ft: 6,
+    })
+    expect(plan.nodes).toHaveLength(5)
+  })
+
+  it('keeps later pivots, adjoining walls and a shared node when cutting across both sides', () => {
+    const a = split(bedroom(), 'wall0', 1.73)
+    const b = split(a, a.walls[4].id, 5)
+    const c = split(b, 'wall3', 9)
+    const plan = split(c, 'wall0', 0.6)
+    const shared = a.nodes[4]
+    const branch = {
+      ...a.walls[0],
+      area_id: null,
+      id: 'branch',
+      start_node_id: shared.id,
+      end_node_id: 'outside',
+    }
+    plan.nodes.push({ id: 'outside', x: 1.73, y: -3 })
+    plan.walls.push(branch)
+    const next = applyPlanEdit(plan, cut)!
+    expect(next.nodes).toContainEqual(shared)
+    expect(next.walls).toContainEqual(branch)
+    expect(next.nodes).toContainEqual(b.nodes[5])
+    expect(next.openings).toEqual(plan.openings)
+    expect(next.areas[0].floor_sqft).toBe(162.5)
+  })
+
+  it('handles a pivot exactly on the cut and preserves the opposite opening offset', () => {
+    const plan = split(bedroom(), 'wall0', 4)
+    const next = applyPlanEdit(plan, cut)!
+    expect(next.nodes).toHaveLength(6)
+    expect(next.areas[0].floor_sqft).toBe(162.5)
+    const reversed = split(bedroom(), 'wall3', 11)
+    reversed.openings.push({
+      id: 'window',
+      wall_id: 'wall3',
+      kind: 'window',
+      offset_ft: 1,
+      width_ft: 2,
+    })
+    expect(applyPlanEdit(reversed, cut)!.openings[1].offset_ft).toBe(1)
+  })
+
+  it('still stops at real bends and doors on any segment of the cut', () => {
+    const plan = split(bedroom(), 'wall0', 1.73)
+    const bent = structuredClone(plan)
+    bent.nodes[4].y = 0.5
+    expect(() => applyPlanEdit(bent, cut)).toThrow(/Width/)
+    expect(() => applyPlanEdit(plan, { ...cut, widthFt: 11 })).toThrow(/door/)
+    plan.openings.push({
+      id: 'w',
+      wall_id: 'wall0',
+      kind: 'window',
+      offset_ft: 0.1,
+      width_ft: 1,
+    })
+    expect(() => applyPlanEdit(plan, cut)).toThrow(/window/)
+  })
 })
