@@ -686,3 +686,106 @@ it('keeps a sliding wall parallel, previews a matching corner and cancels withou
     ],
   })
 })
+
+describe('resizing a room with a sloped side', () => {
+  // At 600 px the right wall runs from (514, 86) to (514, 343).
+  const nodes = [
+    [0, 5],
+    [20, 0],
+    [20, 12],
+    [0, 12],
+  ].map(([x, y], i) => ({ id: String(i), x, y }))
+  const walls = nodes.map((n, i) => ({
+    id: 'w' + i,
+    startNodeId: n.id,
+    endNodeId: nodes[(i + 1) % 4].id,
+    areaId: 'bed',
+  }))
+  const props = { nodes, walls, tool: 'resize', openings: [] }
+
+  it('selects a wall by touch, shortens it along a slope and stops before flipping the room', () => {
+    const onMoveRoom = vi.fn()
+    const onPlanError = vi.fn()
+    renderPlan({ ...props, onMoveRoom, onPlanError })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    pointer(canvas, 'pointerdown', 512, 210, 'touch')
+    pointer(canvas, 'pointerup', 512, 210, 'touch')
+    expect(onMoveRoom).not.toHaveBeenCalled()
+    const handle = screen.getByLabelText('Drag wall in or out')
+    pointer(handle, 'pointerdown', 514, 214, 'touch')
+    pointer(handle, 'pointermove', 428, 218, 'touch')
+    expect(screen.getByText('11′ wall')).toBeTruthy()
+    expect(screen.getByLabelText('Wall magnifier')).toBeTruthy()
+    pointer(handle, 'pointerup', 428, 218, 'touch')
+    const expected = [
+      { id: '1', x: 16, y: 1 },
+      { id: '2', x: 16, y: 12 },
+    ]
+    expect(onMoveRoom).toHaveBeenCalledWith(expected)
+    const inches = screen.getByLabelText('Wall offset in inches')
+    fireEvent.change(inches, { target: { value: '48' } })
+    fireEvent.click(screen.getByLabelText('Move wall left'))
+    expect(onMoveRoom).toHaveBeenNthCalledWith(2, expected)
+    fireEvent.change(inches, { target: { value: '250' } })
+    fireEvent.click(screen.getByLabelText('Move wall left'))
+    expect(onMoveRoom).toHaveBeenCalledTimes(2)
+    expect(onPlanError).toHaveBeenCalled()
+  })
+
+  it('drags a wall directly and lets a single end change angle independently', () => {
+    const onMoveRoom = vi.fn()
+    const onMoveNode = vi.fn()
+    renderPlan({ ...props, onMoveRoom, onMoveNode })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    pointer(canvas, 'pointerdown', 509, 160, 'touch')
+    pointer(canvas, 'pointermove', 423, 175, 'touch')
+    pointer(canvas, 'pointerup', 423, 175, 'touch')
+    expect(onMoveRoom).toHaveBeenCalledWith([
+      { id: '1', x: 16, y: 1 },
+      { id: '2', x: 16, y: 12 },
+    ])
+    const end = screen.getAllByLabelText('Corner')[0]
+    pointer(end, 'pointerdown', 514, 86, 'touch')
+    pointer(end, 'pointermove', 450, 150, 'touch')
+    expect(screen.getByText(/°$/)).toBeTruthy()
+    pointer(end, 'pointerup', 450, 150, 'touch')
+    expect(onMoveNode).toHaveBeenCalledWith('1', 17, 3)
+    expect(onMoveRoom).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps interior drags for moving the entire room', () => {
+    const onMoveRoom = vi.fn()
+    renderPlan({ ...props, onMoveRoom })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    pointer(canvas, 'pointerdown', 300, 240, 'touch')
+    pointer(canvas, 'pointermove', 343, 240, 'touch')
+    pointer(canvas, 'pointerup', 343, 240, 'touch')
+    expect(onMoveRoom).toHaveBeenCalledWith(
+      expect.arrayContaining(nodes.map((n) => ({ ...n, x: n.x + 2 }))),
+    )
+  })
+
+  it('slides a diagonal between vertical walls and cancels a second touch without saving', () => {
+    const onMoveRoom = vi.fn()
+    renderPlan({ ...props, onMoveRoom })
+    const canvas = screen.getByLabelText('Floor plan canvas')
+    pointer(canvas, 'pointerdown', 300, 139, 'touch')
+    pointer(canvas, 'pointermove', 300, 161, 'touch')
+    const second = new MouseEvent('pointerdown', {
+      bubbles: true,
+      clientX: 200,
+      clientY: 250,
+    })
+    Object.defineProperty(second, 'isPrimary', { value: false })
+    fireEvent(canvas, second)
+    pointer(canvas, 'pointerup', 300, 161, 'touch')
+    expect(onMoveRoom).not.toHaveBeenCalled()
+    pointer(canvas, 'pointerdown', 300, 139, 'touch')
+    pointer(canvas, 'pointermove', 300, 161, 'touch')
+    pointer(canvas, 'pointerup', 300, 161, 'touch')
+    expect(onMoveRoom).toHaveBeenCalledWith([
+      { id: '0', x: 0, y: 6.03 },
+      { id: '1', x: 20, y: 1.03 },
+    ])
+  })
+})

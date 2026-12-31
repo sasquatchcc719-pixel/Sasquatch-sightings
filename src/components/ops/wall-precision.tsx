@@ -25,6 +25,42 @@ export function shiftedEnds(wall: ResolvedWall, offset: number) {
   }))
 }
 
+// Resize slides each end along its own neighboring edge. An angled return
+// can therefore shorten the selected wall as the room contracts.
+export function resizedEnds(
+  wall: ResolvedWall,
+  offset: number,
+  boundary: ResolvedWall[],
+) {
+  const normal = wallNormal(wall)
+  const ends = shiftedEnds(wall, offset)
+  for (const [i, end] of ends.entries()) {
+    const adjacent = boundary.filter(
+      (w) =>
+        w.id !== wall.id &&
+        w.areaId === wall.areaId &&
+        (w.startNodeId === end.id || w.endNodeId === end.id),
+    )
+    // A loose end, T-junction or straight pivot has no unique guide.
+    if (adjacent.length !== 1) continue
+    const side = adjacent[0]
+    const far = side.startNodeId === end.id ? side.end : side.start
+    const p = i === 0 ? wall.start : wall.end
+    const dx = far.x - p.x,
+      dy = far.y - p.y
+    const run = dx * normal.x + dy * normal.y
+    if (Math.abs(run) < 0.05 * side.lengthFt || !run) continue
+    const fraction = offset / run
+    if ((1 - fraction) * side.lengthFt < 0.09) return null
+    end.x = roundFeet(p.x + dx * fraction)
+    end.y = roundFeet(p.y + dy * fraction)
+  }
+  // Do not let the two moving corners pass one another at a point.
+  const length =
+    (ends[1].x - ends[0].x) * normal.y - (ends[1].y - ends[0].y) * normal.x
+  return length < 0.09 ? null : ends
+}
+
 // A slide can only meet corners on the perpendicular paths of its ends.
 // Never rotate or lengthen the wall to reach a nearby, off-axis target.
 export function slideTarget(

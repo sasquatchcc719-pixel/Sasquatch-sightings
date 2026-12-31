@@ -3098,7 +3098,7 @@ export function RestorationProjectDetail({
                 : planTool === 'wall'
                   ? 'Drag from a wall or corner to draw. Drag open space to pan or pinch to zoom. Use Free angle for diagonals. Close the outline to create or link a room.'
                   : planTool === 'resize'
-                    ? 'Drag inside a room to move the whole thing. Tap any measurement to type an exact length.'
+                    ? 'Drag a wall to resize. Drag an end dot to change the angle. Drag inside to move the room. Tap a measurement to edit its length.'
                     : planTool === 'corner'
                       ? 'Drag a corner to reshape the room. The map recalculates floor area and perimeter. Affected measurements stay as entered.'
                       : planTool === 'door'
