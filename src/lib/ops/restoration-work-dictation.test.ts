@@ -14,6 +14,15 @@ const db = {
     select: () => ({
       eq: () => ({
         data: [
+          ...['ESRVD', 'ESRV'].map((code) => ({
+            code,
+            unit: 'EA',
+            description: 'Emergency service call',
+            unit_price: code === 'ESRVD' ? 197.29 : 295.92,
+            is_enabled: true,
+            is_heavy: false,
+            water_category: null,
+          })),
           {
             id: '1',
             code: 'BASE',
@@ -51,6 +60,71 @@ function respond(note: string[], lines: unknown[] = []) {
 }
 
 describe('Work scan', () => {
+  it.each([
+    ['Emergency service fee', false, 'ESRVD', 197.29],
+    ['Add the emergency service fee.', true, 'ESRV', 295.92],
+    ['Emergency service call', false, 'ESRVD', 197.29],
+    ['emergency service fee after hours', true, 'ESRV', 295.92],
+  ] as const)(
+    'matches "%s" directly without drafting a note',
+    async (transcript, afterHours, code, unitPrice) => {
+      const calls = create.mock.calls.length
+      const result = await parseRestorationLines(db, {
+        transcript,
+        context: { waterCategory: 2, afterHours },
+        includeVisitNote: true,
+      })
+      expect(result).toMatchObject({
+        ok: true,
+        lines: [
+          { conceptCode: 'ESRVD', code, unitPrice, unit: 'EA', quantity: 1 },
+        ],
+        unmatched: [],
+        visitNote: [],
+      })
+      expect(create).toHaveBeenCalledTimes(calls)
+    },
+  )
+
+  it('keeps corrections and mixed work in the full scan', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test')
+    try {
+      respond(['Closet still wet.'])
+      const skip = await parseRestorationLines(db, {
+        ...params,
+        transcript: 'Do not add the emergency service fee. Closet still wet.',
+        includeVisitNote: true,
+      })
+      expect(skip).toMatchObject({
+        lines: [],
+        visitNote: ['Closet still wet.'],
+      })
+      respond(
+        ['Closet still wet.', 'Add the emergency service fee.'],
+        [
+          {
+            concept_id: 'ESRVD',
+            heard: 'emergency service fee',
+            quantity: 1,
+            days: null,
+            confident: true,
+          },
+        ],
+      )
+      const both = await parseRestorationLines(db, {
+        ...params,
+        transcript: 'Add the emergency service fee. Closet still wet.',
+        includeVisitNote: true,
+      })
+      expect(both).toMatchObject({
+        lines: [{ code: 'ESRVD', unitPrice: 197.29 }],
+        visitNote: ['Closet still wet.'],
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('returns field notes and catalog items separately in one scan', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test')
     try {

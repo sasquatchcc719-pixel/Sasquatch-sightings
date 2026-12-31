@@ -1,6 +1,7 @@
 import OpenAI from 'openai'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
+  EMERGENCY_SERVICE_CONCEPT_CODE,
   normalizeRestorationCatalogItem,
   resolveVariant,
   type LossContext,
@@ -71,19 +72,62 @@ function conceptMenu(items: RestorationCatalogItem[]) {
   return Array.from(seen.values())
 }
 
+type Scan = {
+  lines: Array<{
+    concept_id: string
+    heard: string
+    quantity: number | null
+    days: number | null
+    confident: boolean
+  }>
+  unmatched: string[]
+  visitNote?: string[]
+}
+
+// Only shortcut an entire, affirmative request. Keep corrections, multiple
+// items, and field observations together for the full scan.
+function isEmergencyCallRequest(transcript: string) {
+  const words = transcript
+    .toLowerCase()
+    .replace(/[.!]+$/, '')
+    .replace(/[\s-]+/g, ' ')
+  return /^(?:please )?(?:add )?(?:(?:the|an|one|1) )?emergency (?:service )?(?:call(?: fee)?|fee)(?: after hours)?$/.test(
+    words,
+  )
+}
+
 export async function parseRestorationLines(
   supabase: SupabaseClient,
-  params: { transcript: string; context: LossContext; includeVisitNote?: boolean },
+  params: {
+    transcript: string
+    context: LossContext
+    includeVisitNote?: boolean
+  },
 ): Promise<ParseResult> {
   const transcript = params.transcript.trim()
   if (!transcript) return { ok: true, lines: [], unmatched: [] }
 
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) return { ok: false, error: 'OPENAI_API_KEY not configured' }
-
   const items = await loadEnabledCatalog(supabase)
   if (items.length === 0)
     return { ok: false, error: 'restoration catalog is empty' }
+
+  if (isEmergencyCallRequest(transcript)) {
+    return resolveScan(items, params, {
+      lines: [
+        {
+          concept_id: EMERGENCY_SERVICE_CONCEPT_CODE,
+          heard: transcript,
+          quantity: 1,
+          days: null,
+          confident: true,
+        },
+      ],
+      unmatched: [],
+    })
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) return { ok: false, error: 'OPENAI_API_KEY not configured' }
 
   const menu = conceptMenu(items)
   const menuText = menu
@@ -110,20 +154,27 @@ export async function parseRestorationLines(
     '',
     'Put anything you could not confidently match into "unmatched" rather than',
     'guessing at a concept.',
-    ...(params.includeVisitNote ? [
-      '',
-      'Separately, return visitNote as short, plain sentences for a customer and insurance adjuster, one sentence per array entry.',
-      'Use only facts from the technician. Include observations, locations, reasons, work performed and planned follow-up even if there is no matching charge.',
-      'Keep plans and uncertainty distinct from completed work. Honor corrections. Never infer work from an invoice request, catalog description or suggested quantity.',
-      'Omit pricing, billing instructions, codes, fees, office reminders and casual conversation. Return an empty array for billing-only requests such as "add the emergency service fee".',
-      'Observations and future plans alone do not create billable items. Only list unrecognized work in unmatched.',
-    ] : []),
+    'Include explicit requests for catalog fees in lines, even if no field work is described.',
+    'An emergency service fee means the Emergency service call concept. Respect corrections and exclusions.',
+    ...(params.includeVisitNote
+      ? [
+          '',
+          'Separately, return visitNote as short, plain sentences for a customer and insurance adjuster, one sentence per array entry.',
+          'Use only facts from the technician. Include observations, locations, reasons, work performed and planned follow-up even if there is no matching charge.',
+          'Keep plans and uncertainty distinct from completed work. Honor corrections. Never infer work from an invoice request, catalog description or suggested quantity.',
+          'In visitNote only, omit pricing, billing instructions, codes, fees, office reminders and casual conversation.',
+          'For a fee alone, return the requested line in lines and set visitNote to [].',
+          'Observations and future plans alone do not create billable items. Only list unrecognized work in unmatched.',
+        ]
+      : []),
   ].join('\n')
 
   const schema = {
     type: 'object',
     additionalProperties: false,
-    required: params.includeVisitNote ? ['lines', 'unmatched', 'visitNote'] : ['lines', 'unmatched'],
+    required: params.includeVisitNote
+      ? ['lines', 'unmatched', 'visitNote']
+      : ['lines', 'unmatched'],
     properties: {
       lines: {
         type: 'array',
@@ -141,24 +192,15 @@ export async function parseRestorationLines(
         },
       },
       unmatched: { type: 'array', items: { type: 'string' } },
-      ...(params.includeVisitNote ? {
-        visitNote: { type: 'array', items: { type: 'string' } },
-      } : {}),
+      ...(params.includeVisitNote
+        ? {
+            visitNote: { type: 'array', items: { type: 'string' } },
+          }
+        : {}),
     },
   }
 
-  let parsed: {
-    lines: Array<{
-      concept_id: string
-      heard: string
-      quantity: number | null
-      days: number | null
-      confident: boolean
-    }>
-    unmatched: string[]
-    visitNote?: string[]
-  }
-
+  let parsed: Scan
   try {
     const openai = new OpenAI({ apiKey })
     const completion = await openai.chat.completions.create({
@@ -185,16 +227,19 @@ export async function parseRestorationLines(
     }
   }
 
-  const byConcept = new Set(menu.map((m) => m.code))
+  return resolveScan(items, params, parsed)
+}
+
+function resolveScan(
+  items: RestorationCatalogItem[],
+  params: { context: LossContext; includeVisitNote?: boolean },
+  parsed: Scan,
+): ParseResult {
   const lines: ParsedLine[] = []
   const unmatched = [...(parsed.unmatched ?? [])]
 
   for (const entry of parsed.lines ?? []) {
-    // A hallucinated concept id is dropped, never guessed at.
-    if (!byConcept.has(entry.concept_id)) {
-      unmatched.push(entry.heard || entry.concept_id)
-      continue
-    }
+    // resolveVariant only accepts an exact, enabled catalog concept.
     const hit = resolveVariant(items, entry.concept_id, params.context)
     if (!hit) {
       unmatched.push(entry.heard || entry.concept_id)
@@ -225,9 +270,11 @@ export async function parseRestorationLines(
   if (!params.includeVisitNote) return { ok: true, lines, unmatched }
   // Discard obvious billing text even if the model includes it. Never fall
   // back to copying the raw work transcript into a customer-facing note.
-  const billing = /[$€£]|\b(?:dollars?|pricing|prices?|bill(?:ing|ed)?|invoice[sd]?|fees?|line items?|surcharge[sd]?|charge[sd]?|subtotal|discounts?)\b/i
+  const billing =
+    /[$€£]|\b(?:dollars?|pricing|prices?|bill(?:ing|ed)?|invoice[sd]?|fees?|line items?|surcharge[sd]?|charge[sd]?|subtotal|discounts?)\b/i
   const visitNote = (Array.isArray(parsed.visitNote) ? parsed.visitNote : [])
     .filter((s): s is string => typeof s === 'string' && !billing.test(s))
-    .map(s => s.trim()).filter(Boolean)
+    .map((s) => s.trim())
+    .filter(Boolean)
   return { ok: true, lines, unmatched, visitNote }
 }

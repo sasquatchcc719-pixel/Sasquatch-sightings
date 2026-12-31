@@ -35,7 +35,7 @@ export type LossContext = {
   heavy?: boolean
 }
 
-const EMERGENCY_SERVICE_CONCEPT_CODE = 'ESRVD'
+export const EMERGENCY_SERVICE_CONCEPT_CODE = 'ESRVD'
 const EMERGENCY_SERVICE_CONCEPT_LABEL = 'Emergency service call'
 
 /**
