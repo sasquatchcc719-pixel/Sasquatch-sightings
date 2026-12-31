@@ -518,11 +518,30 @@ function RestorationProject({
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFullPlan(false)
     }
+    const viewport = window.visualViewport
+    // On mobile the visible area can move inside the layout viewport while
+    // the browser adjusts for its own chrome, keyboard or focused control.
+    const syncViewport = () => {
+      if (!viewport || viewport.width <= 0 || viewport.height <= 0) return
+      panel.style.top = `${viewport.offsetTop}px`
+      panel.style.left = `${viewport.offsetLeft}px`
+      panel.style.width = `${viewport.width}px`
+      panel.style.height = `${viewport.height}px`
+    }
     document.documentElement.style.overflow = 'hidden'
+    syncViewport()
     panel.showPopover?.()
     panel.focus({ preventScroll: true })
+    viewport?.addEventListener('resize', syncViewport)
+    viewport?.addEventListener('scroll', syncViewport)
     document.addEventListener('keydown', escape)
     return () => {
+      viewport?.removeEventListener('resize', syncViewport)
+      viewport?.removeEventListener('scroll', syncViewport)
+      panel.style.removeProperty('top')
+      panel.style.removeProperty('left')
+      panel.style.removeProperty('width')
+      panel.style.removeProperty('height')
       document.removeEventListener('keydown', escape)
       document.documentElement.style.overflow = previous
     }
@@ -2379,7 +2398,7 @@ function RestorationProject({
             tabIndex={fullPlan ? -1 : undefined}
             role={fullPlan ? 'region' : undefined} aria-label={fullPlan ? 'Full screen floor plan' : undefined}
             className={fullPlan
-              ? planLayout.full + ' bg-background text-foreground fixed inset-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
+              ? planLayout.full + ' bg-background text-foreground fixed top-0 left-0 z-[100] m-0 flex h-dvh max-h-none w-full max-w-none flex-col overflow-clip overscroll-none border-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none'
               : 'contents'}>
           {fullPlan && visitBar}
           {fullPlan && (
