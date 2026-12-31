@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { drawnRooms, assignOutline } from './restoration-drawn-room'
 import { insetCorners, insetPreview } from './restoration-inset'
 import { findNodeNear, resolveWalls, type PlanNode } from './restoration-walls'
 import {
@@ -21,6 +22,15 @@ const point = z.object({ x: number, y: number })
 const id = z.uuid()
 const size = z.number().min(0.5).max(1000)
 export const planAction = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('finishRoom'),
+    areaId: id,
+    outlineKey: z.string().min(1).max(60000),
+    newRoom: z.object({
+      name: z.string().trim().min(1).max(200),
+      ceilingFt: z.number().min(0.1).max(1000),
+    }).optional(),
+  }),
   z.object({
     type: z.literal('inset'),
     areaId: id,
@@ -82,6 +92,7 @@ type Area = {
   plan_closets: Closet[]
 }
 export type PlanSnapshot = {
+  drawn_room?: { id: string; name: string; ceilingFt: number }
   version: string
   canUndo: boolean
   nodes: PlanNode[]
@@ -150,6 +161,7 @@ export function placementMeasurements(
 export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
   if (action.type === 'undo') return null // Only the database holds the prior snapshot.
   const plan = structuredClone(source)
+  delete plan.drawn_room
   const { nodes, areas } = plan
   const touched = new Set<string>()
   const moved = new Set<string>()
@@ -184,6 +196,28 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
     plan.nodes = nodes.filter((n) => !ends.has(n.id) || kept.has(n.id))
   }
   switch (action.type) {
+    case 'finishRoom': {
+      const { areaId, newRoom, outlineKey } = action
+      const face = drawnRooms(nodes, planWalls(plan)).find(r => r.key === outlineKey)
+      if (!face) throw new Error('This outline is no longer available. Check the walls and try again.')
+      const existing = areas.find(a => a.id === areaId)
+      if (newRoom) {
+        if (existing) throw new Error('This room already exists.')
+        plan.drawn_room = {id:areaId,...newRoom}
+        areas.push({id:areaId,geometry:null,floor_sqft:null,plan_perimeter_ft:null,plan_closets:[]})
+      } else {
+        if (!existing || plan.walls.some(w => w.area_id === areaId))
+          throw new Error('Choose a room that is off the map.')
+        // An old length and width must never replace a custom outline on redraw.
+        if (existing.geometry) {
+          delete existing.geometry.length_ft
+          delete existing.geometry.width_ft
+        }
+      }
+      assignOutline(plan, face, areaId)
+      touched.add(areaId)
+      break
+    }
     case 'inset': {
       const { areaId, nodeId, widthFt, depthFt } = action
       const area = required(areas.find((a) => a.id === areaId))
@@ -336,7 +370,7 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
     }
     case 'draw': {
       const at = (x: number, y: number) =>
-        findNodeNear(nodes, x, y)?.id ?? addNode({ x, y })
+        findNodeNear(nodes, x, y, 0.4)?.id ?? addNode({ x, y })
       addWall(at(action.x1, action.y1), at(action.x2, action.y2))
       break
     }
@@ -379,7 +413,8 @@ export function applyPlanEdit(source: PlanSnapshot, action: PlanAction) {
         plan.walls.filter((w) => w.area_id).map((w) => w.id),
       )
       // Leave room for any freehand work drawn after clearing the map.
-      const handDrawn = new Set(plan.walls.filter(w => !w.area_id)
+      const rectangular = new Set(areas.filter(a => roomDimensions(a.geometry)).map(a => a.id))
+      const handDrawn = new Set(plan.walls.filter(w => !w.area_id || !rectangular.has(w.area_id))
         .flatMap(w => [w.start_node_id, w.end_node_id]))
       let x = handDrawn.size ? Math.max(...nodes.filter(n => handDrawn.has(n.id)).map(n => n.x)) + 3 : 0
       for (const area of areas) {

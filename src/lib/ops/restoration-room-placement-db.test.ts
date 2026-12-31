@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
+import { drawnRooms } from './restoration-drawn-room'
 import {
   applyPlanEdit,
+  planWalls,
   type PlanSnapshot,
   type PlanAction,
 } from './restoration-plan-edits'
@@ -281,6 +283,9 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       ])
       return read()
     }
+    await db.exec(readFileSync(new URL(
+      '../../../supabase/migrations/20261231194027_save_drawn_restoration_room.sql', import.meta.url,
+    ), 'utf8'))
     const prior = await read()
     const inset = await savePlan(prior, {
       type: 'inset',
@@ -404,7 +409,34 @@ it('atomically places and repositions only the bathroom, preserving other walls 
     expect(undone.walls).toEqual(prior.walls)
     expect(undone.areas.find((a) => a.id === newArea)?.floor_sqft).toBe(12)
 
-    let latest = undone
+    let traced = undone
+    for (const [x1,y1,x2,y2] of [[38,0,48,0],[46,0,46,4],[46,4,40,4],[40,4,40,0]]) {
+      traced = await savePlan(traced, { type:'draw', x1,y1,x2,y2 })
+    }
+    const longWall = traced.walls.find(w => traced.nodes.some(n => n.id === w.start_node_id && n.x === 38))!
+    traced = await savePlan(traced, {
+      type: 'door', wallId: longWall.id, kind: 'doorway', offsetFt: 3, widthFt: 3,
+    })
+    const doorway = traced.openings.find(o => o.wall_id === longWall.id)!
+    const [candidate] = drawnRooms(traced.nodes, planWalls(traced))
+    const finish = { type: 'finishRoom' as const, areaId: newArea, outlineKey: candidate.key }
+    const linked = await savePlan(traced, finish)
+    expect(linked.walls.filter(w => w.area_id === newArea)).toHaveLength(4)
+    const movedDoor = linked.openings.find(o => o.id === doorway.id)!
+    expect(movedDoor.offset_ft).toBe(1)
+    expect(linked.walls.find(w => w.id === movedDoor.wall_id)?.area_id).toBe(newArea)
+    expect(await amounts()).toEqual({ pad: 48, base: 60 })
+    expect((await db.query('select affected_sqft::int as wet from restoration_areas where id=$1', [newArea])).rows[0]).toEqual({ wet: 12 })
+    expect(await savePlan(linked, {type:'undo'})).toEqual(traced)
+    expect(await amounts()).toEqual({ pad: 24, base: 42 })
+    const customId = crypto.randomUUID()
+    const custom = await savePlan(traced, {...finish,areaId:customId,newRoom:{name:'Shower room',ceilingFt:9}})
+    expect(custom.areas.find(a=>a.id===customId)).toMatchObject({floor_sqft:24,plan_perimeter_ft:20})
+    expect((await db.query('select name,ceiling_height_ft::int as height,affected_sqft from restoration_areas where id=$1', [customId])).rows[0])
+      .toEqual({ name:'Shower room', height:9, affected_sqft:null })
+    await expect(savePlan(traced,finish)).rejects.toMatchObject({code:'40001'})
+    let latest = await savePlan(custom, {type:'undo'})
+    expect(latest.walls).toEqual(traced.walls)
     for (let i = 0; i < 11; i++) {
       latest = await savePlan(latest, {
         type: 'draw',
@@ -419,7 +451,7 @@ it('atomically places and repositions only the bathroom, preserving other walls 
       latest = await savePlan(latest, { type: 'undo' })
     }
     expect(latest.canUndo).toBe(false)
-    expect(latest.walls).toHaveLength(undone.walls.length + 1)
+    expect(latest.walls).toHaveLength(traced.walls.length + 1)
     await expect(savePlan(latest, { type: 'undo' })).rejects.toMatchObject({
       code: '40001',
     })

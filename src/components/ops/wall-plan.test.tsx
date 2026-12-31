@@ -501,3 +501,48 @@ it('keeps the room label on the floor when a deep inset removes the center', () 
   const label = screen.getByText('Bedroom')
   expect(parseFloat(label.style.left)).toBeCloseTo(((4 + 2.5) * 600) / 28)
 })
+
+describe('closed outlines in the Wall tool', () => {
+  const nodes = [...NODES, { id: 'c', x: 20, y: 6 }, { id: 'd', x: 0, y: 6 }]
+  const walls = nodes.map((node, i) => ({
+    ...WALLS[0],
+    id: 'wall' + i,
+    startNodeId: node.id,
+    endNodeId: nodes[(i + 1) % nodes.length].id,
+  }))
+  const props = { nodes, walls, tool: 'wall', openings: [], roomNames: { bath: 'Guest bath' } }
+
+  it('measures every side, keeps walls without saving a room, and can reopen to link', () => {
+    const onPlanEdit = vi.fn()
+    renderPlan({ ...props, onPlanEdit })
+    expect(screen.getAllByLabelText(/^Wall length /)).toHaveLength(4)
+    expect(screen.getByText('120 SF · 52 LF')).toBeTruthy()
+    fireEvent.click(screen.getByText('Keep as walls'))
+    expect(screen.queryByLabelText('Closed room preview')).toBeNull()
+    fireEvent.click(screen.getByText('Use closed outline (1)'))
+    fireEvent.click(screen.getByText('Link existing'))
+    fireEvent.click(screen.getByText('Link room'))
+    expect(onPlanEdit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Off-map room'), { target: { value: 'bath' } })
+    fireEvent.click(screen.getByText('Link room'))
+    expect(onPlanEdit).toHaveBeenCalledWith({
+      type: 'finishRoom', outlineKey: expect.any(String), areaId: 'bath', newRoom: undefined,
+    })
+  })
+
+  it('requires a name and positive ceiling before creating a measured room', () => {
+    const onPlanEdit = vi.fn()
+    renderPlan({ ...props, onPlanEdit })
+    fireEvent.click(screen.getByText('Create room'))
+    fireEvent.change(screen.getByLabelText('Room name'), { target: { value: ' Bath ' } })
+    fireEvent.change(screen.getByLabelText('Ceiling (ft)'), { target: { value: '0' } })
+    fireEvent.click(screen.getByText('Create room'))
+    expect(onPlanEdit).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Ceiling (ft)'), { target: { value: '9' } })
+    fireEvent.click(screen.getByText('Create room'))
+    expect(onPlanEdit).toHaveBeenCalledWith({
+      type: 'finishRoom', areaId: expect.any(String), outlineKey: expect.any(String),
+      newRoom: { name: 'Bath', ceilingFt: 9 },
+    })
+  })
+})

@@ -1283,6 +1283,12 @@ export function RestorationProjectDetail({
           }
         }
       }
+      if (action.type === 'finishRoom') {
+        setPlanTool('move')
+        setToolsOpen(false)
+        setRoomsOpen(false)
+        setAttachMessage({ text: action.newRoom ? `${action.newRoom.name} added to Rooms.` : `${roomNames[action.areaId]} linked. Affected measurements kept.` })
+      }
       if (action.type === 'inset') {
         setPlanTool('move')
         setAttachMessage({ text: 'Inset saved. Affected measurements kept.' })
@@ -3079,7 +3085,7 @@ export function RestorationProjectDetail({
               {['attach', 'pivot', 'detach', 'closet', 'inset'].includes(planTool) ? null : planTool === 'move'
                 ? 'Drag to move the plan, pinch to zoom in on a point. Tap a wall to select it, then × to delete it.'
                 : planTool === 'wall'
-                  ? 'Drag anywhere to draw a wall — ends snap to nearby corners so rooms close. A wall that closes nothing is a pony wall. Measurements are out of the way while you draw.'
+                  ? 'Drag from a corner or wall. Close an outline to create or link a room. Use Resize to type an exact wall length.'
                   : planTool === 'resize'
                     ? 'Drag inside a room to move the whole thing. Tap any measurement to type an exact length.'
                     : planTool === 'corner'

@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useInsetCorner } from './inset-corner'
+import { useDrawnRoom, WallMeasurements } from './drawn-room'
+import { drawPoint } from '@/lib/ops/restoration-drawn-room'
 import { Minus, Plus, Scan } from 'lucide-react'
 import { EquipmentPreview, OffMapEquipment, useEquipmentDrag } from './off-map-equipment'
 import type { PlanAction } from '@/lib/ops/restoration-plan-edits'
@@ -11,10 +13,8 @@ import {
 } from '@/lib/ops/restoration-plan-geometry'
 import { BAND_PIN_CLASS, type MoistureBand } from '@/lib/ops/restoration-moisture'
 import {
-  draftLengthFt,
   endPointForLength,
   findLoops,
-  findNodeNear,
   formatFeetInches,
   loopAt,
   loopContains,
@@ -312,7 +312,7 @@ export function WallPlan({
     }
   }, [nodes, roomPreview, fullScreen])
 
-  const paddingFt = fullScreen ? 2 : 4
+  const paddingFt = tool === 'wall' ? 6 : fullScreen ? 2 : 4
   const planWidthFt = bounds.maxX - bounds.minX + paddingFt * 2
   const planHeightFt = bounds.maxY - bounds.minY + paddingFt * 2
   const scale = fullScreen && height
@@ -390,7 +390,7 @@ export function WallPlan({
   })
 
   const equipmentDrag = useEquipmentDrag(canvas, placeExisting, positionSaving, visitId)
-
+  const drawn = useDrawnRoom({ active: tool === 'wall', nodes, walls, roomNames, saving, onPlanEdit })
   const boundaryFor = (areaId: string) => resolved.filter(w => w.areaId === areaId)
   const activeCloset = closetDrag?.preview ?? closetDraft
   const visibleClosets = closets.filter(c => c.id !== activeCloset?.id && !walls.some(w => w.areaId === c.areaId && previewWallIds.has(w.id)))
@@ -436,6 +436,7 @@ export function WallPlan({
   return (
     <>
     {inset?.controls}
+    {drawn?.controls}
     <div
       aria-label="Floor plan canvas"
       aria-busy={saving}
@@ -523,10 +524,8 @@ export function WallPlan({
         }
 
         if (tool !== 'wall') return
-        const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
-        const start = findNodeNear(liveNodes, snapToGrid(xFt), snapToGrid(yFt))
-        const x1 = start ? start.x : snapToGrid(xFt)
-        const y1 = start ? start.y : snapToGrid(yFt)
+        const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
+        const { x: x1, y: y1 } = drawPoint(liveNodes, resolved, xFt, yFt)
         // Capture the pointer, or the drag dies the moment it leaves this
         // element — which is most drags, especially on a phone.
         try {
@@ -609,13 +608,9 @@ export function WallPlan({
         }
         if (!draft || tool !== 'wall') return
         const rect = event.currentTarget.getBoundingClientRect()
-        const { xFt, yFt } = toPlan(event.clientX, event.clientY, rect)
-        const near = findNodeNear(liveNodes, snapToGrid(xFt), snapToGrid(yFt))
-        setDraft({
-          ...draft,
-          x2: near ? near.x : snapToGrid(xFt),
-          y2: near ? near.y : snapToGrid(yFt),
-        })
+        const { xFt, yFt } = toPlan(event.clientX - event.currentTarget.clientLeft, event.clientY - event.currentTarget.clientTop, rect)
+        const end = drawPoint(liveNodes, resolved, xFt, yFt)
+        setDraft({ ...draft, x2: end.x, y2: end.y })
       }}
       onPointerUp={(event) => {
         try {
@@ -667,8 +662,7 @@ export function WallPlan({
         }
         if (!draft) return
         const moved = Math.hypot(draft.x2 - draft.x1, draft.y2 - draft.y1)
-        // Anything under a foot is a mis-tap, not a wall.
-        if (moved >= 1) onDrawWall?.(draft)
+        if (moved >= 0.495 && moved * scale * zoom >= TAP_SLOP_PX) onDrawWall?.(draft)
         setDraft(null)
       }}
       onPointerUpCapture={(event) => {
@@ -876,6 +870,13 @@ export function WallPlan({
             )
           })}
 
+          {drawn?.room && (
+            <polygon aria-label="Closed room preview" className="fill-sky-400/20 stroke-sky-500"
+              strokeWidth={3} points={drawn.room.points.map(({ x, y }) => {
+                const p = toScreen(x, y)
+                return p.left + ',' + p.top
+              }).join(' ')} />
+          )}
           {draft ? (
             <line
               x1={toScreen(draft.x1, draft.y1).left}
@@ -946,18 +947,9 @@ export function WallPlan({
         </>
       ) : null}
 
-      {/* Live length while a wall is being dragged out. */}
-      {scale > 0 && draft ? (
-        <span
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded bg-sky-600 px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums"
-          style={{
-            left: toScreen((draft.x1 + draft.x2) / 2, (draft.y1 + draft.y2) / 2).left,
-            top: toScreen((draft.x1 + draft.x2) / 2, (draft.y1 + draft.y2) / 2).top - 6,
-          }}
-        >
-          {formatFeetInches(draftLengthFt(draft))}
-        </span>
-      ) : null}
+      {scale > 0 && tool === 'wall' && (
+        <WallMeasurements walls={resolved} draft={draft} width={width} height={heightPx} toScreen={toScreen} />
+      )}
 
       {scale > 0 && tool !== 'closet' && tool !== 'inset' ? [
         ...roomLabels.filter(({ id }) => !walls.some((wall) => wall.areaId === id && previewWallIds.has(wall.id))),
