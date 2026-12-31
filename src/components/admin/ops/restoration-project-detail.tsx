@@ -3102,79 +3102,85 @@ function RestorationProject({
           </div>
 
           {roomVolumes.length > 0 ? (
-            <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/40">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="font-medium text-sky-900 dark:text-sky-200">
-                  {totalCubicFt > 0
-                    ? `${totalCubicFt.toLocaleString()} cu ft of air`
-                    : 'Air volume unavailable'}
-                </p>
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="loss-class" className="text-xs">
-                    Class
-                  </Label>
-                  <select
-                    id="loss-class"
-                    className="border-input bg-background h-8 rounded-md border px-2 text-sm"
-                    value={project.loss_class ?? 2}
-                    onChange={(e) =>
-                      void call(
-                        `/api/admin/ops/restoration/projects/${projectId}`,
-                        {
-                          method: 'PATCH',
-                          body: JSON.stringify({
-                            loss_class: Number(e.target.value),
-                          }),
-                        },
-                        'class',
-                      )
-                    }
-                  >
-                    {[1, 2, 3, 4].map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Build-out density"
-                    className="border-input bg-background h-8 rounded-md border px-2 text-sm"
-                    value={airflowDensity}
-                    onChange={(e) =>
-                      setAirflowDensity(e.target.value as AirflowDensity)
-                    }
-                  >
-                    <option value="open">Open</option>
-                    <option value="normal">Normal</option>
-                    <option value="dense">Dense</option>
-                  </select>
+            <details className="group/recommendation mt-3 rounded-lg border border-sky-200 bg-sky-50/70 text-sm dark:border-sky-900 dark:bg-sky-950/40">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-sky-900 dark:text-sky-200 [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0">
+                  <span className="block font-medium">Equipment recommendation</span>
+                  {totalCubicFt > 0 ? (
+                    <span className="flex flex-wrap gap-x-2 text-xs">
+                      <span>{dryingPlan.airMovers} air mover{dryingPlan.airMovers === 1 ? '' : 's'}</span>
+                      {dryingPlan.suggestedDehu && (
+                        <>
+                          <span>{dryingPlan.dehuCount} {dryingPlan.suggestedDehu === 'DHM>>' ? 'LGR' : 'small'} dehu{dryingPlan.dehuCount === 1 ? '' : 's'}</span>
+                          <span>{dryingPlan.dehumidifierPintsPerDay} PPD target</span>
+                        </>
+                      )}
+                      {missingFloor && <span className="text-amber-800 dark:text-amber-300">Partial estimate</span>}
+                    </span>
+                  ) : <span className="block text-xs">Room dimensions needed</span>}
+                </span>
+                <ChevronDown className="size-4 shrink-0 group-open/recommendation:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="border-t border-sky-500/20 px-3 pt-2 pb-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-sky-900 dark:text-sky-200">
+                    {totalCubicFt > 0
+                      ? `${totalCubicFt.toLocaleString()} cu ft of air`
+                      : 'Air volume unavailable'}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="loss-class" className="text-xs">
+                      Class
+                    </Label>
+                    <select
+                      id="loss-class"
+                      className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+                      value={project.loss_class ?? 2}
+                      onChange={(e) =>
+                        void call(
+                          `/api/admin/ops/restoration/projects/${projectId}`,
+                          {
+                            method: 'PATCH',
+                            body: JSON.stringify({
+                              loss_class: Number(e.target.value),
+                            }),
+                          },
+                          'class',
+                        )
+                      }
+                    >
+                      {[1, 2, 3, 4].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Build-out density"
+                      className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+                      value={airflowDensity}
+                      onChange={(e) =>
+                        setAirflowDensity(e.target.value as AirflowDensity)
+                      }
+                    >
+                      <option value="open">Open</option>
+                      <option value="normal">Normal</option>
+                      <option value="dense">Dense</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              {totalCubicFt > 0 ? (
-                <p className="text-sky-900 dark:text-sky-200">
-                  <strong>{dryingPlan.airMovers} air mover{dryingPlan.airMovers === 1 ? '' : 's'}</strong>
-                  {dryingPlan.suggestedDehu
-                    ? ` · ${dryingPlan.dehuCount} × ${
-                        dryingPlan.suggestedDehu === 'DHM>>' ? 'LGR' : 'small'
-                      } dehumidifier${dryingPlan.dehuCount === 1 ? '' : 's'} (${dryingPlan.dehumidifierPintsPerDay} PPD target)`
-                    : ''}
-                </p>
-              ) : null}
-              {missingFloor ? (
-                <p className="mt-1 text-xs">
-                  {totalCubicFt > 0 ? 'Partial volume. ' : ''}
-                  Add missing floor dimensions under Rooms to include every room.
-                </p>
-              ) : null}
-              {assumedHeight ? (
-                <p className="mt-1 text-xs">Estimated using 8 ft for missing ceiling heights.</p>
-              ) : null}
-              <details className="mt-2">
-                <summary className="cursor-pointer text-xs text-sky-800 dark:text-sky-300">
-                  How this was worked out
-                </summary>
-                <div className="text-muted-foreground mt-2 flex flex-col gap-1 text-xs">
+                {missingFloor ? (
+                  <p className="mt-1 text-xs">
+                    {totalCubicFt > 0 ? 'Partial volume. ' : ''}
+                    Add missing floor dimensions under Rooms to include every room.
+                  </p>
+                ) : null}
+                {assumedHeight ? (
+                  <p className="mt-1 text-xs">Estimated using 8 ft for missing ceiling heights.</p>
+                ) : null}
+                <h3 className="mt-3 text-xs font-medium">How this was worked out</h3>
+                <div className="text-muted-foreground mt-1 flex flex-col gap-1 text-xs">
                   {totalCubicFt > 0 ? (
                     <p>Estimate one air mover per {dryingPlan.cubicFtPerMover} cu ft, rounded up in each room.</p>
                   ) : null}
@@ -3199,13 +3205,13 @@ function RestorationProject({
                     </p>
                   ) : null}
                 </div>
-              </details>
-              {totalCubicFt > 0 ? (
-                <p className="text-muted-foreground mt-2 text-xs">
-                  Planning estimate only. You choose which equipment to place.
-                </p>
-              ) : null}
-            </div>
+                {totalCubicFt > 0 ? (
+                  <p className="text-muted-foreground mt-2 text-xs">
+                    Planning estimate only. You choose which equipment to place.
+                  </p>
+                ) : null}
+              </div>
+            </details>
           ) : null}
         </Card>
       ) : null}
