@@ -66,10 +66,34 @@
     grid-template-columns: var(--panel-width, 246px) minmax(0, 1fr);
   }
 
-  /* Stack reading controls in the space below the toolbar. Keep the full
-     width for room forms when the technician reopens Map tools. */
+  /* Leave more room for the canvas when the readings controls are the only
+     panel open. Room forms still get the wider rail. */
   .full:has(.readings):not(:has([data-plan-menu])) {
-    --panel-width: 158px;
+    --panel-width: 132px;
+  }
+
+  .full .readings > div:first-child {
+    grid-template-columns: minmax(0, 1fr) 36px;
+    gap: 4px;
+  }
+
+  .full .readings > div:first-child > :is(button, select) {
+    height: 36px;
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+
+  .full .readings select {
+    padding-inline: 2px;
+  }
+
+  .full .readings > div:last-child {
+    column-gap: 5px;
+  }
+
+  .full:has(.readings):not(:has([data-plan-menu])) .bar > button,
+  .panel:has(.readings) > [data-map-zoom] button {
+    height: 38px;
   }
 
   .panel:has(.readings) > [data-map-zoom] {

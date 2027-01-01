@@ -151,6 +151,7 @@ it('edits the selected visit’s existing map air reading in place', async () =>
   render(<MapAirReadings {...props} activeVisitId="second" onEdit={onEdit} onLog={onLog}
     readings={[...sample, air('unaffected', 68, 32, 'second')]} />)
   await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  await user.click(screen.getByRole('button', { name: 'Log or edit' }))
   await user.click(screen.getByRole('button', { name: 'Unaffected' }))
   expect(screen.getByLabelText('Edit temperature')).toHaveValue(68)
   expect(screen.getByLabelText('Edit humidity')).toHaveValue(32)
@@ -163,7 +164,8 @@ it('edits the selected visit’s existing map air reading in place', async () =>
   expect(onLog).not.toHaveBeenCalled()
 })
 
-it('shows each ambient reading at a glance using the selected visit’s latest logged values', () => {
+it('shows each ambient reading at a glance using the selected visit’s latest logged values on demand', async () => {
+  const user = userEvent.setup()
   const readings = [
     ...sample,
     air('affected', 72, 54, 'second'),
@@ -173,28 +175,52 @@ it('shows each ambient reading at a glance using the selected visit’s latest l
     air('affected', 95, 85, 'third'),
   ]
   const view = render(<MapAirReadings {...props} activeVisitId="second" readings={readings} />)
-  const summary = screen.getByLabelText('Logged air readings for this visit')
-  expect(within(summary).getByText('Affected')).toBeVisible()
-  expect(within(summary).getByText(/72°F · 54% RH · .* GPP/)).toBeVisible()
-  expect(within(summary).getByText('Unaffected')).toBeVisible()
-  expect(within(summary).getByText('72°F · 45% RH · 52.4 GPP')).toBeVisible()
-  expect(within(summary).getByText('Outside')).toBeVisible()
-  expect(within(summary).getByText('40°F · 59% RH · 21.4 GPP')).toBeVisible()
-  expect(within(summary).queryByText(/Dehu|90°F|95°F/)).toBeNull()
+  expect(screen.queryByRole('table')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  const summary = screen.getByRole('table', { name: 'Logged air readings for this visit' })
+  expect(within(summary).getByRole('row', { name: /^Affected 72 54% [\d.]+$/ })).toBeVisible()
+  expect(within(summary).getByRole('row', { name: 'Unaffected 72 45% 52.4' })).toBeVisible()
+  expect(within(summary).getByRole('row', { name: 'Outside 40 59% 21.4' })).toBeVisible()
+  expect(within(summary).queryByRole('row', { name: /Dehu|Outside 90|Affected 95/ })).toBeNull()
 
   view.rerender(<MapAirReadings {...props} activeVisitId="third" readings={readings} />)
-  expect(within(summary).getByText(/95°F · 85% RH/)).toBeVisible()
-  expect(within(summary).queryByText('Outside')).toBeNull()
+  expect(within(summary).getByRole('row', { name: /^Affected 95 85%/ })).toBeVisible()
+  expect(within(summary).queryByRole('row', { name: /Outside/ })).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  expect(screen.queryByRole('table')).toBeNull()
 })
 
-it('shows unavailable and test-only statuses without presenting them as measurements', () => {
+it('shows legacy and equipment-linked Dehu outlet readings for their own visits', async () => {
+  const user = userEvent.setup()
+  const readings = [
+    ...sample,
+    { ...air('dehu_outlet', 70, 20, 'second'), id: 'previous-outlet', equipment_placement_id: 'unit' },
+    { ...air('dehu_outlet', 75, 30, 'second'), equipment_placement_id: 'unit' },
+    air('dehu_intake', 80, 60, 'second'),
+  ]
+  const view = render(<MapAirReadings {...props} readings={readings} />)
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  expect(screen.getByRole('row', { name: 'Dehu outlet 75 25% 32.1' })).toBeVisible()
+
+  view.rerender(<MapAirReadings {...props} activeVisitId="second" readings={readings} />)
+  expect(screen.getByRole('row', { name: /^Dehu outlet 75 30% [\d.]+$/ })).toBeVisible()
+  expect(screen.queryByRole('row', { name: /Dehu outlet 70|Dehu intake/ })).toBeNull()
+
+  view.rerender(<MapAirReadings {...props} activeVisitId="third" readings={readings} />)
+  expect(screen.queryByRole('row', { name: /Dehu outlet/ })).toBeNull()
+})
+
+it('shows unavailable and test-only statuses without presenting them as measurements', async () => {
+  const user = userEvent.setup()
   const readings: AirReading[] = [
     { ...air('outside', 0, 0), reading_status: 'unavailable', temp_f: null, rh_pct: null },
     { ...air('unaffected', 72, 45), reading_status: 'test' },
   ]
   render(<MapAirReadings {...props} readings={readings} />)
-  const summary = screen.getByLabelText('Logged air readings for this visit')
-  expect(within(summary).getByText('Unavailable')).toBeVisible()
-  expect(within(summary).getByText('Test only')).toBeVisible()
-  expect(within(summary).queryByText(/GPP|% RH/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  const summary = screen.getByRole('table', { name: 'Logged air readings for this visit' })
+  expect(within(summary).getByRole('row', { name: 'Outside Unavailable' })).toBeVisible()
+  expect(within(summary).getByRole('row', { name: 'Unaffected Test only' })).toBeVisible()
+  expect(within(summary).getAllByRole('cell')).toHaveLength(2)
 })

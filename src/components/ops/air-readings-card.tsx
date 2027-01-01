@@ -310,6 +310,11 @@ const mapAirRoles = [
   { value: 'outside', label: 'Outside' },
 ] as const
 
+const mapAirSummaryRoles = [
+  ...mapAirRoles,
+  { value: 'dehu_outlet', label: 'Dehu outlet' },
+] as const
+
 export function MapAirReadings({
   readings,
   activeVisitId,
@@ -317,7 +322,7 @@ export function MapAirReadings({
   onLog,
   onEdit,
 }: Pick<Props, 'readings' | 'activeVisitId' | 'busy' | 'onLog' | 'onEdit'>) {
-  const [open, setOpen] = useState(false)
+  const [panel, setPanel] = useState<'closed' | 'summary' | 'edit'>('closed')
   const [role, setRole] = useState<AirRole>('affected')
   const existing = readings.findLast(reading =>
     reading.appointment_id === activeVisitId && reading.role === role &&
@@ -325,46 +330,71 @@ export function MapAirReadings({
   )
   const label = mapAirRoles.find(item => item.value === role)?.label
 
-  if (!open) {
-    const rows = mapAirRoles.flatMap(item => {
+  if (panel !== 'edit') {
+    const rows = mapAirSummaryRoles.flatMap(item => {
       const readingsAtLocation = activeVisitId ? readings.filter(reading =>
         reading.appointment_id === activeVisitId && reading.role === item.value &&
-        !reading.equipment_placement_id,
+        (item.value === 'dehu_outlet' || !reading.equipment_placement_id),
       ) : []
       const latest = readingsAtLocation.findLast(reading => reading.reading_status !== 'test')
         ?? readingsAtLocation.at(-1)
       return latest ? [{ ...item, latest }] : []
     })
 
-    return (
-      <div className="bg-background/95 border-border/70 max-w-full rounded-lg border shadow-md">
-        <Button type="button" size="sm" variant="ghost"
-          className="h-9 w-full justify-start gap-1.5 px-2 text-xs"
-          aria-expanded="false" disabled={busy} onClick={() => setOpen(true)}>
+    if (panel === 'closed') {
+      return (
+        <Button type="button" size="sm" variant="outline"
+          className="bg-background/95 h-8 gap-1 px-1.5 text-[11px] shadow-md"
+          aria-expanded={false} disabled={busy} onClick={() => setPanel(rows.length ? 'summary' : 'edit')}>
           <Wind className="size-3.5" aria-hidden="true" /> Air readings
-          <ChevronDown className="text-muted-foreground ml-auto size-3.5" aria-hidden="true" />
         </Button>
-        {rows.length > 0 && (
-          <dl aria-label="Logged air readings for this visit"
-            className="border-border/70 divide-border/50 divide-y border-t px-2 text-xs leading-4">
+      )
+    }
+
+    return (
+      <div className="bg-background/95 border-border/70 max-w-full overflow-hidden rounded-lg border shadow-md">
+        <table aria-label="Logged air readings for this visit" className="text-xs leading-4 tabular-nums">
+          <thead className="bg-muted/35 text-muted-foreground">
+            <tr>
+              <th scope="col" className="text-foreground text-left">
+                <Button type="button" size="sm" variant="ghost" className="gap-1 px-1.5"
+                  aria-label="Air readings" aria-expanded={true} onClick={() => setPanel('closed')}>
+                  Air <ChevronDown className="text-muted-foreground size-3.5 rotate-180" aria-hidden="true" />
+                </Button>
+              </th>
+              <th scope="col" className="px-1 text-right font-medium">°F</th>
+              <th scope="col" className="px-1 text-right font-medium">RH</th>
+              <th scope="col" className="pr-1.5 pl-1 text-right font-medium">GPP</th>
+            </tr>
+          </thead>
+          <tbody className="divide-border/50 border-border/70 divide-y border-t">
             {rows.map(({ value, label, latest }) => {
               const { temp_f: temp, rh_pct: rh, reading_status: status } = latest
-              const gpp = status === 'measured' && temp != null && rh != null
-                ? grainsPerPound(temp, rh)
-                : null
+              const measured = status === 'measured' && temp != null && rh != null
               return (
-                <div key={value} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1">
-                  <dt className="font-medium">{label}</dt>
-                  <dd className="text-foreground/85 text-right tabular-nums">
-                    {status === 'unavailable' ? 'Unavailable' : status === 'test' ? 'Test only'
-                      : temp == null || rh == null ? 'Incomplete'
-                      : `${temp}°F · ${rh}% RH · ${gpp ?? '—'} GPP`}
-                  </dd>
-                </div>
+                <tr key={value}>
+                  <th scope="row" className="py-0.5 pr-1 pl-1.5 text-left font-medium">{label}</th>
+                  {measured ? (
+                    <>
+                      <td className="text-foreground/85 px-1 text-right">{temp}</td>
+                      <td className="text-foreground/85 px-1 text-right">{rh}%</td>
+                      <td className="text-foreground/85 pr-1.5 pl-1 text-right">{grainsPerPound(temp, rh) ?? '—'}</td>
+                    </>
+                  ) : (
+                    <td colSpan={3} className="text-muted-foreground pr-1.5 text-right">
+                      {status === 'unavailable' ? 'Unavailable' : status === 'test' ? 'Test only' : 'Incomplete'}
+                    </td>
+                  )}
+                </tr>
               )
             })}
-          </dl>
-        )}
+          </tbody>
+        </table>
+        <Button type="button" size="sm" variant="ghost"
+          className="border-border/70 w-full rounded-none border-t"
+          disabled={busy} onClick={() => setPanel('edit')}>
+          Log or edit
+        </Button>
       </div>
     )
   }
@@ -375,7 +405,7 @@ export function MapAirReadings({
       <div className="flex items-center justify-between gap-1">
         <h3 className="text-sm font-semibold">Air readings</h3>
         <button type="button" className="grid size-8 place-items-center rounded-md hover:bg-muted"
-          aria-label="Close air readings" disabled={busy} onClick={() => setOpen(false)}>
+          aria-label="Close air readings" disabled={busy} onClick={() => setPanel('closed')}>
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
@@ -393,7 +423,7 @@ export function MapAirReadings({
       )}
       <ReadingForm key={[role, existing?.id, existing?.temp_f, existing?.rh_pct, existing?.reading_status].join('/')}
         fixedRole={role} reading={existing} busy={busy} onLog={onLog} onEdit={onEdit}
-        onSaved={() => setOpen(false)} />
+        onSaved={() => setPanel('closed')} />
     </section>
   )
 }
