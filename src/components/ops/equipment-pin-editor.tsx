@@ -33,11 +33,7 @@ export function isDehumidifier(catalogCode: string): boolean {
 /**
  * What a piece of equipment on the plan can tell you, and be told.
  *
- * Tapping the dehu is where its readings belong — Charles is standing in front
- * of the machine with the meter, and asking him to remember which of three
- * units he just read while he walks to a form elsewhere on the page is how
- * readings end up attached to the wrong one, or not entered at all.
- *
+ * Tapping the dehu opens a shortcut that records against this unit.
  * Unassign changes only the visit position. Pull ends the rental.
  */
 export function EquipmentPinEditor({
@@ -86,13 +82,10 @@ export function EquipmentPinEditor({
 
   const complete = Number(outTemp) > 0 && outRh !== ''
 
-  // The last pair logged against THIS unit, so two dehus never get confused.
-  const mine = readings
-    .filter((r) => r.equipment_placement_id === equipment.id)
-    .sort(
-      (a, b) => new Date(b.taken_at).getTime() - new Date(a.taken_at).getTime(),
-    )
-  const lastOutlet = mine.find((r) => r.role === 'dehu_outlet')
+  // Visit readings are ordered by taken_at, then created_at for same-visit entries.
+  const lastOutlet = readings.findLast((r) =>
+    r.equipment_placement_id === equipment.id && r.role === 'dehu_outlet',
+  )
 
   return (
     <Card className="bg-card w-full border-sky-400/60 p-2.5 shadow-lg dark:border-sky-500/50">

@@ -70,25 +70,28 @@ it('uses two distinct visits, excludes practice values and never carries a trend
   expect(screen.queryByText('Grain depression')).toBeNull()
 })
 
-it('saves an unavailable location without dummy numbers and retains it on failure', async () => {
+it('logs a measured location and retains the form on failure', async () => {
   const user = userEvent.setup()
   const onLog = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   render(<AirReadingsCard {...props} readings={[]} onLog={onLog} />)
   await user.selectOptions(screen.getByLabelText('Where'), 'outside')
-  await user.selectOptions(screen.getByLabelText('Status'), 'unavailable')
+  expect(screen.queryByLabelText('Status')).toBeNull()
   await user.type(screen.getByLabelText('Label'), 'Deck')
+  await user.type(screen.getByLabelText('Temperature'), '37')
+  await user.type(screen.getByLabelText('Relative humidity'), '44')
   await user.click(screen.getByRole('button', { name: 'Log' }))
   expect(onLog).toHaveBeenCalledWith({
     role: 'outside',
     location: 'Deck',
-    reading_status: 'unavailable',
-    temp_f: null,
-    rh_pct: null,
+    reading_status: 'measured',
+    temp_f: 37,
+    rh_pct: 44,
   })
+  expect(screen.getByRole('alert')).toBeVisible()
   expect(screen.getByLabelText('Label')).toHaveValue('Deck')
+  expect(screen.getByLabelText('Temperature')).toHaveValue(37)
   await user.click(screen.getByRole('button', { name: 'Log' }))
   expect(screen.getByLabelText('Label')).toHaveValue('')
-  expect(screen.getByLabelText('Status')).toHaveValue('measured')
 })
 
 it('can correct a gap in place with a real zero and rejects empty fields', async () => {
@@ -110,10 +113,7 @@ it('can correct a gap in place with a real zero and rejects empty fields', async
   )
   const row = document.querySelector('details')!
   await user.click(within(row).getByText('Outside'))
-  await user.selectOptions(
-    within(row).getByLabelText('Edit status'),
-    'measured',
-  )
+  expect(within(row).queryByLabelText('Edit status')).toBeNull()
   const save = within(row).getByRole('button', { name: 'Save' })
   expect(save).toBeDisabled()
   await user.type(within(row).getByLabelText('Edit temperature'), '0')
@@ -141,7 +141,7 @@ it('logs outside air from the map for the selected visit and retains values afte
   expect(onLog).toHaveBeenLastCalledWith({
     role: 'outside', location: '', reading_status: 'measured', temp_f: 37, rh_pct: 50,
   })
-  expect(screen.getByRole('button', { name: 'Air readings' })).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('Saved')
 })
 
 it('edits the selected visit’s existing map air reading in place', async () => {
@@ -223,4 +223,55 @@ it('shows unavailable and test-only statuses without presenting them as measurem
   expect(within(summary).getByRole('row', { name: 'Outside Unavailable' })).toBeVisible()
   expect(within(summary).getByRole('row', { name: 'Unaffected Test only' })).toBeVisible()
   expect(within(summary).getAllByRole('cell')).toHaveLength(2)
+})
+
+it('logs Dehu outlet from the map menu and keeps the next air reading one tap away', async () => {
+  const user = userEvent.setup()
+  const onLog = vi.fn().mockResolvedValue(true)
+  render(<MapAirReadings {...props} readings={[]} onLog={onLog}
+    outletUnits={[{ id: 'large', label: 'Large dehu · Bedroom' }]} />)
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  await user.click(screen.getByRole('button', { name: 'Dehu outlet' }))
+  expect(screen.queryByLabelText('Status')).toBeNull()
+  await user.type(screen.getByLabelText('Temperature'), '75')
+  await user.type(screen.getByLabelText('Relative humidity'), '25')
+  await user.click(screen.getByRole('button', { name: 'Log' }))
+  expect(onLog).toHaveBeenCalledWith({
+    role: 'dehu_outlet', equipment_placement_id: 'large', location: 'Large dehu · Bedroom',
+    reading_status: 'measured', temp_f: 75, rh_pct: 25,
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('Saved')
+  await user.click(screen.getByRole('button', { name: 'Affected' }))
+  expect(screen.getByLabelText('Temperature')).toHaveValue(null)
+})
+
+it('chooses the outlet by unit and edits the pin reading for the selected visit', async () => {
+  const user = userEvent.setup()
+  const onEdit = vi.fn().mockResolvedValue(true)
+  const onLog = vi.fn()
+  render(<MapAirReadings {...props} onLog={onLog} onEdit={onEdit}
+    outletUnits={[{ id: 'large', label: 'Large dehu · Bedroom' }, { id: 'small', label: 'Small dehu · Hall' }]}
+    readings={[
+      ...sample,
+      { ...air('dehu_outlet', 80, 30), id: 'bedroom-outlet', equipment_placement_id: 'large' },
+      { ...air('dehu_outlet', 85, 32), id: 'hall-outlet', equipment_placement_id: 'small' },
+      { ...air('dehu_outlet', 90, 40, 'second'), equipment_placement_id: 'small' },
+    ]} />)
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  await user.click(screen.getByRole('button', { name: 'Log or edit' }))
+  await user.click(screen.getByRole('button', { name: 'Dehu outlet' }))
+  const unit = screen.getByLabelText('Dehumidifier')
+  expect(unit).toHaveValue('')
+  expect(screen.queryByLabelText('Temperature')).toBeNull()
+  await user.selectOptions(unit, 'small')
+  expect(screen.getByLabelText('Edit temperature')).toHaveValue(85)
+  await user.clear(screen.getByLabelText('Edit humidity'))
+  await user.type(screen.getByLabelText('Edit humidity'), '31')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(onEdit).toHaveBeenCalledWith('hall-outlet', {
+    reading_status: 'measured', temp_f: 85, rh_pct: 31,
+  })
+  expect(onLog).not.toHaveBeenCalled()
+  await user.selectOptions(unit, 'unlinked')
+  expect(screen.getByLabelText('Edit temperature')).toHaveValue(75)
 })

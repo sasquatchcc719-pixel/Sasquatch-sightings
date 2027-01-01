@@ -4,11 +4,7 @@ import { useState } from 'react'
 import { ChevronDown, Plus, Wind, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  airValues,
-  type AirStatus,
-  type AirValues,
-} from '@/lib/ops/restoration-air-values'
+import { airValues, type AirValues } from '@/lib/ops/restoration-air-values'
 import {
   AIR_ROLES,
   grainsPerPound,
@@ -30,15 +26,19 @@ export type AirReading = AirValues & {
   taken_at: string
 }
 
+export type NewAirReading = AirValues & {
+  role: AirRole
+  location: string
+  equipment_placement_id?: string
+}
+
 type Props = {
   readings: AirReading[]
   activeVisitId: string | null
   visitIds: string[]
   visitLabel: string
   busy: boolean
-  onLog: (
-    reading: AirValues & { role: AirRole; location: string },
-  ) => Promise<boolean>
+  onLog: (reading: NewAirReading) => Promise<boolean>
   onEdit: (readingId: string, patch: AirValues) => Promise<unknown>
   onRemove: (readingId: string) => Promise<unknown>
 }
@@ -150,20 +150,12 @@ function ReadingForm({
 }) {
   const [role, setRole] = useState<AirRole>('affected')
   const [location, setLocation] = useState('')
-  const [status, setStatus] = useState<AirStatus>(
-    reading?.reading_status ?? 'measured',
-  )
-  const [temp, setTemp] = useState(String(reading?.temp_f ?? ''))
-  const [rh, setRh] = useState(String(reading?.rh_pct ?? ''))
+  const [temp, setTemp] = useState(String(reading?.reading_status === 'measured' ? reading.temp_f ?? '' : ''))
+  const [rh, setRh] = useState(String(reading?.reading_status === 'measured' ? reading.rh_pct ?? '' : ''))
   const [failed, setFailed] = useState(false)
-  const gap = status === 'unavailable'
-  const values = airValues({
-    reading_status: status,
-    temp_f: gap ? null : temp,
-    rh_pct: gap ? null : rh,
-  })
-  const gpp = values && !gap ? grainsPerPound(Number(temp), Number(rh)) : null
-  const dew = values && !gap ? dewPointF(Number(temp), Number(rh)) : null
+  const values = airValues({ temp_f: temp, rh_pct: rh })
+  const gpp = values ? grainsPerPound(Number(temp), Number(rh)) : null
+  const dew = values ? dewPointF(Number(temp), Number(rh)) : null
 
   async function save() {
     if (!values || busy) return
@@ -177,7 +169,6 @@ function ReadingForm({
       setTemp('')
       setRh('')
       setLocation('')
-      if (gap) setStatus('measured')
     }
   }
 
@@ -202,25 +193,8 @@ function ReadingForm({
           </select>
         </label>
       )}
-      <label
-        className={
-          reading || fixedRole ? 'col-span-2 grid min-w-0 gap-1' : 'grid min-w-0 gap-1'
-        }
-      >
-        Status
-        <select
-          aria-label={reading ? 'Edit status' : 'Status'}
-          className={selectClass}
-          value={status}
-          onChange={(e) => setStatus(e.target.value as AirStatus)}
-        >
-          <option value="measured">Measured</option>
-          <option value="unavailable">Unavailable</option>
-          <option value="test">Test</option>
-        </select>
-      </label>
       {!reading && !fixedRole && (
-        <label className="col-span-2 grid min-w-0 gap-1 @min-[480px]:row-start-2">
+        <label className="grid min-w-0 gap-1">
           Label
           <Input
             className="h-10"
@@ -230,45 +204,32 @@ function ReadingForm({
           />
         </label>
       )}
-      {!gap && (
-        <>
-          <label className="grid min-w-0 gap-1">
-            Temp °F
-            <Input
-              aria-label={reading ? 'Edit temperature' : 'Temperature'}
-              className="h-10"
-              type="number"
-              step="any"
-              inputMode="decimal"
-              value={temp}
-              onChange={(e) => setTemp(e.target.value)}
-            />
-          </label>
-          <label className="grid min-w-0 gap-1">
-            RH %
-            <Input
-              aria-label={reading ? 'Edit humidity' : 'Relative humidity'}
-              className="h-10"
-              type="number"
-              min={0}
-              max={100}
-              step="any"
-              inputMode="decimal"
-              value={rh}
-              onChange={(e) => setRh(e.target.value)}
-            />
-          </label>
-        </>
-      )}
-      {status !== 'measured' && (
-        <p className="text-muted-foreground col-span-2">
-          {gap
-            ? reading?.temp_f != null
-              ? 'Saving clears both numbers for this entry.'
-              : 'Records a gap for this visit.'
-            : 'Test only. Excluded from comparisons, reports and generated notes.'}
-        </p>
-      )}
+      <label className="grid min-w-0 gap-1">
+        Temp °F
+        <Input
+          aria-label={reading ? 'Edit temperature' : 'Temperature'}
+          className="h-10"
+          type="number"
+          step="any"
+          inputMode="decimal"
+          value={temp}
+          onChange={(e) => setTemp(e.target.value)}
+        />
+      </label>
+      <label className="grid min-w-0 gap-1">
+        RH %
+        <Input
+          aria-label={reading ? 'Edit humidity' : 'Relative humidity'}
+          className="h-10"
+          type="number"
+          min={0}
+          max={100}
+          step="any"
+          inputMode="decimal"
+          value={rh}
+          onChange={(e) => setRh(e.target.value)}
+        />
+      </label>
       <div className="col-span-2 flex flex-wrap items-center gap-2">
         {gpp != null && (
           <span className="text-muted-foreground tabular-nums">
@@ -308,10 +269,6 @@ const mapAirRoles = [
   { value: 'affected', label: 'Affected' },
   { value: 'unaffected', label: 'Unaffected' },
   { value: 'outside', label: 'Outside' },
-] as const
-
-const mapAirSummaryRoles = [
-  ...mapAirRoles,
   { value: 'dehu_outlet', label: 'Dehu outlet' },
 ] as const
 
@@ -321,21 +278,31 @@ export function MapAirReadings({
   busy,
   onLog,
   onEdit,
-}: Pick<Props, 'readings' | 'activeVisitId' | 'busy' | 'onLog' | 'onEdit'>) {
+  outletUnits = [],
+}: Pick<Props, 'readings' | 'activeVisitId' | 'busy' | 'onLog' | 'onEdit'> & {
+  outletUnits?: { id: string; label: string }[]
+}) {
   const [panel, setPanel] = useState<'closed' | 'summary' | 'edit'>('closed')
   const [role, setRole] = useState<AirRole>('affected')
-  const existing = readings.findLast(reading =>
-    reading.appointment_id === activeVisitId && reading.role === role &&
-    !reading.equipment_placement_id,
+  const [outletChoice, setOutletChoice] = useState('')
+  const [saved, setSaved] = useState(false)
+  const visitReadings = activeVisitId ? readings.filter(reading => reading.appointment_id === activeVisitId) : []
+  const outlet = role === 'dehu_outlet'
+  const outletUnit = outletChoice
+    ? outletUnits.find(unit => unit.id === outletChoice)
+    : outletUnits.length === 1 ? outletUnits[0] : undefined
+  const hasLegacyOutlet = visitReadings.some(reading => reading.role === 'dehu_outlet' && !reading.equipment_placement_id)
+  const chooseOutletUnit = outlet && outletUnits.length > 1 && !outletUnit && outletChoice !== 'unlinked'
+  const existing = visitReadings.findLast(reading =>
+    reading.role === role && (reading.equipment_placement_id ?? null) === (outlet ? outletUnit?.id ?? null : null),
   )
   const label = mapAirRoles.find(item => item.value === role)?.label
 
   if (panel !== 'edit') {
-    const rows = mapAirSummaryRoles.flatMap(item => {
-      const readingsAtLocation = activeVisitId ? readings.filter(reading =>
-        reading.appointment_id === activeVisitId && reading.role === item.value &&
-        (item.value === 'dehu_outlet' || !reading.equipment_placement_id),
-      ) : []
+    const rows = mapAirRoles.flatMap(item => {
+      const readingsAtLocation = visitReadings.filter(reading =>
+        reading.role === item.value && (item.value === 'dehu_outlet' || !reading.equipment_placement_id),
+      )
       const latest = readingsAtLocation.findLast(reading => reading.reading_status !== 'test')
         ?? readingsAtLocation.at(-1)
       return latest ? [{ ...item, latest }] : []
@@ -400,30 +367,49 @@ export function MapAirReadings({
   }
 
   return (
-    <section aria-label="Map air readings"
+    <section data-map-air-form aria-label="Map air readings"
       className="bg-card border-border/60 w-64 max-w-full rounded-lg border p-2 shadow-lg">
       <div className="flex items-center justify-between gap-1">
         <h3 className="text-sm font-semibold">Air readings</h3>
+        {saved && <span role="status" className="text-muted-foreground ml-auto text-xs">Saved</span>}
         <button type="button" className="grid size-8 place-items-center rounded-md hover:bg-muted"
-          aria-label="Close air readings" disabled={busy} onClick={() => setPanel('closed')}>
+          aria-label="Close air readings" disabled={busy} onClick={() => { setSaved(false); setPanel('closed') }}>
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div role="group" aria-label="Where you took the air reading" className="mb-2 grid grid-cols-3 gap-1">
+      <div role="group" aria-label="Where you took the air reading" className="mb-2 grid grid-cols-2 gap-1">
         {mapAirRoles.map(item => (
           <button key={item.value} type="button" aria-pressed={role === item.value}
-            disabled={busy} onClick={() => setRole(item.value)}
+            disabled={busy} onClick={() => {
+              if (role !== item.value) setSaved(false)
+              setRole(item.value)
+            }}
             className="min-h-9 min-w-0 rounded-md border px-1 text-xs aria-pressed:border-sky-600 aria-pressed:bg-sky-600 aria-pressed:text-white">
             {item.label}
           </button>
         ))}
       </div>
-      {existing?.location && existing.location !== role && existing.location !== label && (
+      {outlet && (outletUnits.length > 1 || (outletUnits.length > 0 && hasLegacyOutlet)) && (
+        <label className="mb-2 grid min-w-0 gap-1 text-xs">
+          Dehumidifier
+          <select className={selectClass} disabled={busy} value={outletUnit?.id ?? outletChoice}
+            onChange={event => { setOutletChoice(event.target.value); setSaved(false) }}>
+            {outletUnits.length > 1 && <option value="" disabled>Choose a unit</option>}
+            {outletUnits.map(unit => <option key={unit.id} value={unit.id}>{unit.label}</option>)}
+            {hasLegacyOutlet && <option value="unlinked">Visit reading without a unit</option>}
+          </select>
+        </label>
+      )}
+      {!outlet && existing?.location && existing.location !== role && existing.location !== label && (
         <p className="text-muted-foreground mb-1 text-xs">{existing.location}</p>
       )}
-      <ReadingForm key={[role, existing?.id, existing?.temp_f, existing?.rh_pct, existing?.reading_status].join('/')}
-        fixedRole={role} reading={existing} busy={busy} onLog={onLog} onEdit={onEdit}
-        onSaved={() => setPanel('closed')} />
+      {!chooseOutletUnit && (
+        <ReadingForm key={[role, outletUnit?.id, existing?.id, existing?.temp_f, existing?.rh_pct, existing?.reading_status].join('/')}
+          fixedRole={role} reading={existing} busy={busy} onEdit={onEdit} onSaved={() => setSaved(true)}
+          onLog={entry => onLog(outlet && outletUnit ? {
+            ...entry, location: outletUnit.label, equipment_placement_id: outletUnit.id,
+          } : entry)} />
+      )}
     </section>
   )
 }

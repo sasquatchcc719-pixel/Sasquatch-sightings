@@ -108,6 +108,23 @@
     text-transform: capitalize;
   }
 
+  .full [data-map-air-form] {
+    width: 17rem;
+  }
+
+  .full [data-map-air-form] > [role='group'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .full [data-map-air-form] :is(input, select) {
+    height: 36px;
+  }
+
+  .full [data-map-air-form] > [role='group'] > button {
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+
   .full [data-pin-editor]:has(> .draft) {
     --pin-width: 208px;
   }

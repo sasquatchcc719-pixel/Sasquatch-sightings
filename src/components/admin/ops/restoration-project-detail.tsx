@@ -107,9 +107,10 @@ import {
   AirReadingsCard,
   MapAirReadings,
   type AirReading,
+  type NewAirReading,
 } from '@/components/ops/air-readings-card'
-import { EquipmentPinEditor } from '@/components/ops/equipment-pin-editor'
-import { grainsPerPound, type AirRole } from '@/lib/ops/restoration-psychrometry'
+import { EquipmentPinEditor, isDehumidifier } from '@/components/ops/equipment-pin-editor'
+import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
 import type { AirValues } from '@/lib/ops/restoration-air-values'
 import { equipmentCountEdit, equipmentLeftRunning } from '@/lib/ops/restoration-note-equipment'
 import { readingForVisit } from '@/lib/ops/restoration-visit-scope'
@@ -1559,7 +1560,17 @@ function RestorationProject({
     ? detail.air_readings.filter(reading => reading.appointment_id === activeVisitId).length
     : 0
 
-  async function logAirReading(reading: AirValues & { role: AirRole; location: string }) {
+  const visitDehus = activeVisitDate ? detail.equipment.filter(unit =>
+    isDehumidifier(unit.catalog_code) && unit.placed_on <= activeVisitDate &&
+    (!unit.removed_on || unit.removed_on >= activeVisitDate),
+  ) : []
+  const outletUnits = visitDehus.map((unit, index) => {
+    const name = EQUIPMENT_CODES.find(code => code.code === unit.catalog_code)?.label ?? unit.catalog_code
+    const room = detail.areas.find(area => area.id === equipmentLocations.rooms.get(unit.id))?.name
+    return { id: unit.id, label: [visitDehus.length > 1 ? `${name} ${index + 1}` : name, room].filter(Boolean).join(' · ') }
+  })
+
+  async function logAirReading(reading: NewAirReading) {
     if (!activeVisitId) return false
     const result = await call(
       `/api/admin/ops/restoration/projects/${projectId}/readings`,
@@ -3018,7 +3029,7 @@ function RestorationProject({
               selectedPinId={selectedPoint ? selectedPoint.id || 'draft' : selectedEquipmentId}
               airControls={planTool === 'pin' && activeVisitId && !selectedPoint ? (
                 <MapAirReadings key={activeVisitId} readings={detail.air_readings} activeVisitId={activeVisitId}
-                  busy={busy !== null} onLog={logAirReading} onEdit={editAirReading} />
+                  outletUnits={outletUnits} busy={busy !== null} onLog={logAirReading} onEdit={editAirReading} />
               ) : null}
               pinEditor={
                 !['move', 'pin'].includes(planTool) ? null : selectedEquipment ? (
