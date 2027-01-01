@@ -1553,6 +1553,39 @@ function RestorationProject({
     </div>
   )
 
+  const mapToolsButton = (
+    <Button type="button" variant="outline" size="sm" className="h-10 min-w-0 gap-1 px-1"
+      aria-label="Map tools" aria-expanded={toolsOpen} aria-controls="floor-plan-tools"
+      onClick={() => setToolsOpen(open => !open)}>
+      <SlidersHorizontal className="size-4" aria-hidden="true" />
+      <span className={fullPlan ? 'max-[420px]:capitalize' : undefined}>
+        <span className={fullPlan ? 'max-[420px]:hidden' : undefined}>Map </span>tools
+      </span>
+    </Button>
+  )
+
+  const readingsButton = (
+    <Button type="button" size="sm" variant={planTool === 'pin' ? 'default' : 'outline'}
+      className={`h-10 min-w-0 gap-1 px-1 ${planTool === 'pin' ? ACTION_BUTTON : ''}`}
+      aria-pressed={planTool === 'pin'}
+      disabled={!planReady || !activeVisitId || !!closetDraft || placingRoom || attachingRoom || mapSaving || busy !== null}
+      onClick={() => {
+        closePoint()
+        if (planTool === 'pin') {
+          setPlanTool('move')
+          return
+        }
+        resetAttachment()
+        setRoomsOpen(false)
+        setEditingRoom(null)
+        setToolsOpen(false)
+        setSelectedEquipmentId(null)
+        setPlanTool('pin')
+      }}>
+      <Droplets className="size-4" aria-hidden="true" /> Readings
+    </Button>
+  )
+
   const undoMapButton = (
     <Button type="button" size="sm" variant="outline" className="h-10 min-w-0 gap-1 px-1"
       title="Undo up to 10 saved map edits. Room entries and affected measurements stay in Rooms."
@@ -2455,11 +2488,9 @@ function RestorationProject({
               : 'contents'}>
           {fullPlan && visitBar}
           {fullPlan && (
-            <div className={planLayout.bar + " mx-auto grid w-full max-w-xl shrink-0 grid-cols-3 gap-1.5 px-2 py-1.5"}>
-              <Button type="button" variant="outline" size="sm" className="h-10 gap-1 px-1" aria-label="Map tools" aria-expanded={toolsOpen}
-                onClick={() => setToolsOpen(!toolsOpen)}>
-                <SlidersHorizontal className="size-4" /> <span><span>Map </span>tools</span>
-              </Button>
+            <div className={planLayout.bar + " mx-auto grid w-full max-w-xl shrink-0 grid-cols-4 gap-1.5 px-2 py-1.5"}>
+              {mapToolsButton}
+              {readingsButton}
               {undoMapButton}
               <Button type="button" aria-label="Exit full screen" variant="outline" size="sm" className="h-10 gap-1 px-1" onClick={() => setFullPlan(false)}>
                 <Minimize className="size-4" /> <span>Exit<span className="max-[420px]:sr-only"> full screen</span></span>
@@ -2564,166 +2595,173 @@ function RestorationProject({
             </div>
           ) : null}
 
-            {!placingRoom && (fullPlan || planTool !== 'pin') ? (
-              <div className="mb-2 grid gap-2">
-                <details key={String(fullPlan)} open className="group/tools min-w-0">
-                  <summary hidden={fullPlan} className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
-                    <span className="flex h-8 items-center justify-between">
-                      Map tools
-                      <ChevronDown className="text-muted-foreground size-4 -rotate-90 transition-transform group-open/tools:rotate-0" />
-                    </span>
-                  </summary>
-                  <div className="grid gap-1.5">
-                    <div className="border-border/60 bg-muted/30 grid grid-cols-5 gap-1 rounded-lg border p-1 @min-[600px]:grid-cols-10">
+            {!fullPlan && (
+              <div className="mb-2 grid grid-cols-2 gap-1.5">
+                {mapToolsButton}
+                {readingsButton}
+              </div>
+            )}
+
+            <div id="floor-plan-tools" hidden={!toolsOpen || placingRoom}>
+              {toolsOpen && !placingRoom && (
+                <div className="mb-2 grid gap-1.5">
+                  <div className="border-border/60 bg-muted/30 grid grid-cols-5 gap-1 rounded-lg border p-1 @min-[600px]:grid-cols-9">
+                    {(
+                      [
+                        ['move', 'Pan', Hand, 'Pan map'],
+                        ['wall', 'Wall', BrickWall],
+                        ['resize', 'Resize', Scaling, 'Move or resize room'],
+                        ['pivot', 'Pivot', GitCommitHorizontal, 'Add pivot'],
+                        ['corner', 'Corner', CornerDownRight],
+                        ['inset', 'Inset', SquareDashed, 'Inset corner'],
+                        ['closet', 'Closet', Columns2],
+                        ['detach', 'Detach', Unlink],
+                        ['door', 'Door', DoorOpen],
+                      ] as const
+                    ).map(([value, label, Icon, name]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-label={name ?? label}
+                        title={name ?? label}
+                        aria-pressed={planTool === value}
+                        disabled={!!closetDraft || attachingRoom || mapSaving || ((value === 'closet' || value === 'inset') && !!editingRoom)}
+                        onClick={() => {
+                          resetAttachment()
+                          if (value === 'closet') setRoomsOpen(false)
+                          setPlanTool(value)
+                          if (value !== 'door') setToolsOpen(false)
+                          closePoint()
+                          setSelectedEquipmentId(null)
+                        }}
+                        className={`flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[11px] leading-none font-medium disabled:opacity-50 @min-[300px]:text-xs ${
+                          planTool === value
+                            ? 'bg-sky-600 text-white'
+                            : 'text-foreground/80 hover:bg-muted'
+                        }`}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {(measuredCount > 0 || planData.walls.length > 0) && (
+                    <details key={String(fullPlan)} className="group/reset border-border/60 rounded-md border">
+                      <summary className="text-muted-foreground flex min-h-9 cursor-pointer list-none items-center justify-between gap-1.5 px-2 text-xs [&::-webkit-details-marker]:hidden">
+                        Plan reset options
+                        <ChevronDown className="size-3.5 shrink-0 group-open/reset:rotate-180" aria-hidden="true" />
+                      </summary>
+                      <div className="grid auto-cols-fr grid-flow-col gap-1.5 p-1.5 pt-0">
+                        {measuredCount > 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="text-muted-foreground h-9 gap-1.5 px-1"
+                            aria-label="Redraw measured rooms"
+                            title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
+                            disabled={!!closetDraft || !!draftPoint || mapSaving}
+                            onClick={() => {
+                              if (window.confirm('Replace measured outlines and their closets and openings with rectangles?')) {
+                                void editMap({ type: 'redraw' })
+                              }
+                            }}
+                          >
+                            <RotateCcw aria-hidden="true" /> Redraw rooms
+                          </Button>
+                        ) : null}
+                        {planData.walls.length > 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="text-muted-foreground hover:text-destructive h-9 gap-1.5 px-1"
+                            disabled={!!closetDraft || !!draftPoint || mapSaving}
+                            onClick={() => {
+                              if (window.confirm('Clear walls, closets and doors and start a new drawing? Saved measurements stay in Rooms. Equipment and charges stay on the job.')) {
+                                void editMap({ type: 'clear' })
+                              }
+                            }}
+                          >
+                            <Eraser aria-hidden="true" /> Clear plan
+                          </Button>
+                        ) : null}
+                      </div>
+                    </details>
+                  )}
+
+                  {planTool === 'door' ? (
+                    <div className="grid grid-cols-6 items-center gap-1.5 @min-[420px]:grid-cols-5">
                       {(
                         [
-                          ['move', 'Pan', Hand, 'Pan map'],
-                          ['wall', 'Wall', BrickWall],
-                          ['resize', 'Resize', Scaling, 'Move or resize room'],
-                          ['pivot', 'Pivot', GitCommitHorizontal, 'Add pivot'],
-                          ['corner', 'Corner', CornerDownRight],
-                          ['inset', 'Inset', SquareDashed, 'Inset corner'],
-                          ['closet', 'Closet', Columns2],
-                          ['detach', 'Detach', Unlink],
-                          ['door', 'Door', DoorOpen],
-                          ['pin', 'Readings', Droplets],
+                          ['doorway', 'Door'],
+                          ['window', 'Window'],
                         ] as const
-                      ).map(([value, label, Icon, name]) => (
+                      ).map(([kind, label]) => (
                         <button
-                          key={value}
+                          key={kind}
                           type="button"
-                          aria-label={name ?? label}
-                          title={name ?? label}
-                          aria-pressed={planTool === value}
-                          disabled={!!closetDraft || attachingRoom || mapSaving || ((value === 'closet' || value === 'inset') && !!editingRoom)}
-                          onClick={() => {
-                            resetAttachment()
-                            if (value === 'closet') setRoomsOpen(false)
-                            setPlanTool(value)
-                            if (value !== 'door') setToolsOpen(false)
-                            if (value === 'pin') setRoomsOpen(false)
-                            closePoint()
-                            setSelectedEquipmentId(null)
-                          }}
-                          className={`flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[11px] leading-none font-medium disabled:opacity-50 @min-[300px]:text-xs ${
-                            planTool === value
-                              ? 'bg-sky-600 text-white'
-                              : 'text-foreground/80 hover:bg-muted'
+                          onClick={() => setOpeningKind(kind)}
+                          className={`col-span-3 h-9 rounded-md border text-xs @min-[420px]:col-span-1 ${
+                            openingKind === kind
+                              ? kind === 'window'
+                                ? 'border-cyan-400 bg-cyan-500 text-white'
+                                : 'border-amber-400 bg-amber-500 text-white'
+                              : 'border-border/60 hover:bg-muted/60'
                           }`}
                         >
-                          <Icon className="size-4" aria-hidden="true" />
                           {label}
                         </button>
                       ))}
-                    </div>
-                    <div className="grid auto-cols-fr grid-flow-col gap-1.5 empty:hidden">
-                      {measuredCount > 0 ? (
+                      {(
+                        [
+                          ['Single', 3],
+                          ['Double', 6],
+                        ] as const
+                      ).map(([label, width]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => setOpeningWidth(width)}
+                          className={`col-span-2 h-9 rounded-md border text-xs @min-[420px]:col-span-1 ${
+                            openingWidth === width
+                              ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                              : 'border-border/60 hover:bg-muted/60'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <label className="col-span-2 flex items-center gap-1 @min-[420px]:col-span-1">
+                        <Input
+                          className="h-9 min-w-0 text-center"
+                          type="number"
+                          step="any"
+                          min={0.5}
+                          aria-label="Opening width in feet"
+                          value={openingWidth}
+                          onChange={(e) =>
+                            setOpeningWidth(Number(e.target.value) || 3)
+                          }
+                        />
+                        <span className="text-muted-foreground text-xs">ft</span>
+                      </label>
+                      {selectedOpeningId ? (
                         <Button
                           size="sm"
-                          variant="outline"
-                          className="text-muted-foreground h-9 gap-1.5 px-1"
-                          aria-label="Redraw measured rooms"
-                          title="Replaces the walls generated from your measured rooms. Hand-drawn walls are left alone."
-                          disabled={!!closetDraft || mapSaving}
-                          onClick={() => {
-                            if (window.confirm('Replace measured outlines and their closets and openings with rectangles?')) {
-                              void editMap({ type: 'redraw' })
-                            }
-                          }}
+                          variant="ghost"
+                          className="text-destructive col-span-full h-9 text-xs"
+                          onClick={() => void editMap({ type: 'deleteDoor', id: selectedOpeningId })}
                         >
-                          <RotateCcw aria-hidden="true" /> Redraw rooms
-                        </Button>
-                      ) : null}
-                      {planData.walls.length > 0 ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-muted-foreground hover:text-destructive h-9 gap-1.5 px-1"
-                          disabled={!!closetDraft || mapSaving}
-                          onClick={() => {
-                            if (window.confirm('Clear walls, closets and doors and start a new drawing? Saved measurements stay in Rooms. Equipment and charges stay on the job.')) {
-                              void editMap({ type: 'clear' })
-                            }
-                          }}
-                        >
-                          <Eraser aria-hidden="true" /> Clear plan
+                          <Trash2 className="mr-1 h-3 w-3" /> Delete selected
                         </Button>
                       ) : null}
                     </div>
-                  </div>
-                </details>
+                  ) : null}
 
-                {planTool === 'door' ? (
-                  <div className="grid grid-cols-6 items-center gap-1.5 @min-[420px]:grid-cols-5">
-                    {(
-                      [
-                        ['doorway', 'Door'],
-                        ['window', 'Window'],
-                      ] as const
-                    ).map(([kind, label]) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => setOpeningKind(kind)}
-                        className={`col-span-3 h-9 rounded-md border text-xs @min-[420px]:col-span-1 ${
-                          openingKind === kind
-                            ? kind === 'window'
-                              ? 'border-cyan-400 bg-cyan-500 text-white'
-                              : 'border-amber-400 bg-amber-500 text-white'
-                            : 'border-border/60 hover:bg-muted/60'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    {(
-                      [
-                        ['Single', 3],
-                        ['Double', 6],
-                      ] as const
-                    ).map(([label, width]) => (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => setOpeningWidth(width)}
-                        className={`col-span-2 h-9 rounded-md border text-xs @min-[420px]:col-span-1 ${
-                          openingWidth === width
-                            ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                            : 'border-border/60 hover:bg-muted/60'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <label className="col-span-2 flex items-center gap-1 @min-[420px]:col-span-1">
-                      <Input
-                        className="h-9 min-w-0 text-center"
-                        type="number"
-                        step="any"
-                        min={0.5}
-                        aria-label="Opening width in feet"
-                        value={openingWidth}
-                        onChange={(e) =>
-                          setOpeningWidth(Number(e.target.value) || 3)
-                        }
-                      />
-                      <span className="text-muted-foreground text-xs">ft</span>
-                    </label>
-                    {selectedOpeningId ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive col-span-full h-9 text-xs"
-                        onClick={() => void editMap({ type: 'deleteDoor', id: selectedOpeningId })}
-                      >
-                        <Trash2 className="mr-1 h-3 w-3" /> Delete selected
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-
-              </div>
-            ) : null}
+                </div>
+              )}
+            </div>
 
           </div>
           <div data-plan-context className={fullPlan ? 'max-h-[38dvh] shrink-0 overflow-y-auto overscroll-contain px-2' : 'contents'}>
@@ -4116,7 +4154,7 @@ function RestorationProject({
             <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/material:rotate-180" aria-hidden="true" />
           </summary>
           <p className="text-muted-foreground mb-3 text-sm">
-            Open <strong>Map tools → Readings</strong>, choose a material and tap
+            Open <strong>Readings</strong>, choose a material and tap
             the map. Tap the same pin on later visits.
           </p>
 
