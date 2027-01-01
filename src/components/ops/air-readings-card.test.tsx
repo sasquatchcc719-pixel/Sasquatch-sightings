@@ -162,3 +162,39 @@ it('edits the selected visit’s existing map air reading in place', async () =>
   })
   expect(onLog).not.toHaveBeenCalled()
 })
+
+it('shows each ambient reading at a glance using the selected visit’s latest logged values', () => {
+  const readings = [
+    ...sample,
+    air('affected', 72, 54, 'second'),
+    air('unaffected', 72, 45, 'second'),
+    air('outside', 40, 59, 'second'),
+    { ...air('outside', 90, 80, 'second'), id: 'outside-test', reading_status: 'test' as const },
+    air('affected', 95, 85, 'third'),
+  ]
+  const view = render(<MapAirReadings {...props} activeVisitId="second" readings={readings} />)
+  const summary = screen.getByLabelText('Logged air readings for this visit')
+  expect(within(summary).getByText('Affected')).toBeVisible()
+  expect(within(summary).getByText(/72°F · 54% RH · .* GPP/)).toBeVisible()
+  expect(within(summary).getByText('Unaffected')).toBeVisible()
+  expect(within(summary).getByText('72°F · 45% RH · 52.4 GPP')).toBeVisible()
+  expect(within(summary).getByText('Outside')).toBeVisible()
+  expect(within(summary).getByText('40°F · 59% RH · 21.4 GPP')).toBeVisible()
+  expect(within(summary).queryByText(/Dehu|90°F|95°F/)).toBeNull()
+
+  view.rerender(<MapAirReadings {...props} activeVisitId="third" readings={readings} />)
+  expect(within(summary).getByText(/95°F · 85% RH/)).toBeVisible()
+  expect(within(summary).queryByText('Outside')).toBeNull()
+})
+
+it('shows unavailable and test-only statuses without presenting them as measurements', () => {
+  const readings: AirReading[] = [
+    { ...air('outside', 0, 0), reading_status: 'unavailable', temp_f: null, rh_pct: null },
+    { ...air('unaffected', 72, 45), reading_status: 'test' },
+  ]
+  render(<MapAirReadings {...props} readings={readings} />)
+  const summary = screen.getByLabelText('Logged air readings for this visit')
+  expect(within(summary).getByText('Unavailable')).toBeVisible()
+  expect(within(summary).getByText('Test only')).toBeVisible()
+  expect(within(summary).queryByText(/GPP|% RH/)).toBeNull()
+})

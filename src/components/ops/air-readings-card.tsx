@@ -326,12 +326,46 @@ export function MapAirReadings({
   const label = mapAirRoles.find(item => item.value === role)?.label
 
   if (!open) {
+    const rows = mapAirRoles.flatMap(item => {
+      const readingsAtLocation = activeVisitId ? readings.filter(reading =>
+        reading.appointment_id === activeVisitId && reading.role === item.value &&
+        !reading.equipment_placement_id,
+      ) : []
+      const latest = readingsAtLocation.findLast(reading => reading.reading_status !== 'test')
+        ?? readingsAtLocation.at(-1)
+      return latest ? [{ ...item, latest }] : []
+    })
+
     return (
-      <Button type="button" size="sm" variant="outline"
-        className="bg-background h-9 gap-1 px-2 text-xs shadow-md"
-        aria-expanded="false" disabled={busy} onClick={() => setOpen(true)}>
-        <Wind className="size-3.5" aria-hidden="true" /> Air readings
-      </Button>
+      <div className="bg-background/95 border-border/70 max-w-full rounded-lg border shadow-md">
+        <Button type="button" size="sm" variant="ghost"
+          className="h-9 w-full justify-start gap-1.5 px-2 text-xs"
+          aria-expanded="false" disabled={busy} onClick={() => setOpen(true)}>
+          <Wind className="size-3.5" aria-hidden="true" /> Air readings
+          <ChevronDown className="text-muted-foreground ml-auto size-3.5" aria-hidden="true" />
+        </Button>
+        {rows.length > 0 && (
+          <dl aria-label="Logged air readings for this visit"
+            className="border-border/70 divide-border/50 divide-y border-t px-2 text-xs leading-4">
+            {rows.map(({ value, label, latest }) => {
+              const { temp_f: temp, rh_pct: rh, reading_status: status } = latest
+              const gpp = status === 'measured' && temp != null && rh != null
+                ? grainsPerPound(temp, rh)
+                : null
+              return (
+                <div key={value} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1">
+                  <dt className="font-medium">{label}</dt>
+                  <dd className="text-foreground/85 text-right tabular-nums">
+                    {status === 'unavailable' ? 'Unavailable' : status === 'test' ? 'Test only'
+                      : temp == null || rh == null ? 'Incomplete'
+                      : `${temp}°F · ${rh}% RH · ${gpp ?? '—'} GPP`}
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
+        )}
+      </div>
     )
   }
 
