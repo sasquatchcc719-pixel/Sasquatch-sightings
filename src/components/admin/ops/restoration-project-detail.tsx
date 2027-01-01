@@ -105,10 +105,12 @@ import { StreetViewCard } from '@/components/ops/street-view-card'
 import { DryingChart } from '@/components/ops/drying-chart'
 import {
   AirReadingsCard,
+  MapAirReadings,
   type AirReading,
 } from '@/components/ops/air-readings-card'
 import { EquipmentPinEditor } from '@/components/ops/equipment-pin-editor'
-import { grainsPerPound } from '@/lib/ops/restoration-psychrometry'
+import { grainsPerPound, type AirRole } from '@/lib/ops/restoration-psychrometry'
+import type { AirValues } from '@/lib/ops/restoration-air-values'
 import { equipmentCountEdit, equipmentLeftRunning } from '@/lib/ops/restoration-note-equipment'
 import { readingForVisit } from '@/lib/ops/restoration-visit-scope'
 import { restorationVisitReview } from '@/lib/ops/restoration-visit-review'
@@ -1553,6 +1555,31 @@ function RestorationProject({
     </div>
   )
 
+  const visitAirCount = activeVisitId
+    ? detail.air_readings.filter(reading => reading.appointment_id === activeVisitId).length
+    : 0
+
+  async function logAirReading(reading: AirValues & { role: AirRole; location: string }) {
+    if (!activeVisitId) return false
+    const result = await call(
+      `/api/admin/ops/restoration/projects/${projectId}/readings`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'air', appointment_id: activeVisitId, ...reading }),
+      },
+      'air-reading',
+    )
+    return result != null
+  }
+
+  function editAirReading(readingId: string, patch: AirValues) {
+    return call(
+      `/api/admin/ops/restoration/air-readings/${readingId}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      `air-${readingId}`,
+    )
+  }
+
   const mapToolsButton = (
     <Button type="button" variant="outline" size="sm" className="h-10 min-w-0 gap-1 px-1"
       aria-label="Map tools" aria-expanded={toolsOpen} aria-controls="floor-plan-tools"
@@ -2989,6 +3016,10 @@ function RestorationProject({
                 setAttachMessage(null)
               }}
               selectedPinId={selectedPoint ? selectedPoint.id || 'draft' : selectedEquipmentId}
+              airControls={planTool === 'pin' && activeVisitId && !selectedPoint ? (
+                <MapAirReadings key={activeVisitId} readings={detail.air_readings} activeVisitId={activeVisitId}
+                  busy={busy !== null} onLog={logAirReading} onEdit={editAirReading} />
+              ) : null}
               pinEditor={
                 !['move', 'pin'].includes(planTool) ? null : selectedEquipment ? (
                   <EquipmentPinEditor
@@ -3971,10 +4002,16 @@ function RestorationProject({
 
       {/* ── Air readings ───────────────────────────────────── */}
       {!closed ? (
-        <Card id="visit-air-readings" className={`${SECTION_CARD} ${sectionReviewClass('visit-air-readings')}`}>
-          <h2 className={`${SECTION_TITLE} mb-1`}>
-            <Wind className={SECTION_ICON} /> Air readings
-          </h2>
+        <details id="visit-air-readings" className={`${SECTION_CARD} ${sectionReviewClass('visit-air-readings')} group/air`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md group-open/air:mb-3 [&::-webkit-details-marker]:hidden">
+            <h2 className={SECTION_TITLE}>
+              <Wind className={SECTION_ICON} /> Air readings
+            </h2>
+            <span className={`ml-auto text-right text-sm tabular-nums ${reviewIds.has('visit-air-readings') ? REVIEW_TEXT : 'text-muted-foreground'}`}>
+              {visitAirCount} logged
+            </span>
+            <ChevronDown className="text-muted-foreground size-4 shrink-0 group-open/air:rotate-180" aria-hidden="true" />
+          </summary>
           {reviewIds.has('visit-air-readings') && (
             <p className={`mb-2 text-xs font-medium ${REVIEW_TEXT}`}>
               Still to log: {review.missingAir.join(', ')}
@@ -3990,13 +4027,7 @@ function RestorationProject({
                 : 'No visit selected'
             }
             busy={busy !== null}
-            onEdit={(readingId, patch) =>
-              call(
-                `/api/admin/ops/restoration/air-readings/${readingId}`,
-                { method: 'PATCH', body: JSON.stringify(patch) },
-                `air-${readingId}`,
-              )
-            }
+            onEdit={editAirReading}
             onRemove={(readingId) =>
               call(
                 `/api/admin/ops/restoration/air-readings/${readingId}`,
@@ -4004,25 +4035,9 @@ function RestorationProject({
                 `air-${readingId}`,
               )
             }
-            onLog={async (reading) => {
-              // `call` returns null when the request failed, and the card
-              // keeps the numbers rather than clearing them.
-              const result = await call(
-                `/api/admin/ops/restoration/projects/${projectId}/readings`,
-                {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    kind: 'air',
-                    appointment_id: activeVisitId,
-                    ...reading,
-                  }),
-                },
-                'air-reading',
-              )
-              return result != null
-            }}
+            onLog={logAirReading}
           />
-        </Card>
+        </details>
       ) : null}
 
       {/* ── The day's note ─────────────────────────────────── */}

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ChevronDown, Plus } from 'lucide-react'
+import { ChevronDown, Plus, Wind, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -140,8 +140,13 @@ function ReadingForm({
   onLog,
   onEdit,
   onRemove,
-}: Pick<Props, 'busy' | 'onLog' | 'onEdit' | 'onRemove'> & {
+  fixedRole,
+  onSaved,
+}: Pick<Props, 'busy' | 'onLog' | 'onEdit'> & {
   reading?: AirReading
+  onRemove?: Props['onRemove']
+  fixedRole?: AirRole
+  onSaved?: () => void
 }) {
   const [role, setRole] = useState<AirRole>('affected')
   const [location, setLocation] = useState('')
@@ -165,8 +170,9 @@ function ReadingForm({
     setFailed(false)
     const ok = reading
       ? await onEdit(reading.id, values)
-      : await onLog({ ...values, role, location: location.trim() })
+      : await onLog({ ...values, role: fixedRole ?? role, location: location.trim() })
     if (!ok) return setFailed(true)
+    onSaved?.()
     if (!reading) {
       setTemp('')
       setRh('')
@@ -180,7 +186,7 @@ function ReadingForm({
       disabled={busy}
       className="grid min-w-0 grid-cols-2 items-end gap-2 text-xs @min-[480px]:grid-cols-4"
     >
-      {!reading && (
+      {!reading && !fixedRole && (
         <label className="grid min-w-0 gap-1">
           Where
           <select
@@ -198,7 +204,7 @@ function ReadingForm({
       )}
       <label
         className={
-          reading ? 'col-span-2 grid min-w-0 gap-1' : 'grid min-w-0 gap-1'
+          reading || fixedRole ? 'col-span-2 grid min-w-0 gap-1' : 'grid min-w-0 gap-1'
         }
       >
         Status
@@ -213,7 +219,7 @@ function ReadingForm({
           <option value="test">Test</option>
         </select>
       </label>
-      {!reading && (
+      {!reading && !fixedRole && (
         <label className="col-span-2 grid min-w-0 gap-1 @min-[480px]:row-start-2">
           Label
           <Input
@@ -269,7 +275,7 @@ function ReadingForm({
             {gpp} GPP{dew != null && ` · Dew point ${dew}°F`}
           </span>
         )}
-        {reading && (
+        {reading && onRemove && (
           <Button
             type="button"
             className="text-destructive h-10"
@@ -295,6 +301,66 @@ function ReadingForm({
         </p>
       )}
     </fieldset>
+  )
+}
+
+const mapAirRoles = [
+  { value: 'affected', label: 'Affected' },
+  { value: 'unaffected', label: 'Unaffected' },
+  { value: 'outside', label: 'Outside' },
+] as const
+
+export function MapAirReadings({
+  readings,
+  activeVisitId,
+  busy,
+  onLog,
+  onEdit,
+}: Pick<Props, 'readings' | 'activeVisitId' | 'busy' | 'onLog' | 'onEdit'>) {
+  const [open, setOpen] = useState(false)
+  const [role, setRole] = useState<AirRole>('affected')
+  const existing = readings.findLast(reading =>
+    reading.appointment_id === activeVisitId && reading.role === role &&
+    !reading.equipment_placement_id,
+  )
+  const label = mapAirRoles.find(item => item.value === role)?.label
+
+  if (!open) {
+    return (
+      <Button type="button" size="sm" variant="outline"
+        className="bg-background h-9 gap-1 px-2 text-xs shadow-md"
+        aria-expanded="false" disabled={busy} onClick={() => setOpen(true)}>
+        <Wind className="size-3.5" aria-hidden="true" /> Air readings
+      </Button>
+    )
+  }
+
+  return (
+    <section aria-label="Map air readings"
+      className="bg-card border-border/60 w-64 max-w-full rounded-lg border p-2 shadow-lg">
+      <div className="flex items-center justify-between gap-1">
+        <h3 className="text-sm font-semibold">Air readings</h3>
+        <button type="button" className="grid size-8 place-items-center rounded-md hover:bg-muted"
+          aria-label="Close air readings" disabled={busy} onClick={() => setOpen(false)}>
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <div role="group" aria-label="Where you took the air reading" className="mb-2 grid grid-cols-3 gap-1">
+        {mapAirRoles.map(item => (
+          <button key={item.value} type="button" aria-pressed={role === item.value}
+            disabled={busy} onClick={() => setRole(item.value)}
+            className="min-h-9 min-w-0 rounded-md border px-1 text-xs aria-pressed:border-sky-600 aria-pressed:bg-sky-600 aria-pressed:text-white">
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {existing?.location && existing.location !== role && existing.location !== label && (
+        <p className="text-muted-foreground mb-1 text-xs">{existing.location}</p>
+      )}
+      <ReadingForm key={[role, existing?.id, existing?.temp_f, existing?.rh_pct, existing?.reading_status].join('/')}
+        fixedRole={role} reading={existing} busy={busy} onLog={onLog} onEdit={onEdit}
+        onSaved={() => setOpen(false)} />
+    </section>
   )
 }
 

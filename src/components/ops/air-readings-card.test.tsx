@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { AirReadingsCard, type AirReading } from './air-readings-card'
+import { AirReadingsCard, MapAirReadings, type AirReading } from './air-readings-card'
 
 const air = (
   role: AirReading['role'],
@@ -124,4 +124,41 @@ it('can correct a gap in place with a real zero and rejects empty fields', async
     temp_f: 0,
     rh_pct: 45,
   })
+})
+
+it('logs outside air from the map for the selected visit and retains values after a failure', async () => {
+  const user = userEvent.setup()
+  const onLog = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  render(<MapAirReadings {...props} activeVisitId="second" onLog={onLog} />)
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  await user.click(screen.getByRole('button', { name: 'Outside' }))
+  await user.type(screen.getByLabelText('Temperature'), '37')
+  await user.type(screen.getByLabelText('Relative humidity'), '50')
+  await user.click(screen.getByRole('button', { name: 'Log' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Your entry is still here.')
+  expect(screen.getByLabelText('Temperature')).toHaveValue(37)
+  await user.click(screen.getByRole('button', { name: 'Log' }))
+  expect(onLog).toHaveBeenLastCalledWith({
+    role: 'outside', location: '', reading_status: 'measured', temp_f: 37, rh_pct: 50,
+  })
+  expect(screen.getByRole('button', { name: 'Air readings' })).toBeVisible()
+})
+
+it('edits the selected visit’s existing map air reading in place', async () => {
+  const user = userEvent.setup()
+  const onEdit = vi.fn().mockResolvedValue(true)
+  const onLog = vi.fn()
+  render(<MapAirReadings {...props} activeVisitId="second" onEdit={onEdit} onLog={onLog}
+    readings={[...sample, air('unaffected', 68, 32, 'second')]} />)
+  await user.click(screen.getByRole('button', { name: 'Air readings' }))
+  await user.click(screen.getByRole('button', { name: 'Unaffected' }))
+  expect(screen.getByLabelText('Edit temperature')).toHaveValue(68)
+  expect(screen.getByLabelText('Edit humidity')).toHaveValue(32)
+  await user.clear(screen.getByLabelText('Edit humidity'))
+  await user.type(screen.getByLabelText('Edit humidity'), '33')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(onEdit).toHaveBeenCalledWith('unaffectedsecond', {
+    reading_status: 'measured', temp_f: 68, rh_pct: 33,
+  })
+  expect(onLog).not.toHaveBeenCalled()
 })

@@ -104,6 +104,7 @@ type Props = {
   positionSaving?: boolean
   visitId?: string | null
   pinEditor?: React.ReactNode
+  airControls?: React.ReactNode
   onDrawWall?: (segment: { x1: number; y1: number; x2: number; y2: number }) => void
   /** Typed length: move this wall's end node so it measures exactly this. */
   onSetWallLength?: (wallId: string, endNodeId: string, x: number, y: number) => void
@@ -152,6 +153,7 @@ export function WallPlan({
   positionSaving = false,
   visitId,
   pinEditor,
+  airControls,
   onDrawWall,
   onSetWallLength,
   onMoveNode,
@@ -1588,6 +1590,15 @@ export function WallPlan({
               )
             })
         : null}
+
+      {airControls && (
+        <div className="absolute top-2 right-2 z-30 max-h-[calc(100%-1rem)] max-w-[calc(100%-1rem)] touch-pan-y overflow-y-auto overscroll-contain"
+          onPointerDown={event => event.stopPropagation()}
+          onPointerUp={event => event.stopPropagation()}
+          onClick={event => event.stopPropagation()}>
+          {airControls}
+        </div>
+      )}
 
       {!controlsPanel && zoomControls}
       {!selectedWall && offMap.length > 0 && (
