@@ -49,8 +49,8 @@ export default async function TechLayout({
     process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID || process.env.ONESIGNAL_APP_ID
 
   return (
-    <main className="dark min-h-screen bg-slate-950 pb-32 text-slate-50 scheme-dark">
-      <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col">
+    <main className="dark min-h-screen bg-slate-950 pb-32 text-slate-50 scheme-dark print:min-h-0 print:bg-white print:pb-0">
+      <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col print:min-h-0">
         <header
           data-tech-header
           className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/90 px-4 py-3 backdrop-blur print:hidden"
@@ -87,7 +87,7 @@ export default async function TechLayout({
             liveSettings={canSuggest}
           />
         </header>
-        <div className="flex-1 px-4 py-5">
+        <div className="flex-1 px-4 py-5 print:p-0">
           {role === 'tech' && oneSignalAppId ? (
             <SquarePaymentPushSetup
               appId={oneSignalAppId}

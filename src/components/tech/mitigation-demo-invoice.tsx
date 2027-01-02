@@ -78,8 +78,8 @@ export function MitigationDemoInvoice() {
         </div>
       </div>
 
-      <article className="overflow-hidden rounded-2xl border border-slate-700 bg-white text-slate-950 print:rounded-none print:border-0">
-        <header className="flex flex-wrap items-start justify-between gap-4 bg-emerald-950 px-5 py-6 text-white sm:px-7 print:bg-white print:text-black">
+      <article className="overflow-hidden rounded-2xl border border-slate-700 bg-white text-slate-950 print:overflow-visible print:rounded-none print:border-0">
+        <header className="flex flex-wrap items-start justify-between gap-4 bg-emerald-950 px-5 py-6 text-white sm:px-7 print:bg-white print:py-3 print:text-black">
           <div>
             <p className="mb-2 text-sm font-medium">
               Sasquatch Carpet Cleaning
@@ -97,8 +97,8 @@ export function MitigationDemoInvoice() {
           />
         </header>
 
-        <div className="px-5 py-5 sm:px-7">
-          <div className="mb-6 flex flex-wrap justify-between gap-3 border-b border-slate-200 pb-4 text-sm">
+        <div className="px-5 py-5 sm:px-7 print:py-2">
+          <div className="mb-6 flex flex-wrap justify-between gap-3 border-b border-slate-200 pb-4 text-sm print:mb-3 print:pb-2">
             <div>
               <p className="font-medium">Sample customer</p>
               <p className="text-slate-600">Basement supply-line leak</p>
@@ -137,7 +137,7 @@ export function MitigationDemoInvoice() {
             <tbody className="divide-y divide-slate-200">
               {sampleLines.map((line, index) => (
                 <tr key={line.label}>
-                  <th scope="row" className="py-3 pr-1 font-medium">
+                  <th scope="row" className="py-3 pr-1 font-medium print:py-1">
                     {line.label}
                     <span className="block text-xs font-normal text-slate-500">
                       per {line.unit}
@@ -149,7 +149,7 @@ export function MitigationDemoInvoice() {
                       )}
                     </span>
                   </th>
-                  <td className="py-3 pl-1">
+                  <td className="py-3 pl-1 print:py-1">
                     <input
                       type="number"
                       min="0"
@@ -176,11 +176,11 @@ export function MitigationDemoInvoice() {
                     </span>
                   </td>
                   {showRates && (
-                    <td className="hidden py-3 pl-1 text-right tabular-nums sm:table-cell print:table-cell">
+                    <td className="hidden py-3 pl-1 text-right tabular-nums sm:table-cell print:table-cell print:py-1">
                       {money.format(line.rate)}
                     </td>
                   )}
-                  <td className="py-3 pl-1 text-right font-medium tabular-nums">
+                  <td className="py-3 pl-1 text-right font-medium tabular-nums print:py-1">
                     {money.format(lineTotals[index] / 100)}
                   </td>
                 </tr>
@@ -188,7 +188,7 @@ export function MitigationDemoInvoice() {
             </tbody>
           </table>
 
-          <div className="mt-5 grid gap-5 border-t border-slate-200 pt-5 sm:grid-cols-2">
+          <div className="mt-5 grid gap-5 border-t border-slate-200 pt-5 sm:grid-cols-2 print:mt-3 print:break-inside-avoid print:pt-2">
             <label className="grid content-start gap-1 text-sm font-medium print:hidden">
               Additional discount
               <input
