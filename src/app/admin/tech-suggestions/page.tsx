@@ -78,18 +78,18 @@ export default async function TechSuggestionsPage({
   )
 
   return (
-    <section className="mx-auto max-w-3xl space-y-5">
+    <section className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-white/10 bg-slate-950/85 p-4 text-slate-100 sm:p-6">
       {activeWork && <CodexProgressRefresh />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Tech suggestions</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
+          <p className="mt-1 text-sm text-slate-300">
             Feedback from David Gonzalez
           </p>
         </div>
         <Link
           href={mitigationDemoPath}
-          className="rounded-lg border px-3 py-2 text-sm underline-offset-4 hover:underline"
+          className="rounded-lg border border-white/20 px-3 py-2 text-sm underline-offset-4 hover:underline"
         >
           Open mitigation demo
         </Link>
@@ -103,13 +103,16 @@ export default async function TechSuggestionsPage({
         </Link>
       )}
       {error ? (
-        <p role="alert" className="rounded-lg border p-4 text-sm">
+        <p
+          role="alert"
+          className="rounded-lg border border-red-400/40 p-4 text-sm"
+        >
           Could not load suggestions. Refresh to try again.
         </p>
       ) : (
         <>
           {rows.length === 0 && (
-            <p className="text-muted-foreground rounded-lg border p-4 text-sm">
+            <p className="rounded-lg border border-white/10 p-4 text-sm text-slate-300">
               {target.success
                 ? 'This suggestion could not be found.'
                 : 'No suggestions here yet.'}
@@ -121,7 +124,7 @@ export default async function TechSuggestionsPage({
             return (
               <article
                 key={suggestion.id}
-                className="bg-background/50 space-y-2 rounded-xl border p-4"
+                className="space-y-2 rounded-xl border border-white/10 bg-slate-900 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-semibold">
@@ -141,7 +144,7 @@ export default async function TechSuggestionsPage({
                       : setting.disabled}
                   </p>
                 )}
-                <p className="text-muted-foreground text-xs break-all">
+                <p className="text-xs break-all text-slate-300">
                   {date.format(new Date(suggestion.created_at))} ·{' '}
                   {suggestion.screen}
                 </p>
@@ -149,7 +152,7 @@ export default async function TechSuggestionsPage({
                   {suggestion.message}
                 </p>
                 {suggestion.codex_state === 'queued' && (
-                  <p className="text-muted-foreground text-sm">
+                  <p className="text-sm text-slate-300">
                     The signed-in Mac picks this up automatically while it is
                     awake.
                   </p>
@@ -167,13 +170,13 @@ export default async function TechSuggestionsPage({
                     >
                       Download private patch
                     </a>
-                    <span className="text-muted-foreground">
+                    <span className="text-slate-300">
                       Base commit {suggestion.codex_base?.slice(0, 8)}
                     </span>
                   </div>
                 )}
                 {!suggestion.telegram_sent_at && (
-                  <p className="text-muted-foreground text-xs">
+                  <p className="text-xs text-slate-300">
                     Telegram delivery is unconfirmed.
                   </p>
                 )}
