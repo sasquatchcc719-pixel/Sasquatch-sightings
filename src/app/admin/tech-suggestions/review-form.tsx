@@ -50,7 +50,14 @@ export function TechSuggestionReview({
             <Button
               size="sm"
               type="submit"
-              variant={value === 'approve' ? 'default' : 'outline'}
+              variant={
+                value === 'approve' || value === 'queue' ? 'default' : 'outline'
+              }
+              className={
+                value === 'approve' || value === 'queue'
+                  ? 'bg-emerald-300 text-slate-950 hover:bg-emerald-200'
+                  : 'border-white/20 bg-white/5 text-slate-100 hover:bg-white/10 hover:text-white'
+              }
               disabled={pending}
             >
               {label}
