@@ -40,10 +40,14 @@ export async function PATCH(
       patch.material = material
     }
     if ('dry_standard' in body) {
-      patch.dry_standard =
-        body.dry_standard === null || body.dry_standard === ''
-          ? null
-          : Number(body.dry_standard)
+      const measured = body.dry_standard === null || body.dry_standard === ''
+        ? null
+        : Number(body.dry_standard)
+      if (measured !== null && (!Number.isFinite(measured) || measured < 0)) {
+        return NextResponse.json({ error: 'Enter a valid unaffected-material meter reading.' }, { status: 400 })
+      }
+      patch.dry_standard = measured
+      patch.dry_standard_source = measured === null ? null : 'field_measurement'
     }
     if ('map_x' in body) patch.map_x = body.map_x
     if ('map_y' in body) patch.map_y = body.map_y
@@ -56,7 +60,7 @@ export async function PATCH(
       .from('restoration_reading_points')
       .update(patch)
       .eq('id', pointId)
-      .select('id, label, material, dry_standard, map_x, map_y')
+      .select('id, label, material, dry_standard, dry_standard_source, map_x, map_y')
       .maybeSingle()
 
     if (error) throw error

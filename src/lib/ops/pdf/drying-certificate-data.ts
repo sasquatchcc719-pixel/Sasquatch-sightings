@@ -1,4 +1,7 @@
-import { DRY_WITHIN } from '@/lib/ops/restoration-moisture'
+import {
+  dryStandardTolerance,
+  type DryStandardSource,
+} from '@/lib/ops/restoration-moisture'
 import type { DryingReportData } from '@/lib/ops/pdf/drying-report'
 
 /**
@@ -13,6 +16,7 @@ export type CertificatePoint = {
   label: string
   material: string | null
   dryStandard: number
+  source?: DryStandardSource | null
   dryingGoal: number
   finalReading: number
   finalReadingAt: string
@@ -33,20 +37,12 @@ export type DryingCertificate = {
   category: number | null
 }
 
-/**
- * The completion benchmark for a point.
- *
- * **`DRY_WITHIN`, imported — not a number typed here.** The screen colours a
- * pin green at standard + 2 and the certificate must call that same point met,
- * or the office and the claim file disagree about the same reading. An earlier
- * draft of this document derived the goal as `standard × 1.10` and footnoted it
- * as an S500 "general-materials tolerance". No such tolerance exists in the
- * standard, and the multiplier is meaningless on the relative meter scales that
- * gypsum and concrete are read on — a fabricated citation on a document that
- * goes to a carrier.
- */
-export function dryingGoalFor(dryStandard: number): number {
-  return dryStandard + DRY_WITHIN
+/** New drywall targets are exact. Legacy and other material benchmarks retain their tolerance. */
+export function dryingGoalFor(
+  dryStandard: number,
+  source?: DryStandardSource | null,
+): number {
+  return dryStandard + dryStandardTolerance(source)
 }
 
 export function buildDryingCertificate(
@@ -60,21 +56,30 @@ export function buildDryingCertificate(
     // A point with no standard, or no reading, cannot be attested to either
     // way. It is excluded from the table and disclosed in the note — dropping
     // it silently would misrepresent the scope of what was measured.
-    if (point.dryStandard == null || last == null) {
+    if (
+      point.dryStandard == null ||
+      !Number.isFinite(point.dryStandard) ||
+      last == null ||
+      !Number.isFinite(last.value)
+    ) {
       excludedPointCount += 1
       continue
     }
-    const dryingGoal = dryingGoalFor(point.dryStandard)
+    const dryingGoal = dryingGoalFor(point.dryStandard, point.dryStandardSource)
     points.push({
       label: point.label,
       material: point.material,
       dryStandard: point.dryStandard,
+      source: point.dryStandardSource,
       dryingGoal,
       finalReading: last.value,
       finalReadingAt: last.takenAt,
       // Compared on the same rounded values the document prints, so a row can
       // never read "9.9 <= 9.9" and be scored as a miss on hidden decimals.
-      met: round1(last.value) <= round1(dryingGoal),
+      met:
+        dryStandardTolerance(point.dryStandardSource) === 0
+          ? last.value <= dryingGoal
+          : round1(last.value) <= round1(dryingGoal),
     })
   }
 
@@ -90,7 +95,7 @@ export function buildDryingCertificate(
     points,
     excludedPointCount,
     metCount: points.filter((p) => p.met).length,
-    allMet: points.every((p) => p.met),
+    allMet: excludedPointCount === 0 && points.every((p) => p.met),
     firstVisitDate: dated[0]?.date ?? null,
     finalVisitDate: lastVisit?.date ?? null,
     finalVisitIsFinal: lastVisit?.type === 'final',

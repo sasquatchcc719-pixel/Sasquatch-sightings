@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
 import { createAdminClient } from '@/supabase/server'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { createSquarePosContext } from '@/lib/payments/square-pos-verification'
 import {
   buildSquarePosUrl,
@@ -69,6 +70,13 @@ export async function POST(
       appointment.assigned_staff_user_id !== access.staff?.id
     ) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
+    }
+
+    if (kind === 'payment') {
+      const balance = await getRestorationBalanceCents(supabase, appointment.restoration_project_id)
+      if (!balance || balance.balanceCents <= 0 || amountCents > balance.balanceCents) {
+        return NextResponse.json({ error: 'Enter a payment within the current restoration balance.' }, { status: 409 })
+      }
     }
 
     const origin = request.nextUrl.origin

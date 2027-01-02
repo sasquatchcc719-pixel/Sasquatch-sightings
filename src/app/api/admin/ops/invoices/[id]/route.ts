@@ -13,6 +13,7 @@ import { assertTechInvoiceAccess } from '@/lib/ops/tech-job-access'
 import {
   voidQBInvoice,
   excludeCashInvoiceFromQuickBooks,
+  queryPaidQBInvoiceTotals,
   resyncInvoiceToQuickBooks,
   syncAppointmentToQuickBooks,
 } from '@/lib/quickbooks-api'
@@ -27,6 +28,8 @@ import { MAX_FIELD_NOTE_LENGTH } from '@/lib/job-field-note'
 import { loadCustomerTextHistory, type CustomerTextMessage } from '@/lib/ops/customer-text-history'
 import { loadInvoicePaymentTexts } from '@/lib/ops/load-payment-texts'
 import { settleOptionalInvoiceLookup } from '@/lib/ops/invoice-loading'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
+import { isRestorationDiscountAmount } from '@/lib/ops/restoration-discount'
 import { syncRecordedInvoiceRevenue } from '@/lib/ops/revenue-from-invoice'
 import {
   computePromoDiscountAmount,
@@ -53,6 +56,7 @@ const INVOICE_SELECT = `
     end_time,
     status,
     kind,
+    restoration_project_id,
     visit_type,
     payment_status,
     gps_lat,
@@ -178,7 +182,11 @@ export async function GET(
 
     if (error) throw error
 
-    const [customerMessagesResult, paymentTextsResult] = await Promise.all([
+    const appointment = Array.isArray(data.ops_appointments)
+      ? data.ops_appointments[0]
+      : data.ops_appointments
+    const restorationProjectId = appointment?.restoration_project_id
+    const [customerMessagesResult, paymentTextsResult, restoration] = await Promise.all([
       settleOptionalInvoiceLookup(
         loadCustomerMessages(supabase, data),
         [],
@@ -189,6 +197,9 @@ export async function GET(
         [],
         OPTIONAL_INVOICE_LOOKUP_TIMEOUT_MS,
       ),
+      restorationProjectId
+        ? getRestorationBalanceCents(supabase, restorationProjectId)
+        : null,
     ])
 
     if (
@@ -205,6 +216,19 @@ export async function GET(
     return NextResponse.json({
       invoice: {
         ...data,
+        ...(restoration && {
+          restoration_billing: {
+            discount_amount: restoration.discountAmount,
+            deductible_credit: restoration.deductibleCredit,
+            balance_cents: restoration.balanceCents,
+            paid_cents: restoration.paidCents,
+            can_edit_discount:
+              access.role !== 'tech' && access.role !== 'marketing' &&
+              ['draft', 'ready', 'pending', 'sent'].includes(data.status) &&
+              ['unpaid', 'partial'].includes(data.payment_status) &&
+              (restoration.balanceCents > 0 || restoration.paidCents === 0),
+          },
+        }),
         ops_invoice_line_items: sortLineItems<
           InvoiceServiceLinks & { description: string }
         >(data.ops_invoice_line_items || []).map(
@@ -292,6 +316,82 @@ async function saveJobFieldNote(
   )
 }
 
+async function saveRestorationDiscount(
+  supabase: ReturnType<typeof createAdminClient>,
+  invoiceId: string,
+  role: string,
+  body: Record<string, unknown>,
+) {
+  if (!['admin', 'owner', 'dispatcher'].includes(role)) {
+    return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
+  }
+  const verifyQuickBooks = body.restoration_quickbooks_discount_amount !== undefined
+  const amount = verifyQuickBooks
+    ? body.restoration_quickbooks_discount_amount
+    : body.restoration_discount_amount
+  if (Object.keys(body).length !== 1 || !isRestorationDiscountAmount(amount)) {
+    return NextResponse.json(
+      { error: 'Enter a nonnegative dollar discount with up to two decimal places and save it separately.' },
+      { status: 400 },
+    )
+  }
+
+  let quickBooksProof: { p_quickbooks_invoice_id: string; p_quickbooks_paid_cents: number } | undefined
+  if (verifyQuickBooks) {
+    const { data: linked, error } = await supabase
+      .from('ops_invoices')
+      .select('quickbooks_invoice_id, ops_appointments(restoration_project_id)')
+      .eq('id', invoiceId)
+      .maybeSingle()
+    if (error) throw error
+    const appointment = Array.isArray(linked?.ops_appointments)
+      ? linked.ops_appointments[0]
+      : linked?.ops_appointments
+    const quickBooksId = linked?.quickbooks_invoice_id
+    if (!quickBooksId || !appointment?.restoration_project_id) {
+      return NextResponse.json({ error: 'This final restoration invoice has no linked QuickBooks invoice.' }, { status: 409 })
+    }
+    const paidTotals = await queryPaidQBInvoiceTotals([quickBooksId])
+    const paidCents = paidTotals.get(quickBooksId)
+    if (paidCents === undefined) {
+      return NextResponse.json({ error: 'QuickBooks has no confirmed full payment for this invoice.' }, { status: 409 })
+    }
+    quickBooksProof = { p_quickbooks_invoice_id: quickBooksId, p_quickbooks_paid_cents: paidCents }
+  }
+
+  const { data: invoice, error } = await supabase
+    .rpc('save_restoration_invoice_discount', {
+      p_invoice_id: invoiceId,
+      p_amount: amount,
+      ...quickBooksProof,
+    })
+    .single<{
+      status: string
+      payment_method: string | null
+      quickbooks_invoice_id: string | null
+    }>()
+  if (error) {
+    const status = { '22023': 400, '23000': 409, P0002: 404 }[error.code]
+    if (!status) throw error
+    return NextResponse.json({ error: error.message }, { status })
+  }
+
+  let warning: string | undefined
+  if (!verifyQuickBooks && invoice.payment_method !== 'cash' && invoice.status !== 'draft') {
+    try {
+      if (invoice.quickbooks_invoice_id) {
+        await resyncInvoiceToQuickBooks(invoiceId)
+      } else {
+        await ensureInvoiceQuickBooksSyncJob(supabase, invoiceId)
+      }
+    } catch (syncError) {
+      console.error('[ops/invoices/:id][PATCH] Restoration discount QuickBooks sync:', syncError)
+      warning = 'Discount saved. QuickBooks sync needs review.'
+    }
+  }
+  return NextResponse.json({ invoice, warning })
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -307,6 +407,10 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
     await assertTechInvoiceAccess(supabase, access, id)
+
+    if (body?.restoration_discount_amount !== undefined || body?.restoration_quickbooks_discount_amount !== undefined) {
+      return await saveRestorationDiscount(supabase, id, access.role, body)
+    }
 
     if (body?.fieldNote !== undefined) {
       if (Object.keys(body).length !== 1) {
@@ -332,7 +436,7 @@ export async function PATCH(
       .select(
         `
           *,
-          ops_appointments (kind),
+          ops_appointments (kind, restoration_project_id),
           ops_invoice_line_items (
             id,
             appointment_line_item_id,
@@ -349,6 +453,20 @@ export async function PATCH(
       .single()
 
     if (currentError) throw currentError
+    const reportingAppointment = Array.isArray(current.ops_appointments)
+      ? current.ops_appointments[0]
+      : current.ops_appointments
+    const restorationInvoice = Boolean(reportingAppointment?.restoration_project_id)
+    if (restorationInvoice && Object.keys(body).some((key) =>
+      ['line_items', 'clear_line_items', 'discount_amount', 'promo_code'].includes(key) ||
+      key.startsWith('percentage_discount_'),
+    )) {
+      return NextResponse.json(
+        { error: 'Restoration charges are locked. Use Save Discount to change the dollar discount.' },
+        { status: 409 },
+      )
+    }
+
     try {
       await validateReturningInvoiceEdit(supabase, current, body)
     } catch (error) {
@@ -700,7 +818,7 @@ export async function PATCH(
 
     if (refreshedLinesError) throw refreshedLinesError
 
-    const subtotal = (refreshedLines || []).reduce(
+    const subtotal = restorationInvoice ? Number(current.subtotal) : (refreshedLines || []).reduce(
       (sum, item) => sum + Number(item.line_total || 0),
       0,
     )
@@ -859,7 +977,7 @@ export async function PATCH(
       body.percentage_discount_amount !== undefined
         ? Math.max(0, Number(body.percentage_discount_amount || 0))
         : Number(current.percentage_discount_amount || 0)
-    const total = Number(
+    const total = restorationInvoice ? Number(current.total) : Number(
       (
         subtotal -
         discountAmount -
@@ -872,35 +990,34 @@ export async function PATCH(
     const { data: invoice, error: invoiceError } = await supabase
       .from('ops_invoices')
       .update({
-        subtotal: Number(subtotal.toFixed(2)),
-        total,
-        discount_amount: discountAmount,
-        discount_metadata: discountMetadata,
-        percentage_discount_amount: percentageDiscountAmount,
-        percentage_discount_label:
-          body.percentage_discount_label !== undefined
-            ? body.percentage_discount_label
-            : current.percentage_discount_label,
-        percentage_discount_percent:
-          body.percentage_discount_percent !== undefined
-            ? Math.max(0, Number(body.percentage_discount_percent || 0))
-            : Number(current.percentage_discount_percent || 0),
-        percentage_discount_scope:
-          body.percentage_discount_scope !== undefined
-            ? body.percentage_discount_scope
-            : current.percentage_discount_scope,
-        status:
-          body.status !== undefined ? String(body.status) : current.status,
-        payment_status:
-          body.payment_status !== undefined
-            ? body.payment_status
-            : body.status === 'paid'
-              ? 'paid'
-              : current.payment_status,
-        payment_method:
-          body.payment_method !== undefined
-            ? body.payment_method
-            : current.payment_method,
+        ...(!restorationInvoice && {
+          subtotal: Number(subtotal.toFixed(2)),
+          total,
+          discount_amount: discountAmount,
+          discount_metadata: discountMetadata,
+          percentage_discount_amount: percentageDiscountAmount,
+          percentage_discount_label:
+            body.percentage_discount_label !== undefined
+              ? body.percentage_discount_label
+              : current.percentage_discount_label,
+          percentage_discount_percent:
+            body.percentage_discount_percent !== undefined
+              ? Math.max(0, Number(body.percentage_discount_percent || 0))
+              : Number(current.percentage_discount_percent || 0),
+          percentage_discount_scope:
+            body.percentage_discount_scope !== undefined
+              ? body.percentage_discount_scope
+              : current.percentage_discount_scope,
+        }),
+        ...(!restorationInvoice || body.status !== undefined
+          ? { status: body.status !== undefined ? String(body.status) : current.status }
+          : {}),
+        ...(!restorationInvoice || body.payment_status !== undefined || body.status === 'paid'
+          ? { payment_status: body.payment_status ?? (body.status === 'paid' ? 'paid' : current.payment_status) }
+          : {}),
+        ...(!restorationInvoice || body.payment_method !== undefined
+          ? { payment_method: body.payment_method !== undefined ? body.payment_method : current.payment_method }
+          : {}),
         updated_at: new Date().toISOString(),
       })
       .eq('id', id)
@@ -909,14 +1026,13 @@ export async function PATCH(
 
     if (invoiceError) throw invoiceError
 
-    const reportingAppointment = Array.isArray(current.ops_appointments)
-      ? current.ops_appointments[0]
-      : current.ops_appointments
-    await syncRecordedInvoiceRevenue(supabase, {
-      invoiceId: id,
-      invoiceTotal: total,
-      kind: reportingAppointment?.kind,
-    })
+    if (!restorationInvoice) {
+      await syncRecordedInvoiceRevenue(supabase, {
+        invoiceId: id,
+        invoiceTotal: total,
+        kind: reportingAppointment?.kind,
+      })
+    }
 
     if (promoCodeIdToIncrement) {
       const { error: promoCountError } = await supabase.rpc(
@@ -963,7 +1079,7 @@ export async function PATCH(
       invoice.sync_status = 'held'
     }
 
-    if (current.appointment_id) {
+    if (current.appointment_id && !restorationInvoice) {
       const { error: appointmentError } = await supabase
         .from('ops_appointments')
         .update({
@@ -1069,15 +1185,15 @@ export async function PATCH(
             serviceAddress,
             serviceDate: apptRow?.appointment_date ?? '',
             lineItems,
-            discountAmount: discountAmount + percentageDiscountAmount,
+            discountAmount: Number(invoice.discount_amount || 0) + Number(invoice.percentage_discount_amount || 0),
             discountLabel:
               currentPromoCode === 'TF35'
                 ? 'TF35 · Tomorrow Fill offer'
                 : currentPromoCode
                   ? `Promo · ${currentPromoCode}`
                   : null,
-            subtotal: Number(subtotal.toFixed(2)),
-            total,
+            subtotal: Number(invoice.subtotal),
+            total: Number(invoice.total),
           })
 
           const resendKey = process.env.RESEND_API_KEY
@@ -1102,7 +1218,7 @@ export async function PATCH(
                 <div style="border:1px solid #e5e7eb;border-top:none;padding:24px 28px;border-radius:0 0 8px 8px;">
                   <p style="margin:0 0 12px;font-size:15px;">Hi ${customerName.split(' ')[0]},</p>
                   <p style="margin:0 0 20px;font-size:14px;color:#374151;">
-                    We've received your payment of <strong>$${total.toFixed(2)}</strong>. Your receipt is attached to this email as a PDF for your records.
+                    We've received your payment of <strong>$${Number(invoice.total).toFixed(2)}</strong>. Your receipt is attached to this email as a PDF for your records.
                   </p>
                   <p style="margin:0;font-size:13px;color:#6b7280;">
                     Thank you for choosing Sasquatch Carpet Cleaning! We hope to see you again.

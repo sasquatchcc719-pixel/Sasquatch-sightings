@@ -1,3 +1,4 @@
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { sortLineItems } from '@/lib/ops/line-item-order'
 import { createAdminClient } from '@/supabase/server'
 import { requiresFiberCheck } from '@/lib/fiber/requires-check'
@@ -627,16 +628,29 @@ export async function getChargeableInvoice(
 ): Promise<{
   invoiceId: string
   total: number
+  invoiceTotal?: number
   invoiceNumber: number | null
 } | null> {
   const { role, userId, appointmentId } = params
   const privileged =
     role === 'admin' || role === 'owner' || role === 'dispatcher'
 
+  const withPayableAmount = async (
+    invoice: { invoiceId: string; total: number; invoiceNumber: number | null },
+    restorationProjectId?: string | null,
+  ) => {
+    if (!restorationProjectId) return invoice
+    const balance = await getRestorationBalanceCents(supabase, restorationProjectId)
+    if (!balance || balance.balanceCents <= 0 || balance.netCents !== Math.round(invoice.total * 100)) {
+      return null
+    }
+    return { ...invoice, invoiceTotal: invoice.total, total: balance.balanceCents / 100 }
+  }
+
   if (privileged) {
     const { data, error } = await supabase
       .from('ops_appointments')
-      .select('id, ops_invoices ( id, invoice_number, total )')
+      .select('id, restoration_project_id, ops_invoices ( id, invoice_number, total )')
       .eq('id', appointmentId)
       .maybeSingle()
     if (error) throw error
@@ -649,11 +663,11 @@ export async function getChargeableInvoice(
     if (!inv) return null
     const total = Number(inv.total || 0)
     if (!Number.isFinite(total) || total <= 0) return null
-    return {
+    return withPayableAmount({
       invoiceId: inv.id,
       total,
       invoiceNumber: inv.invoice_number ?? null,
-    }
+    }, data?.restoration_project_id)
   }
 
   const appointment = await getAssignedTechAppointment(
@@ -666,9 +680,9 @@ export async function getChargeableInvoice(
   }
   const total = Number(appointment.invoice.total || 0)
   if (!Number.isFinite(total) || total <= 0) return null
-  return {
+  return withPayableAmount({
     invoiceId: appointment.invoice.id,
     total,
     invoiceNumber: appointment.invoice.invoiceNumber ?? null,
-  }
+  }, appointment.restorationProjectId)
 }

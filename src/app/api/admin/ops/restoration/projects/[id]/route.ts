@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
+import { isRestorationDiscountAmount } from '@/lib/ops/restoration-discount'
 import { createAdminClient } from '@/supabase/server'
 
 /**
@@ -16,6 +17,31 @@ export async function PATCH(
     const { id } = await params
     const supabase = createAdminClient()
     const body = await request.json()
+
+    if (body?.discount_amount !== undefined) {
+      if (access.role === 'tech') {
+        return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
+      }
+      if (Object.keys(body).length !== 1 || !isRestorationDiscountAmount(body.discount_amount)) {
+        return NextResponse.json({ error: 'Enter a nonnegative dollar discount with up to two decimal places.' }, { status: 400 })
+      }
+      const { data, error } = await supabase
+        .from('restoration_projects')
+        .update({ discount_amount: body.discount_amount, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('status', 'active')
+        .eq('billing_status', 'not_ready')
+        .is('closed_at', null)
+        .is('invoice_id', null)
+        .is('final_payment_link_id', null)
+        .select('id, discount_amount')
+        .maybeSingle()
+      if (error) throw error
+      if (!data) {
+        return NextResponse.json({ error: 'This discount is locked by the final invoice or an existing Square checkout.' }, { status: 409 })
+      }
+      return NextResponse.json({ project: data })
+    }
 
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
 

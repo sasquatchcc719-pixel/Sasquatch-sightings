@@ -548,6 +548,7 @@ type BillingRestoration = {
   equipment: BillingRestorationCharge[]
   grossSubtotal: number
   deductibleCredit: number
+  discountAmount: number
   depositApplied: number
   amountDue: number
   refundDueCents: number
@@ -1617,6 +1618,9 @@ export function MonthEndBillingSection() {
                               Deductible credit −
                               {formatCurrency(project.deductibleCredit)}
                             </span>
+                            {project.discountAmount > 0 ? (
+                              <span>Discount −{formatCurrency(project.discountAmount)}</span>
+                            ) : null}
                             <span>
                               Deposit applied −
                               {formatCurrency(project.depositApplied)}

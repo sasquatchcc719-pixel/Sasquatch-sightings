@@ -18,7 +18,7 @@ import {
   dayLabel,
   SHOP_TIME_ZONE,
 } from '@/lib/ops/restoration-drying-series'
-import { moistureBand } from '@/lib/ops/restoration-moisture'
+import { dryStandardLabel, moistureBand, type DryStandardSource } from '@/lib/ops/restoration-moisture'
 import { AIR_ROLES, grainsPerPound } from '@/lib/ops/restoration-psychrometry'
 import { DryingCertificatePages } from '@/lib/ops/pdf/drying-certificate'
 import { lossSourceLabel } from '@/lib/ops/restoration-loss-sources'
@@ -81,6 +81,7 @@ export type DryingReportData = {
     label: string
     material: string | null
     dryStandard: number | null
+    dryStandardSource?: DryStandardSource | null
     readings: Array<{ value: number; takenAt: string }>
   }>
   airReadings: Array<{
@@ -114,6 +115,7 @@ export type DryingReportData = {
     equipment: number
     grossSubtotal: number
     deductibleCredit: number
+    discountAmount?: number
     subtotal: number
     paid: number
     balance: number
@@ -678,11 +680,23 @@ export function DryingReportPDF({ data }: { data: DryingReportData }) {
               </Text>
             </View>
           ) : null}
-          {data.totals.paid > 0 ? (
+          {Number(data.totals.discountAmount ?? 0) > 0 ? (
             <View style={styles.row}>
-              <Text style={styles.cell}>Paid to date</Text>
-              <Text style={styles.right}>-{money(data.totals.paid)}</Text>
+              <Text style={styles.cell}>Discount</Text>
+              <Text style={styles.right}>-{money(data.totals.discountAmount ?? 0)}</Text>
             </View>
+          ) : null}
+          {data.totals.paid > 0 ? (
+            <>
+              <View style={styles.row}>
+                <Text style={styles.cell}>Invoice total</Text>
+                <Text style={styles.right}>{money(data.totals.subtotal)}</Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.cell}>Paid to date</Text>
+                <Text style={styles.right}>-{money(data.totals.paid)}</Text>
+              </View>
+            </>
           ) : null}
           <View style={styles.totalRow}>
             <Text>{data.totals.paid > 0 ? 'Balance due' : 'Total'}</Text>
@@ -727,7 +741,7 @@ export function DryingReportPDF({ data }: { data: DryingReportData }) {
               const reached =
                 point.dryStandard != null &&
                 last != null &&
-                moistureBand(last.value, point.dryStandard) === 'dry'
+                moistureBand(last.value, point.dryStandard, point.dryStandardSource) === 'dry'
               return (
                 <View key={index} style={{ marginBottom: 6 }}>
                   <View style={styles.row}>
@@ -737,7 +751,7 @@ export function DryingReportPDF({ data }: { data: DryingReportData }) {
                     </Text>
                     <Text style={styles.muted}>
                       {point.dryStandard != null
-                        ? `Dry standard ${point.dryStandard}%`
+                        ? `${dryStandardLabel(point.dryStandardSource)} ${point.dryStandard}`
                         : ''}
                       {reached ? ' · reached' : ''}
                     </Text>
@@ -745,7 +759,7 @@ export function DryingReportPDF({ data }: { data: DryingReportData }) {
                   <Text style={styles.muted}>
                     {point.readings.length > 0
                       ? point.readings
-                          .map((r) => `${day(r.takenAt)}: ${r.value}%`)
+                          .map((r) => `${day(r.takenAt)}: ${r.value}`)
                           .join('   ·   ')
                       : 'no readings'}
                   </Text>
@@ -852,8 +866,7 @@ export function DryingReportPDF({ data }: { data: DryingReportData }) {
       </Page>
 
       {/*
-        Renders itself only when there are monitored points with a dry standard
-        and a reading to attest to — see buildDryingCertificate.
+        The appended page reports the evidence available for drying verification.
       */}
       <DryingCertificatePages data={data} />
     </Document>

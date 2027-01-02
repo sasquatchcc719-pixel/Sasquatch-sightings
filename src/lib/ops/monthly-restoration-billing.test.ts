@@ -50,6 +50,29 @@ describe('monthly restoration billing snapshots', () => {
     expect(snapshot.amountDue).toBe(500)
   })
 
+  it('carries a dollar discount alongside the deductible and deposit exactly once', () => {
+    const snapshot = buildMonthlyRestorationSnapshot({
+      projectId: 'project',
+      customerId: 'customer',
+      serviceDate: '2026-09-01',
+      serviceAddress: 'Service address',
+      closedAt: '2026-09-01T18:00:00Z',
+      charges: [],
+      grossSubtotal: 1434.21,
+      deductibleCredit: 75,
+      discountAmount: 100,
+      depositCents: 50_000,
+      refundDueCents: 0,
+    })
+    expect(snapshot).toMatchObject({
+      deductibleCredit: 75,
+      discountAmount: 100,
+      depositApplied: 500,
+      invoiceDiscount: 675,
+      amountDue: 759.21,
+    })
+  })
+
   it('caps an overpayment at the invoice amount while retaining refund due', () => {
     const snapshot = buildMonthlyRestorationSnapshot({
       projectId: 'project-1',

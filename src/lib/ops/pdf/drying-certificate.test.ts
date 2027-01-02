@@ -4,6 +4,8 @@
  * allowed to conclude is pinned here — both the arithmetic and the wording.
  */
 import { describe, it, expect } from 'vitest'
+import React from 'react'
+import { DryingCertificatePages } from './drying-certificate'
 import { readFileSync } from 'fs'
 import {
   buildDryingCertificate,
@@ -134,7 +136,7 @@ describe('what the certificate is willing to say', () => {
     )
     expect(cert?.points).toHaveLength(1)
     expect(cert?.excludedPointCount).toBe(1)
-    expect(cert?.allMet).toBe(true)
+    expect(cert?.allMet).toBe(false)
   })
 
   it('does not exist at all when nothing was measured against a standard', () => {
@@ -206,7 +208,7 @@ describe('how the certificate is worded', () => {
   it('never claims the structure itself is dry', () => {
     // The bounded claim — each point reached the goal set for it, against a
     // benchmark printed on the same page — is the whole basis of the document.
-    expect(flat).toContain('had reached the drying goals')
+    expect(flat).toContain('met the recorded drying goals')
     expect(rendered).not.toMatch(/the structure is dry/)
   })
 
@@ -241,9 +243,12 @@ describe('how the certificate is worded', () => {
    */
   it('leads with the method, not with denials', () => {
     expect(flat).toContain('How the drying was verified')
-    expect(flat).toContain('a dry standard was recorded for each affected')
     expect(flat).toContain(
-      'Drying equipment stayed in place until the readings',
+      'The final meter readings are compared with the goals shown',
+    )
+    expect(flat).toContain('A row labeled default uses the drywall target')
+    expect(flat).toContain(
+      'Field-measured benchmarks come from a reading recorded by the technician',
     )
   })
 
@@ -280,5 +285,87 @@ describe('how the certificate is worded', () => {
     // Wood reads true moisture content; gypsum and concrete read a relative
     // scale, so a "%" there states a measurement never taken.
     expect(rendered).not.toMatch(/\{round1\([^)]+\)\}\s*%/)
+  })
+})
+
+function textOf(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join(' ')
+  if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return ''
+  if (
+    typeof node.type === 'function' &&
+    node.type.name === 'DryingStatusPage'
+  ) {
+    return textOf(
+      (node.type as (props: unknown) => React.ReactNode)(node.props),
+    )
+  }
+  return textOf(node.props.children)
+}
+
+describe('what the PDF includes for drywall targets', () => {
+  it.each([6, 9.9, 10])(
+    'certifies the exact default target when the final reading is %s',
+    (final) => {
+      const data = base({
+        readingPoints: [
+          {
+            ...point('North wall', 10, final),
+            dryStandardSource: 'drywall_default',
+          },
+        ],
+      })
+      expect(moistureBand(final, 10, 'drywall_default')).toBe('dry')
+      expect(buildDryingCertificate(data)?.points[0]).toMatchObject({
+        dryingGoal: 10,
+        met: true,
+      })
+      const text = textOf(DryingCertificatePages({ data })).replace(/\s+/g, ' ')
+      expect(text).toContain('CERTIFICATE OF DRYING')
+      expect(text).toMatch(/default drywall target is\s*10/)
+    },
+  )
+
+  it.each([10.01, 11, 12])(
+    'prints a status page above the default target at %s',
+    (final) => {
+      const data = base({
+        readingPoints: [
+          {
+            ...point('North wall', 10, final),
+            dryStandardSource: 'drywall_default',
+          },
+        ],
+      })
+      expect(moistureBand(final, 10, 'drywall_default')).not.toBe('dry')
+      const text = textOf(DryingCertificatePages({ data }))
+      expect(text).toContain('MITIGATION DRYING STATUS')
+      expect(text).toContain('above the recorded drying goal')
+      expect(text).not.toContain('CERTIFICATE OF DRYING')
+    },
+  )
+
+  it('honors a measured drywall override without applying the default or a tolerance', () => {
+    const data = base({
+      readingPoints: [
+        {
+          ...point('North wall', 11.5, 11.5),
+          dryStandardSource: 'drywall_measured',
+        },
+      ],
+    })
+    expect(buildDryingCertificate(data)?.points[0]).toMatchObject({
+      dryingGoal: 11.5,
+      met: true,
+    })
+    expect(moistureBand(11.51, 11.5, 'drywall_measured')).not.toBe('dry')
+  })
+
+  it('includes incomplete status for readings without a benchmark', () => {
+    const data = base({ readingPoints: [point('North wall', null, 6)] })
+    const text = textOf(DryingCertificatePages({ data }))
+    expect(text).toContain('MITIGATION DRYING STATUS')
+    expect(text).toContain('a recorded benchmark or final reading')
+    expect(text).not.toContain('CERTIFICATE OF DRYING')
   })
 })

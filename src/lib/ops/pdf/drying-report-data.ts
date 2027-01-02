@@ -8,6 +8,11 @@ import {
   type WallOpening,
 } from '@/lib/ops/restoration-walls'
 import { closetWalls, cutWallAtClosetDoors, type Closet } from '@/lib/ops/restoration-plan-geometry'
+import {
+  loadRestorationInvoiceBalance,
+  restorationPaymentsFilter,
+  restorationTotals,
+} from '@/lib/ops/restoration-balance'
 import { ledgerBatches } from '@/lib/ops/restoration-equipment-ledger'
 
 const VISIT_LABELS: Record<string, string> = {
@@ -87,18 +92,20 @@ export async function buildDryingReportData(
     .order('start_time')
 
   const visitIds = (visits ?? []).map((v) => v.id)
+  const paymentFilter = restorationPaymentsFilter(visitIds, project.invoice_id)
 
   const [
     { data: equipment },
     { data: points },
     { data: air },
     { data: categoryEvents },
-    { data: payments },
+    { data: payments, error: paymentError },
     { data: photos },
     { data: nodes },
     { data: walls },
     { data: planAreas },
     { data: placements },
+    invoice,
   ] = await Promise.all([
     supabase
       .from('restoration_equipment_billing')
@@ -107,7 +114,7 @@ export async function buildDryingReportData(
     supabase
       .from('restoration_reading_points')
       .select(
-        'label, material, dry_standard, map_x, map_y, restoration_readings ( value, taken_at )',
+        'label, material, dry_standard, dry_standard_source, map_x, map_y, restoration_readings ( value, taken_at )',
       )
       .eq('project_id', projectId)
       .is('retired_at', null),
@@ -122,12 +129,12 @@ export async function buildDryingReportData(
       .select('water_category, effective_at, reason')
       .eq('project_id', projectId)
       .order('effective_at'),
-    visitIds.length
+    paymentFilter
       ? supabase
           .from('ops_payments')
-          .select('amount_cents')
-          .in('appointment_id', visitIds)
-      : Promise.resolve({ data: [] as Array<{ amount_cents: number }> }),
+          .select('amount_cents, square_payment_id')
+          .or(paymentFilter)
+      : Promise.resolve({ data: [], error: null }),
     visitIds.length
       ? supabase
           .from('ops_job_photos')
@@ -160,7 +167,9 @@ export async function buildDryingReportData(
         'id, catalog_code, map_x, map_y, placed_on, removed_on, removed_at',
       )
       .eq('project_id', projectId),
+    loadRestorationInvoiceBalance(supabase, project.invoice_id),
   ])
+  if (paymentError) throw paymentError
 
   const wallIds = (walls ?? []).map((w) => w.id)
   const { data: openings } = wallIds.length
@@ -203,21 +212,12 @@ export async function buildDryingReportData(
     (s, e) => s + Number(e.line_total),
     0,
   )
-  const paid =
-    ((payments ?? []) as Array<{ amount_cents: number }>).reduce(
-      (s, p) => s + Number(p.amount_cents),
-      0,
-    ) / 100
-
-  // Same clamping as getRestorationBalanceCents and the project detail route
-  // — the split can never exceed what's actually owed, and must stay in sync
-  // with both or the report and the screen quote different balances.
-  const grossSubtotal = Math.round((work + equipmentTotal) * 100) / 100
-  const deductibleCredit = Math.max(
-    0,
-    Math.min(grossSubtotal, Number(project.deductible_credit ?? 0) || 0),
+  const billing = restorationTotals(
+    project,
+    invoice,
+    Math.round((work + equipmentTotal) * 100) / 100,
+    payments ?? [],
   )
-  const netSubtotal = Math.round((grossSubtotal - deductibleCredit) * 100) / 100
 
   const planNodes: PlanNode[] = (nodes ?? []).map((n) => ({
     id: n.id,
@@ -396,6 +396,7 @@ export async function buildDryingReportData(
       material: point.material ?? null,
       dryStandard:
         point.dry_standard != null ? Number(point.dry_standard) : null,
+      dryStandardSource: point.dry_standard_source,
       readings: (
         (point.restoration_readings ?? []) as Array<{
           value: number
@@ -425,11 +426,12 @@ export async function buildDryingReportData(
     totals: {
       work: Math.round(work * 100) / 100,
       equipment: Math.round(equipmentTotal * 100) / 100,
-      grossSubtotal,
-      deductibleCredit,
-      subtotal: netSubtotal,
-      paid,
-      balance: Math.round((netSubtotal - paid) * 100) / 100,
+      grossSubtotal: billing.gross,
+      deductibleCredit: billing.deductibleCredit,
+      discountAmount: billing.discountAmount,
+      subtotal: billing.netCents / 100,
+      paid: billing.paidCents / 100,
+      balance: billing.balanceCents / 100,
     },
     includePhotos,
   }

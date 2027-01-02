@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   assertAccess: vi.fn(),
   db: vi.fn(),
   resyncInvoice: vi.fn(),
+  queryPaidQBInvoiceTotals: vi.fn(),
   syncAppointment: vi.fn(),
   ensureInvoiceSync: vi.fn(),
   excludeCashInvoice: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('@/lib/quickbooks-api', () => ({
   voidQBInvoice: vi.fn(),
   excludeCashInvoiceFromQuickBooks: mocks.excludeCashInvoice,
   resyncInvoiceToQuickBooks: mocks.resyncInvoice,
+  queryPaidQBInvoiceTotals: mocks.queryPaidQBInvoiceTotals,
   syncAppointmentToQuickBooks: mocks.syncAppointment,
 }))
 vi.mock('@/lib/ops/pdf/generate', () => ({ generateInvoicePDF: vi.fn() }))
@@ -472,5 +474,92 @@ describe('cash invoice cleanup', () => {
       'returning_offer',
     )
     expect(invoiceUpdate).toMatchObject({ discount_amount: 56.6 })
+  })
+})
+
+describe('restoration invoice discount PATCH', () => {
+  it('saves only the fixed discount and resyncs the linked QuickBooks invoice', async () => {
+    const invoice = {
+      id: 'invoice-a',
+      total: 1334.21,
+      status: 'ready',
+      payment_status: 'unpaid',
+      quickbooks_invoice_id: 'qbo-invoice',
+    }
+    const rpc = vi.fn().mockReturnValue({
+      single: vi.fn().mockResolvedValue({ data: invoice, error: null }),
+    })
+    const from = vi.fn()
+    mocks.db.mockReturnValue({ rpc, from })
+
+    const response = await patchInvoice({ restoration_discount_amount: 100 })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ invoice })
+    expect(rpc).toHaveBeenCalledWith('save_restoration_invoice_discount', {
+      p_invoice_id: 'invoice-a',
+      p_amount: 100,
+    })
+    expect(from).not.toHaveBeenCalled()
+    expect(mocks.resyncInvoice).toHaveBeenCalledWith('invoice-a')
+    expect(mocks.ensureInvoiceSync).not.toHaveBeenCalled()
+  })
+
+  it('reads QuickBooks and sends exact paid evidence to the local reconciliation without a provider write', async () => {
+    const rpc = vi.fn().mockReturnValue({
+      single: vi.fn().mockResolvedValue({
+        data: { total: 1334.21, status: 'paid', payment_method: 'quickbooks' },
+        error: null,
+      }),
+    })
+    const link = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { quickbooks_invoice_id: '8412', ops_appointments: { restoration_project_id: 'project-a' } },
+        error: null,
+      }),
+    }
+    mocks.db.mockReturnValue({ rpc, from: vi.fn().mockReturnValue(link) })
+    mocks.queryPaidQBInvoiceTotals.mockResolvedValueOnce(new Map())
+    expect((await patchInvoice({ restoration_quickbooks_discount_amount: 100 })).status).toBe(409)
+    expect(rpc).not.toHaveBeenCalled()
+
+    mocks.queryPaidQBInvoiceTotals.mockResolvedValueOnce(new Map([['8412', 133421]]))
+    expect((await patchInvoice({ restoration_quickbooks_discount_amount: 100 })).status).toBe(200)
+    expect(mocks.queryPaidQBInvoiceTotals).toHaveBeenLastCalledWith(['8412'])
+    expect(rpc).toHaveBeenCalledWith('save_restoration_invoice_discount', {
+      p_invoice_id: 'invoice-a',
+      p_amount: 100,
+      p_quickbooks_invoice_id: '8412',
+      p_quickbooks_paid_cents: 133421,
+    })
+    expect(mocks.resyncInvoice).not.toHaveBeenCalled()
+    expect(mocks.ensureInvoiceSync).not.toHaveBeenCalled()
+  })
+
+  it('rejects payment or line changes mixed into the discount request', async () => {
+    expect((await patchInvoice({
+      restoration_discount_amount: 100,
+      line_items: [],
+      payment_status: 'paid',
+    })).status).toBe(400)
+    expect(rpcCalls).toEqual([])
+    expect(lineWrites).toEqual([])
+    expect(invoiceUpdate).toBeNull()
+  })
+
+  it('rejects a technician even if the invoice belongs to their job', async () => {
+    mocks.access.mockResolvedValue({ id: 'tech-a', role: 'tech' })
+    expect((await patchInvoice({ restoration_discount_amount: 100 })).status).toBe(403)
+    expect(rpcCalls).toEqual([])
+  })
+
+  it('leaves the existing charge editor locked for restoration invoices', async () => {
+    Object.assign(current, { ops_appointments: { kind: 'restoration', restoration_project_id: 'project-a' } })
+    const response = await patchInvoice({ discount_amount: 100, line_items: [] })
+    expect(response.status).toBe(409)
+    expect(lineWrites).toEqual([])
+    expect(invoiceUpdate).toBeNull()
   })
 })

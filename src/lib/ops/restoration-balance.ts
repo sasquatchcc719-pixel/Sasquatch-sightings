@@ -1,70 +1,146 @@
-import { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  invoiceRestorationDiscounts,
+  restorationDiscounts,
+} from '@/lib/ops/restoration-discount'
 
-/**
- * The single source of truth for what a restoration project still owes.
- *
- * Mirrors the totals block in the project detail route exactly — any payment
- * feature that needs "the balance" must call this rather than re-deriving it,
- * so the Money card and the amount actually charged can never drift apart.
- */
+type RestorationBilling = {
+  invoice_id: string | null
+  deductible_credit: number | null
+  discount_amount: number | null
+}
+
+type RestorationInvoiceBalance = NonNullable<
+  Awaited<ReturnType<typeof loadRestorationInvoiceBalance>>
+>
+
+export async function loadRestorationInvoiceBalance(
+  supabase: SupabaseClient,
+  invoiceId: string | null,
+) {
+  if (!invoiceId) return null
+  const { data, error } = await supabase
+    .from('ops_invoices')
+    .select(
+      'subtotal, total, status, payment_status, discount_amount, discount_metadata, square_payment_id, square_paid_cents',
+    )
+    .eq('id', invoiceId)
+    .single()
+  if (error) throw error
+  return data
+}
+
+export function restorationTotals(
+  project: RestorationBilling,
+  invoice: RestorationInvoiceBalance | null,
+  gross: number,
+  payments: { amount_cents: number; square_payment_id?: string | null }[],
+) {
+  const discounts = invoice
+    ? invoiceRestorationDiscounts(invoice, project.deductible_credit)
+    : restorationDiscounts(
+        gross,
+        Number(project.deductible_credit ?? 0),
+        Number(project.discount_amount ?? 0),
+      )
+  const netCents = invoice
+    ? Math.round(Number(invoice.total) * 100)
+    : Math.round(gross * 100) -
+      Math.round((discounts.deductible + discounts.manual) * 100)
+  let paidCents = payments.reduce(
+    (sum, payment) => sum + Number(payment.amount_cents),
+    0,
+  )
+  if (
+    invoice?.square_payment_id &&
+    !payments.some(
+      (payment) => payment.square_payment_id === invoice.square_payment_id,
+    )
+  ) {
+    paidCents += Number(invoice.square_paid_cents ?? 0)
+  }
+  if (invoice?.status === 'paid' || invoice?.payment_status === 'paid') {
+    paidCents = Math.max(paidCents, netCents)
+  }
+
+  return {
+    gross: invoice ? Number(invoice.subtotal) : gross,
+    deductibleCredit: discounts.deductible,
+    discountAmount: discounts.manual,
+    netCents,
+    paidCents,
+    balanceCents: invoice?.status === 'void' ? 0 : netCents - paidCents,
+  }
+}
+
+/** The Money card and Square both use the saved invoice as soon as it exists. */
 export async function getRestorationBalanceCents(
   supabase: SupabaseClient,
   projectId: string,
-): Promise<{
-  balanceCents: number
-  netCents: number
-  paidCents: number
-} | null> {
-  const { data: project } = await supabase
+) {
+  const { data: project, error: projectError } = await supabase
     .from('restoration_projects')
-    .select('id, deductible_credit')
+    .select('id, invoice_id, deductible_credit, discount_amount')
     .eq('id', projectId)
     .maybeSingle()
+  if (projectError) throw projectError
   if (!project) return null
 
-  const { data: visits } = await supabase
+  const { data: visits, error: visitError } = await supabase
     .from('ops_appointments')
     .select('id, ops_appointment_line_items ( line_total )')
     .eq('restoration_project_id', projectId)
+  if (visitError) throw visitError
 
-  const visitIds = (visits ?? []).map((v) => v.id)
-
-  const [{ data: billing }, { data: payments }] = await Promise.all([
-    supabase
-      .from('restoration_equipment_billing')
-      .select('line_total')
-      .eq('project_id', projectId),
-    visitIds.length
+  const visitIds = (visits ?? []).map((visit) => visit.id)
+  const paymentFilter = restorationPaymentsFilter(visitIds, project.invoice_id)
+  const [
+    invoice,
+    { data: billing, error: billingError },
+    { data: payments, error: paymentError },
+  ] = await Promise.all([
+    loadRestorationInvoiceBalance(supabase, project.invoice_id),
+    project.invoice_id
+      ? Promise.resolve({ data: [], error: null })
+      : supabase
+          .from('restoration_equipment_billing')
+          .select('line_total')
+          .eq('project_id', projectId),
+    paymentFilter
       ? supabase
           .from('ops_payments')
-          .select('amount_cents')
-          .in('appointment_id', visitIds)
-      : Promise.resolve({ data: [] as unknown[] }),
+          .select('amount_cents, square_payment_id')
+          .or(paymentFilter)
+      : Promise.resolve({ data: [], error: null }),
   ])
+  if (billingError) throw billingError
+  if (paymentError) throw paymentError
 
   const lineTotal = (visits ?? []).reduce((sum, visit) => {
-    const lines = (visit.ops_appointment_line_items ?? []) as Array<{
-      line_total: number
-    }>
-    return sum + lines.reduce((s, l) => s + Number(l.line_total), 0)
+    const lines = visit.ops_appointment_line_items ?? []
+    return (
+      sum +
+      lines.reduce((subtotal, line) => subtotal + Number(line.line_total), 0)
+    )
   }, 0)
   const equipmentTotal = (billing ?? []).reduce(
-    (sum, b) => sum + Number((b as { line_total: number }).line_total),
+    (sum, line) => sum + Number(line.line_total),
     0,
   )
-  const paidCents = (
-    (payments ?? []) as Array<{ amount_cents: number }>
-  ).reduce((sum, p) => sum + Number(p.amount_cents), 0)
-
   const gross = Math.round((lineTotal + equipmentTotal) * 100) / 100
-  const credit = Math.max(
-    0,
-    Math.min(gross, Number(project.deductible_credit ?? 0) || 0),
-  )
-  const net = Math.round((gross - credit) * 100) / 100
-  const netCents = Math.round(net * 100)
+  return restorationTotals(project, invoice, gross, payments ?? [])
+}
 
-  return { balanceCents: netCents - paidCents, netCents, paidCents }
+export function restorationPaymentsFilter(
+  visitIds: string[],
+  invoiceId: string | null,
+) {
+  return [
+    visitIds.length ? `appointment_id.in.(${visitIds.join(',')})` : '',
+    invoiceId ? `invoice_id.eq.${invoiceId}` : '',
+  ]
+    .filter(Boolean)
+    .join(',')
 }
 
 /** The most recent visit on a project — where a final payment gets anchored. */
@@ -80,5 +156,6 @@ export async function getMostRecentVisitId(
     .order('start_time', { ascending: false })
     .limit(1)
     .maybeSingle()
+
   return data?.id ?? null
 }

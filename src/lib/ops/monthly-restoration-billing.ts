@@ -32,6 +32,7 @@ export type MonthlyRestorationSnapshot = {
   charges: MonthlyRestorationCharge[]
   grossSubtotal: number
   deductibleCredit: number
+  discountAmount?: number
   depositApplied: number
   invoiceDiscount: number
   amountDue: number
@@ -77,6 +78,7 @@ export function buildMonthlyRestorationSnapshot(input: {
   charges: MonthlyRestorationCharge[]
   grossSubtotal: number
   deductibleCredit: number
+  discountAmount?: number
   depositCents: number
   refundDueCents: number
 }): MonthlyRestorationSnapshot {
@@ -84,11 +86,14 @@ export function buildMonthlyRestorationSnapshot(input: {
   const deductibleCredit = round2(
     Math.min(grossSubtotal, Math.max(0, input.deductibleCredit)),
   )
-  const afterCredit = round2(grossSubtotal - deductibleCredit)
+  const discountAmount = round2(
+    Math.min(grossSubtotal - deductibleCredit, Math.max(0, input.discountAmount ?? 0)),
+  )
+  const afterCredit = round2(grossSubtotal - deductibleCredit - discountAmount)
   const depositApplied = round2(
     Math.min(afterCredit, Math.max(0, input.depositCents) / 100),
   )
-  const invoiceDiscount = round2(deductibleCredit + depositApplied)
+  const invoiceDiscount = round2(deductibleCredit + discountAmount + depositApplied)
 
   return {
     version: RESTORATION_BILLING_SNAPSHOT_VERSION,
@@ -100,6 +105,7 @@ export function buildMonthlyRestorationSnapshot(input: {
     charges: input.charges.map((charge) => ({ ...charge })),
     grossSubtotal,
     deductibleCredit,
+    ...(discountAmount > 0 ? { discountAmount } : {}),
     depositApplied,
     invoiceDiscount,
     amountDue: round2(grossSubtotal - invoiceDiscount),

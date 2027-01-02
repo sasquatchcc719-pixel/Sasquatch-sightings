@@ -152,6 +152,13 @@ export async function PUT(
       label = String(highest + 1)
     }
 
+    const measured = body.dry_standard == null || body.dry_standard === ''
+      ? null
+      : Number(body.dry_standard)
+    if (measured !== null && (!Number.isFinite(measured) || measured < 0)) {
+      return NextResponse.json({ error: 'Enter a valid unaffected-material meter reading.' }, { status: 400 })
+    }
+
     const { data, error } = await supabase
       .from('restoration_reading_points')
       .insert({
@@ -161,12 +168,10 @@ export async function PUT(
         material: body.material ?? null,
         map_x: body.map_x ?? null,
         map_y: body.map_y ?? null,
-        // Without a standard the pin has no colour, so the material's usual
-        // number is filled in and stays editable. On a real job it should be a
-        // meter reading from unaffected material of the same kind.
-        dry_standard: body.dry_standard ?? defaultDryStandard(body.material),
+        dry_standard: measured ?? defaultDryStandard(body.material),
+        dry_standard_source: measured === null ? null : 'field_measurement',
       })
-      .select('id, label, material, dry_standard, map_x, map_y')
+      .select('id, label, material, dry_standard, dry_standard_source, map_x, map_y')
       .single()
 
     if (error) throw error

@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
         updated_at: nowIso,
       })
       .eq('id', invoice.invoiceId)
-      .eq('total', invoice.total)
+      .eq('total', invoice.invoiceTotal ?? invoice.total)
     const guarded = current.square_payment_id
       ? update.eq('square_payment_id', payment.paymentId)
       : update.is('square_payment_id', null)

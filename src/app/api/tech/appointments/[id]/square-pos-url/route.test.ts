@@ -68,6 +68,21 @@ describe('invoice POS launch', () => {
       }),
     )
   })
+  it('hands Square the discounted remaining cents from the server and ignores a caller amount', async () => {
+    mocks.invoice.mockResolvedValue({
+      invoiceId: 'invoice-1',
+      invoiceNumber: 12345,
+      total: 1334.21,
+    })
+    const response = await POST(new NextRequest('https://example.test/api/charge', {
+      method: 'POST',
+      body: JSON.stringify({ amountCents: 143421 }),
+    }), params)
+    expect((await response.json()).amount).toBe(1334.21)
+    expect(mocks.sign).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 133421 }))
+    expect(mocks.build).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 133421 }))
+  })
+
   it('does not launch charges if provider verification is unavailable', async () => {
     vi.stubEnv('SQUARE_ACCESS_TOKEN', '')
     expect((await POST(request(), params)).status).toBe(503)

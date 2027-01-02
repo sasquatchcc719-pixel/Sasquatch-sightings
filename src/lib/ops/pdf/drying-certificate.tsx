@@ -16,7 +16,7 @@ import {
   round1,
   type DryingCertificate,
 } from '@/lib/ops/pdf/drying-certificate-data'
-import { DRY_WITHIN } from '@/lib/ops/restoration-moisture'
+import { DEFAULT_DRYWALL_TARGET, DRY_WITHIN, dryStandardTolerance } from '@/lib/ops/restoration-moisture'
 
 /**
  * The certificate of drying — the single page a customer keeps and an adjuster
@@ -351,16 +351,56 @@ function dryingDays(cert: DryingCertificate): string {
   return `${days} ${days === 1 ? 'day' : 'days'}`
 }
 
+function DryingStatusPage({ data, certificate }: {
+  data: DryingReportData
+  certificate: DryingCertificate | null
+}) {
+  const incomplete = data.readingPoints.length - (certificate?.points.length ?? 0)
+  const aboveGoal = certificate?.points.filter(point => !point.met) ?? []
+
+  return (
+    <Page size="LETTER" style={styles.page}>
+      <Text style={styles.termsTitle}>MITIGATION DRYING STATUS</Text>
+      <View style={styles.termsRule} />
+      <Text style={styles.termsIntro}>{data.address}</Text>
+      <Text style={styles.term}>
+        {data.closedAt
+          ? 'The mitigation visits are documented in this report.'
+          : 'This report documents the mitigation visits recorded to date.'}
+        {' '}The available records support the drying status below.
+      </Text>
+      {data.readingPoints.length === 0 ? (
+        <Text style={styles.term}>No material monitoring points were recorded.</Text>
+      ) : null}
+      {incomplete > 0 ? (
+        <Text style={styles.term}>
+          {incomplete} monitoring {incomplete === 1 ? 'point lacks' : 'points lack'} a recorded benchmark or final reading.
+        </Text>
+      ) : null}
+      {aboveGoal.length > 0 ? (
+        <Text style={styles.term}>
+          {aboveGoal.length} {aboveGoal.length === 1 ? 'point remained' : 'points remained'} above the recorded drying goal.
+          {' '}{aboveGoal.slice(0, 7).map(point => clip(point.label, 38)).join(', ')}.
+        </Text>
+      ) : null}
+      {certificate && certificate.metCount > 0 ? (
+        <Text style={styles.term}>{certificate.metCount} monitored points met their recorded goals.</Text>
+      ) : null}
+      {!data.closedAt ? <Text style={styles.term}>Drying verification is pending project close.</Text> : null}
+      <Text style={styles.term}>See the material readings in the drying log for the recorded results.</Text>
+    </Page>
+  )
+}
+
 export function DryingCertificatePages({ data }: { data: DryingReportData }) {
   const cert = buildDryingCertificate(data)
-  // Nothing was measured against a standard, so there is nothing to put a
-  // name to. Better no certificate than one that attests to an empty set.
-  if (!cert) return null
+  if (!cert?.allMet || !data.closedAt) {
+    return <DryingStatusPage data={data} certificate={cert} />
+  }
 
   const address = data.address || 'the property'
   const [street, ...rest] = address.split(', ')
   const remainder = rest.join(', ')
-  const missed = cert.points.filter((p) => !p.met)
   const cat = cert.category ?? 0
   const year = String(
     cert.issuedOn
@@ -413,21 +453,9 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
                 cert.finalVisitDate,
               )}, `
             : ', and that at the final moisture inspection, '}
-          {cert.allMet ? (
-            <Text style={{ fontFamily: 'Times-Bold' }}>
-              all {n} monitored {n === 1 ? 'location' : 'locations'} had reached
-              the drying goals established for this project.
-            </Text>
-          ) : (
-            <>
-              <Text style={{ fontFamily: 'Times-Bold' }}>
-                {cert.metCount} of {n} monitored locations had reached the
-                drying goals established for this project.
-              </Text>{' '}
-              Readings at {missed.map((p) => p.label).join(', ')} remained above
-              goal.
-            </>
-          )}
+          <Text style={{ fontFamily: 'Times-Bold' }}>
+            all {n} monitored {n === 1 ? 'location' : 'locations'} met the recorded drying goals.
+          </Text>
         </Text>
 
         <View style={styles.strip}>
@@ -453,7 +481,7 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
           <Text style={[styles.th, { width: 168 }]}>MONITORING POINT</Text>
           <Text style={[styles.th, { width: 108 }]}>MATERIAL</Text>
           <Text style={[styles.th, { width: 62, textAlign: 'right' }]}>
-            DRY STD.
+            BASELINE
           </Text>
           <Text style={[styles.th, { width: 56, textAlign: 'right' }]}>
             GOAL
@@ -472,6 +500,7 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
             </Text>
             <Text style={[styles.td, { width: 108 }]}>
               {clip(point.material ?? '', 22)}
+              {point.source === 'drywall_default' ? ' (default)' : ''}
             </Text>
             <Text style={[styles.td, { width: 62, textAlign: 'right' }]}>
               {round1(point.dryStandard)}
@@ -480,7 +509,7 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
               {round1(point.dryingGoal)}
             </Text>
             <Text style={[styles.td, { width: 56, textAlign: 'right' }]}>
-              {round1(point.finalReading)}
+              {dryStandardTolerance(point.source) === 0 ? point.finalReading : round1(point.finalReading)}
             </Text>
             <Text
               style={[
@@ -498,21 +527,16 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
           states a measurement that was never taken.
         */}
         <Text style={styles.tableNote}>
-          Moisture meter readings. The dry standard is taken from unaffected
-          material of the same type in the same structure; the drying goal is
-          that standard plus {DRY_WITHIN}.
+          Moisture meter readings. The default drywall target is {DEFAULT_DRYWALL_TARGET}
+          {' '}on the relative meter scale. A measured drywall target uses the
+          recorded benchmark. Other recorded benchmarks use the goal shown
+          in the table (benchmark plus {DRY_WITHIN}).
           {overflowRows > 0
             ? ` ${overflowRows} further monitoring ${
                 overflowRows === 1 ? 'point is' : 'points are'
               } listed in the drying log.`
             : ''}
-          {cert.excludedPointCount > 0
-            ? ` ${cert.excludedPointCount} further ${
-                cert.excludedPointCount === 1 ? 'point was' : 'points were'
-              } monitored without a dry standard and ${
-                cert.excludedPointCount === 1 ? 'appears' : 'appear'
-              } in the drying log.`
-            : ''}
+
         </Text>
 
         <View style={styles.signRow}>
@@ -565,15 +589,11 @@ export function DryingCertificatePages({ data }: { data: DryingReportData }) {
         <View wrap={false}>
           <Text style={styles.termHead}>How the drying was verified</Text>
           <Text style={styles.term}>
-            Before drying began, a dry standard was recorded for each affected
-            material — the reading taken from unaffected material of the same
-            type elsewhere in the building, which is what that material reads
-            when it is dry under the conditions in this structure. A drying goal
-            was set from that standard, monitoring points were established, and
-            each point was read with a moisture meter on every documented visit.
-            Drying equipment stayed in place until the readings reached goal.
-            The full reading history for every point is in the drying log in the
-            attached report.
+            The final meter readings are compared with the goals shown on the
+            certificate. A row labeled default uses the drywall target of
+            {' '}{DEFAULT_DRYWALL_TARGET} on the relative meter scale. Field-measured benchmarks come from a
+            reading recorded by the technician on unaffected material of the
+            same kind. The attached drying log contains the reading history.
           </Text>
         </View>
 

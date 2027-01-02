@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyRole } from '@/lib/auth'
+import {
+  loadRestorationInvoiceBalance,
+  restorationPaymentsFilter,
+  restorationTotals,
+} from '@/lib/ops/restoration-balance'
 import { createAdminClient } from '@/supabase/server'
 
 /** Everything the restoration project screen needs, in one round trip. */
@@ -8,7 +13,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAnyRole(['admin', 'owner', 'dispatcher', 'tech'])
+    const access = await requireAnyRole(['admin', 'owner', 'dispatcher', 'tech'])
     const { id } = await params
     const supabase = createAdminClient()
 
@@ -49,6 +54,7 @@ export async function GET(
       .order('start_time')
 
     const visitIds = (visits ?? []).map((v) => v.id)
+    const paymentFilter = restorationPaymentsFilter(visitIds, project.invoice_id)
 
     const [
       { data: queue },
@@ -60,9 +66,10 @@ export async function GET(
       { data: points },
       { data: air },
       { data: categoryEvents },
-      { data: payments },
+      { data: payments, error: paymentError },
       { data: photos },
       { data: positions },
+      invoice,
     ] = await Promise.all([
       supabase
         .from('restoration_visit_queue')
@@ -118,7 +125,7 @@ export async function GET(
       supabase
         .from('restoration_reading_points')
         .select(
-          'id, label, material, dry_standard, map_x, map_y, area_id, restoration_readings ( id, value, taken_at, appointment_id )',
+          'id, label, material, dry_standard, dry_standard_source, map_x, map_y, area_id, restoration_readings ( id, value, taken_at, appointment_id )',
         )
         .eq('project_id', id)
         .is('retired_at', null),
@@ -134,14 +141,14 @@ export async function GET(
         .select('id, water_category, effective_at, reason')
         .eq('project_id', id)
         .order('effective_at'),
-      visitIds.length
+      paymentFilter
         ? supabase
             .from('ops_payments')
             .select(
-              'id, kind, method, amount_cents, paid_at, invoice_id, appointment_id',
+              'id, kind, method, amount_cents, paid_at, invoice_id, appointment_id, square_payment_id',
             )
-            .in('appointment_id', visitIds)
-        : Promise.resolve({ data: [] as unknown[] }),
+            .or(paymentFilter)
+        : Promise.resolve({ data: [], error: null }),
       visitIds.length
         ? supabase
             .from('ops_job_photos')
@@ -165,7 +172,9 @@ export async function GET(
               .eq('project_id', id)
           ).data?.map((e) => e.id) ?? [],
         ),
+      loadRestorationInvoiceBalance(supabase, project.invoice_id),
     ])
+    if (paymentError) throw paymentError
 
     const lineTotal = (visits ?? []).reduce((sum, visit) => {
       const lines = (visit.ops_appointment_line_items ?? []) as Array<{
@@ -177,9 +186,12 @@ export async function GET(
       (sum, b) => sum + Number((b as { line_total: number }).line_total),
       0,
     )
-    const paidCents = (
-      (payments ?? []) as Array<{ amount_cents: number }>
-    ).reduce((sum, p) => sum + Number(p.amount_cents), 0)
+    const total = restorationTotals(
+      project,
+      invoice,
+      Math.round((lineTotal + equipmentTotal) * 100) / 100,
+      payments ?? [],
+    )
 
     return NextResponse.json({
       project,
@@ -213,30 +225,17 @@ export async function GET(
       category_events: categoryEvents ?? [],
       payments: payments ?? [],
       photos: photos ?? [],
-      totals: (() => {
-        // Kept in lockstep with getRestorationBalanceCents (restoration-balance.ts),
-        // which payment routes use to charge the true balance instead of this
-        // response — the two formulas must never diverge.
-        //
-        // Splitting the deductible is a discount off our own work, so it comes
-        // off the bottom line and out of what the customer still owes — not
-        // off any one line item, which is not where the concession lives.
-        const gross = Math.round((lineTotal + equipmentTotal) * 100) / 100
-        const credit = Math.max(
-          0,
-          Math.min(gross, Number(project.deductible_credit ?? 0) || 0),
-        )
-        const net = Math.round((gross - credit) * 100) / 100
-        return {
-          work: Math.round(lineTotal * 100) / 100,
-          equipment: Math.round(equipmentTotal * 100) / 100,
-          gross_subtotal: gross,
-          deductible_credit: credit,
-          subtotal: net,
-          paid_cents: paidCents,
-          balance_cents: Math.round(net * 100) - paidCents,
-        }
-      })(),
+      can_edit_discount: access.role !== 'tech' && project.status === 'active' && !project.invoice_id,
+      totals: {
+        work: Math.round(lineTotal * 100) / 100,
+        equipment: Math.round(equipmentTotal * 100) / 100,
+        gross_subtotal: total.gross,
+        deductible_credit: total.deductibleCredit,
+        discount_amount: total.discountAmount,
+        subtotal: total.netCents / 100,
+        paid_cents: total.paidCents,
+        balance_cents: total.balanceCents,
+      },
     })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Failed to load project'

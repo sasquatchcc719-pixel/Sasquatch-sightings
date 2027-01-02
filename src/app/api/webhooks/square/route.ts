@@ -6,6 +6,7 @@ import {
   squarePaymentPushIdempotencyKey,
   verifySquareWebhookSignature,
 } from '@/lib/payments/square-webhook'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { handleRestorationFinalPayment } from '@/lib/payments/restoration-webhook'
 import {
   extractSquareGiftInvoiceNumber,
@@ -28,6 +29,7 @@ type CustomerRow = {
 type AppointmentRow = {
   id: string
   assigned_staff_user_id?: string | null
+  restoration_project_id?: string | null
   ops_customers?: CustomerRow | CustomerRow[] | null
 }
 
@@ -36,6 +38,7 @@ type InvoiceRow = {
   invoice_number: number | null
   total: number | string | null
   square_payment_id: string | null
+  square_paid_cents: number | null
   status: string
   payment_status: string | null
   square_payment_link_cents: number | null
@@ -47,12 +50,14 @@ const INVOICE_SELECT = `
   invoice_number,
   total,
   square_payment_id,
+  square_paid_cents,
   status,
   payment_status,
   square_payment_link_cents,
   ops_appointments (
     id,
     assigned_staff_user_id,
+    restoration_project_id,
     ops_customers!ops_appointments_customer_id_fkey (
       full_name,
       business_name
@@ -253,11 +258,19 @@ export async function POST(request: NextRequest) {
     const linkCents = giftInvoiceNumber
       ? 0
       : Number(invoice.square_payment_link_cents || 0)
-    const expectedCents = Math.max(invoiceCents, linkCents)
+    const restorationProjectId = unwrapRelation(invoice.ops_appointments)?.restoration_project_id
+    const restorationBalance = restorationProjectId && !invoice.square_payment_id
+      ? await getRestorationBalanceCents(supabase, restorationProjectId)
+      : null
+    const expectedCents = restorationProjectId
+      ? invoice.square_payment_id
+        ? Number(invoice.square_paid_cents ?? invoiceCents)
+        : restorationBalance?.balanceCents ?? 0
+      : Math.max(invoiceCents, linkCents)
     if (
       payment.currency !== 'USD' ||
       expectedCents <= 0 ||
-      payment.amountCents < expectedCents
+      (restorationProjectId ? payment.amountCents !== expectedCents : payment.amountCents < expectedCents)
     ) {
       console.error(
         `[webhooks/square] Payment ${payment.paymentId} did not cover invoice ${invoice.id}`,

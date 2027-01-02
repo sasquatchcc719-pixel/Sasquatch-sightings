@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { unstable_noStore as noStore } from 'next/cache'
 import type { ReactNode } from 'react'
 import { createAdminClient } from '@/supabase/server'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { createSquarePaymentLink } from '@/lib/payments/square'
 import { buildVenmoPaymentLink } from '@/lib/payments/venmo'
 import {
@@ -70,6 +71,7 @@ async function loadPaymentDestination(
         square_order_id,
         ops_appointments (
           id,
+          restoration_project_id,
           ops_customers!ops_appointments_customer_id_fkey (
             full_name,
             business_name
@@ -120,6 +122,16 @@ async function loadPaymentDestination(
     let targetUrl: string
     if (verified.provider === 'square') {
       const cents = Math.round(amount * 100)
+      if (appointment?.restoration_project_id) {
+        const balance = await getRestorationBalanceCents(supabase, appointment.restoration_project_id)
+        if (!balance || balance.balanceCents <= 0 || balance.balanceCents !== cents) {
+          return {
+            ok: false,
+            title: 'Payment Link Unavailable',
+            message: 'Please call or text Sasquatch Carpet Cleaning for a link to pay the remaining balance.',
+          }
+        }
+      }
       const storedUrl = invoice.square_payment_link_url
       const storedCents = Number(invoice.square_payment_link_cents)
       if (storedUrl && storedCents === cents && invoice.square_order_id) {

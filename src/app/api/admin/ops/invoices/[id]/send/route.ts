@@ -23,6 +23,7 @@ import {
   buildPublicPaymentUrl,
   createInvoicePaymentToken,
 } from '@/lib/payments/signed-payment-link'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { isBlacklisted } from '@/lib/blacklist'
 import { buildEmailHtml as buildBrandedEmailHtml } from '@/lib/ops/communications'
 import { isDeliverableCustomerEmail } from '@/lib/ops/email'
@@ -212,6 +213,16 @@ export async function POST(
         { error: 'Invoice number is missing for this invoice.' },
         { status: 422 },
       )
+    }
+
+    if (type === 'square_payment_link' && appointment?.restoration_project_id) {
+      const balance = await getRestorationBalanceCents(supabase, appointment.restoration_project_id)
+      if (!balance || balance.balanceCents <= 0 || balance.balanceCents !== Math.round(total * 100)) {
+        return NextResponse.json(
+          { error: 'Use the restoration Money screen to send a link for the remaining balance.' },
+          { status: 409 },
+        )
+      }
     }
 
     if (type === 'square_payment_link' && channel === 'email') {

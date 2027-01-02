@@ -27,6 +27,7 @@ export const invoiceEmailSelect = `
         ops_appointments (
           id,
           appointment_date,
+          restoration_project_id,
           ops_recurring_templates (invoice_mode),
           ops_customers!ops_appointments_customer_id_fkey (
             full_name,

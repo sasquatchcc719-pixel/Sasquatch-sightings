@@ -24,6 +24,20 @@
  * standard relative to unaffected material rather than absolutely.
  */
 
+export const DEFAULT_DRYWALL_TARGET = 10
+
+export type DryStandardSource = 'drywall_default' | 'drywall_measured' | 'field_measurement'
+
+export function dryStandardTolerance(source?: DryStandardSource | null): number {
+  return source === 'drywall_default' || source === 'drywall_measured' ? 0 : DRY_WITHIN
+}
+
+export function dryStandardLabel(source?: DryStandardSource | null): string {
+  if (source === 'drywall_default') return 'Default drywall target'
+  if (source === 'field_measurement' || source === 'drywall_measured') return 'Measured benchmark'
+  return 'Recorded benchmark'
+}
+
 export type MoistureBand = 'dry' | 'drying' | 'wet' | 'unknown'
 
 /** Offsets from the dry standard, in the meter's own units. */
@@ -51,7 +65,7 @@ export function displayDryStandard(point: {
   material: string | null
   dry_standard: number | null
 }): number | null {
-  return point.dry_standard ?? (point.material === 'Drywall' ? 10 : defaultDryStandard(point.material))
+  return point.dry_standard ?? (point.material === 'Drywall' ? DEFAULT_DRYWALL_TARGET : defaultDryStandard(point.material))
 }
 
 /**
@@ -64,13 +78,37 @@ export function displayDryStandard(point: {
 export function moistureBand(
   value: number | null | undefined,
   dryStandard: number | null | undefined,
+  source?: DryStandardSource | null,
 ): MoistureBand {
   if (value == null || !Number.isFinite(Number(value))) return 'unknown'
   if (dryStandard == null || !Number.isFinite(Number(dryStandard))) return 'unknown'
   const over = Number(value) - Number(dryStandard)
-  if (over <= DRY_WITHIN) return 'dry'
+  if (over <= dryStandardTolerance(source)) return 'dry'
   if (over <= DRYING_WITHIN) return 'drying'
   return 'wet'
+}
+
+export function moistureBandForPoint(
+  value: number | null | undefined,
+  point: {
+    material: string | null
+    dry_standard: number | null
+    dry_standard_source?: DryStandardSource | null
+  },
+): MoistureBand {
+  if (point.material === 'Drywall' && point.dry_standard === null &&
+      point.dry_standard_source !== 'drywall_default') return 'unknown'
+  return moistureBand(value, displayDryStandard(point), point.dry_standard_source)
+}
+
+export function revisedDryStandard(
+  entered: string,
+  current: number | null,
+  source?: DryStandardSource | null,
+): string | undefined {
+  const value = entered.trim()
+  if (source === 'drywall_default') return value || undefined
+  return value === String(current ?? '') ? undefined : value
 }
 
 /** Pin colours. Amber rather than yellow so white text on it stays readable. */

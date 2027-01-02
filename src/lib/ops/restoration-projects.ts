@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { restorationDiscounts } from '@/lib/ops/restoration-discount'
 import { getQuickBooksSyncStatus } from '@/lib/quickbooks'
 import { ledgerBatches } from '@/lib/ops/restoration-equipment-ledger'
 import {
@@ -352,10 +353,15 @@ export async function closeRestorationProject(
     .eq('project_id', projectId)
     .is('removed_at', null)
 
-  await supabase
+  const { data: closingProject, error: closingProjectError } = await supabase
     .from('restoration_projects')
     .update({ closed_at: nowIso, updated_at: nowIso })
     .eq('id', projectId)
+    .select('deductible_credit, discount_amount')
+    .single()
+  if (closingProjectError || !closingProject) {
+    return { ok: false, error: closingProjectError?.message ?? 'project_not_found' }
+  }
 
   const { data: equipment } = await supabase
     .from('restoration_equipment_billing')
@@ -389,6 +395,12 @@ export async function closeRestorationProject(
     ]),
   )
 
+  const discounts = restorationDiscounts(
+    subtotal,
+    Number(closingProject.deductible_credit ?? 0),
+    Number(closingProject.discount_amount ?? 0),
+  )
+
   if (billingMode === 'monthly_consolidated') {
     const [{ data: deposits }, { data: placements }] = await Promise.all([
       visitIds.length
@@ -409,7 +421,7 @@ export async function closeRestorationProject(
     )
     const settlement = settleProjectInvoice({
       subtotal,
-      creditRequested: Number(project.deductible_credit ?? 0) || 0,
+      creditRequested: discounts.total,
       depositCents,
     })
 
@@ -505,7 +517,8 @@ export async function closeRestorationProject(
       closedAt: nowIso,
       charges,
       grossSubtotal: subtotal,
-      deductibleCredit: settlement.discount,
+      deductibleCredit: discounts.deductible,
+      discountAmount: discounts.manual,
       depositCents,
       refundDueCents: settlement.refundDueCents,
     })
@@ -548,22 +561,11 @@ export async function closeRestorationProject(
       status: 'ready',
       payment_status: 'unpaid',
       subtotal,
-      // Splitting the deductible with the homeowner is routine on an insurance
-      // job: they owe $1,000, and Charles discounts $500 of his own work so
-      // they are not out of pocket for all of it. It rides the invoice's own
-      // discount field, which QuickBooks already understands, rather than a
-      // negative line item that would need its own QuickBooks item.
-      discount_amount: Math.min(
-        subtotal,
-        Math.max(0, Number(project.deductible_credit ?? 0) || 0),
-      ),
-      total: round2(
-        subtotal -
-          Math.min(
-            subtotal,
-            Math.max(0, Number(project.deductible_credit ?? 0) || 0),
-          ),
-      ),
+      discount_amount: discounts.total,
+      discount_metadata: {
+        restoration: { deductible: discounts.deductible, manual: discounts.manual },
+      },
+      total: discounts.netCents / 100,
       sync_status: getQuickBooksSyncStatus(),
     })
     .select('id, total')
@@ -626,7 +628,7 @@ export async function closeRestorationProject(
   // asking for the full amount a second time.
   const settlement = settleProjectInvoice({
     subtotal,
-    creditRequested: Number(project.deductible_credit ?? 0) || 0,
+    creditRequested: discounts.total,
     depositCents,
   })
   const { balanceCents, refundDueCents, paymentStatus } = settlement

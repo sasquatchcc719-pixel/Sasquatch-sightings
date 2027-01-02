@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button'
 import planLayout from './floor-plan.module.css'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { isRestorationDiscountAmount } from '@/lib/ops/restoration-discount'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
@@ -91,8 +92,12 @@ import { isTrimDetach } from '@/lib/ops/restoration-catalog'
 import { LineCandidateRow } from '@/components/ops/line-candidate-row'
 import { dryingDaysFromVisits, isMapEquipment, validEquipmentCount } from '@/lib/ops/restoration-daily-billing'
 import {
-  moistureBand,
+  moistureBandForPoint,
   displayDryStandard,
+  dryStandardLabel,
+  revisedDryStandard,
+  DEFAULT_DRYWALL_TARGET,
+  type DryStandardSource,
   BAND_PIN_CLASS,
   BAND_LABEL,
 } from '@/lib/ops/restoration-moisture'
@@ -171,6 +176,7 @@ type ReadingPoint = {
   label: string
   material: string | null
   dry_standard: number | null
+  dry_standard_source?: DryStandardSource | null
   map_x: number | null
   map_y: number | null
   area_id: string | null
@@ -201,6 +207,7 @@ type Detail = {
     acknowledged_warnings: string[] | null
     deductible: number | null
     deductible_credit: number | null
+    discount_amount: number
     invoice_id: string | null
     ops_customers: {
       id: string
@@ -219,6 +226,7 @@ type Detail = {
       gate_code: string | null
     } | null
   }
+  can_edit_discount: boolean
   visits: Visit[]
   queue: Array<{
     id: string
@@ -308,6 +316,7 @@ type Detail = {
     equipment: number
     gross_subtotal: number
     deductible_credit: number
+    discount_amount: number
     subtotal: number
     paid_cents: number
     balance_cents: number
@@ -484,6 +493,7 @@ function RestorationProject({
   const [detail, setDetail] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [projectDiscountDraft, setProjectDiscountDraft] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -782,13 +792,12 @@ function RestorationProject({
     return cents > 0 ? (cents / 100).toFixed(2) : ''
   }, [detail?.totals.balance_cents])
 
-  // Final-payment fields default to the live balance, so "collect what's
-  // owed" is a single tap — but only while the customer hasn't edited them,
-  // since a balance that drops mid-typing shouldn't clobber a partial amount.
+  const previousBalance = useRef('')
   useEffect(() => {
-    if (!balanceDueDollars) return
-    setFinalPaymentAmount((prev) => (prev ? prev : balanceDueDollars))
-    setCheckAmount((prev) => (prev ? prev : balanceDueDollars))
+    const previous = previousBalance.current
+    previousBalance.current = balanceDueDollars
+    setFinalPaymentAmount((value) => !value || value === previous ? balanceDueDollars : value)
+    setCheckAmount((value) => !value || value === previous ? balanceDueDollars : value)
   }, [balanceDueDollars])
 
   const dryingPlan = useMemo(
@@ -940,13 +949,8 @@ function RestorationProject({
         xFt: point.map_x,
         yFt: point.map_y,
         value: latest ? Number(latest.value) : null,
-        // Green / amber / red against this point's own dry standard, falling
-        // back to the material's usual one so a pin is coloured from the first
-        // reading rather than staying grey until somebody fills in a number.
-        band: moistureBand(
-          latest ? Number(latest.value) : null,
-          displayDryStandard(point),
-        ),
+        // Distinguish a saved drywall target from an unverified reference.
+        band: moistureBandForPoint(latest ? Number(latest.value) : null, point),
       })
     }
     if (draftPoint && !draftPoint.id) {
@@ -1489,6 +1493,17 @@ function RestorationProject({
   const unsavedNote = Boolean(noteTranscript.trim()) || noteIsDirty(noteEdit, activeVisit)
   const roomsMissing = planReady && (roomVolumes.length === 0 || missingFloor)
   const needsReview = !closed && review.showReminders
+  const missingBenchmarkCount = detail.reading_points.filter(
+    point => point.restoration_readings.length > 0 && point.dry_standard == null,
+  ).length
+  const missingReadingCount = detail.reading_points.filter(
+    point => point.restoration_readings.length === 0,
+  ).length
+  const hasIncompleteEvidence = missingBenchmarkCount > 0 ||
+    missingReadingCount > 0 || detail.reading_points.length === 0
+  const benchmarkReview = missingBenchmarkCount > 0
+    ? `Record a benchmark for ${missingBenchmarkCount} monitored ${missingBenchmarkCount === 1 ? 'point' : 'points'}.`
+    : 'Review missing material readings.'
   const reviewItems = [
     { id: 'loss-source', label: 'Select the source of loss', missing: !project.source_of_loss },
     { id: 'floor-plan', label: 'Check room measurements', missing: roomsMissing },
@@ -3170,7 +3185,9 @@ function RestorationProject({
                 while (labels.has(`${mapMaterial} ${number}`)) number++
                 setDraftPoint({
                   id: '', label: `${mapMaterial} ${number}`, material: mapMaterial,
-                  map_x: xFt, map_y: yFt, area_id: null, dry_standard: null, restoration_readings: [],
+                  map_x: xFt, map_y: yFt, area_id: null, dry_standard: null,
+                  dry_standard_source: mapMaterial === 'Drywall' ? 'drywall_default' : null,
+                  restoration_readings: [],
                 })
               }}
               onMovePin={!activeVisitId || financiallyLocked ? undefined : async (pinId, xFt, yFt) => {
@@ -4196,7 +4213,10 @@ function RestorationProject({
             standard over four days is an argument no invoice line makes.
           */}
           <div className="mb-4">
-            <DryingChart points={detail.reading_points.map(point => ({ ...point, dry_standard: displayDryStandard(point) }))} />
+            <DryingChart points={detail.reading_points.map(point => ({
+              ...point,
+              dry_standard: point.material === 'Drywall' ? point.dry_standard : displayDryStandard(point),
+            }))} />
           </div>
 
           <div className="flex flex-col divide-y">
@@ -4209,10 +4229,7 @@ function RestorationProject({
               const visitReading = readingForVisit(history, activeVisitId)
               const latest = history[history.length - 1]
               const atGoal =
-                moistureBand(
-                  latest ? Number(latest.value) : null,
-                  displayDryStandard(point),
-                ) === 'dry'
+                moistureBandForPoint(latest ? Number(latest.value) : null, point) === 'dry'
               return (
                 <div
                   key={point.id}
@@ -4266,24 +4283,25 @@ function RestorationProject({
                       ))}
                     </select>
                     <Input
-                      className="h-9 w-24"
+                      key={`${point.id}-${point.dry_standard_source}`}
+                      className="h-9 w-28"
                       type="number"
                       step="any"
-                      placeholder={String(displayDryStandard(point) ?? 'Goal')}
-                      aria-label="Dry standard"
-                      defaultValue={point.dry_standard ?? ''}
-                      onBlur={(e) =>
+                      min={0}
+                      placeholder={point.dry_standard_source === 'drywall_default'
+                        ? `Default ${DEFAULT_DRYWALL_TARGET}`
+                        : 'Measured value'}
+                      aria-label="Measured unaffected-material benchmark"
+                      defaultValue={point.dry_standard_source === 'drywall_default' ? '' : point.dry_standard ?? ''}
+                      onBlur={(e) => {
+                        const measured = revisedDryStandard(e.target.value, point.dry_standard, point.dry_standard_source)
+                        if (measured === undefined) return
                         void call(
                           `/api/admin/ops/restoration/reading-points/${point.id}`,
-                          {
-                            method: 'PATCH',
-                            body: JSON.stringify({
-                              dry_standard: e.target.value,
-                            }),
-                          },
+                          { method: 'PATCH', body: JSON.stringify({ dry_standard: measured }) },
                           `pt-${point.id}`,
                         )
-                      }
+                      }}
                     />
                     <form
                       key={`${activeVisitId}-${visitReading?.id}-${visitReading?.value}`}
@@ -4401,7 +4419,8 @@ function RestorationProject({
                 step="any"
                 value={pointGoal}
                 onChange={(e) => setPointGoal(e.target.value)}
-                placeholder="goal %"
+                aria-label="Measured unaffected-material benchmark"
+                placeholder={pointMaterial === 'Drywall' ? `Default ${DEFAULT_DRYWALL_TARGET}` : 'Measured value'}
               />
               <Button
                 size="sm"
@@ -4882,6 +4901,49 @@ function RestorationProject({
             </div>
           </div>
 
+          <form
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              const amount = Number(projectDiscountDraft || 0)
+              if (!detail.can_edit_discount || !isRestorationDiscountAmount(amount)) return
+              const result = await call(
+                `/api/admin/ops/restoration/projects/${projectId}`,
+                { method: 'PATCH', body: JSON.stringify({ discount_amount: amount }) },
+                'job-discount',
+              )
+              if (result) setProjectDiscountDraft(null)
+            }}
+          >
+            <Label htmlFor="restoration-job-discount">Dollar Discount</Label>
+            {detail.can_edit_discount ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  id="restoration-job-discount"
+                  className="w-28 text-right"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={projectDiscountDraft ?? detail.project.discount_amount ?? 0}
+                  onChange={(event) => setProjectDiscountDraft(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    busy === 'job-discount' ||
+                    projectDiscountDraft === null ||
+                    Number(projectDiscountDraft || 0) === Number(detail.project.discount_amount ?? 0) ||
+                    !isRestorationDiscountAmount(Number(projectDiscountDraft || 0))
+                  }
+                >
+                  Save Discount
+                </Button>
+              </div>
+            ) : (
+              <span className="tabular-nums">−{money(detail.totals.discount_amount)}</span>
+            )}
+          </form>
+
           <div className="mt-1 flex flex-wrap justify-between gap-x-2 border-t pt-2 text-base font-semibold">
             <span>
               {detail.totals.deductible_credit > 0
@@ -5206,6 +5268,12 @@ function RestorationProject({
           </a>
         </Button>
 
+        {hasIncompleteEvidence ? (
+          <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+            {benchmarkReview} The report will include a drying status page with the available readings.
+          </p>
+        ) : null}
+
         <Button
           variant="outline"
           className="mt-2 h-auto min-h-11 w-full gap-2 px-2 whitespace-normal"
@@ -5287,6 +5355,12 @@ function RestorationProject({
             loss.
           </p>
 
+          {hasIncompleteEvidence ? (
+            <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">
+              {benchmarkReview} Closing with incomplete measurements produces a drying status page.
+            </p>
+          ) : null}
+
           {(reviewItems.length > 0 || otherVisitsToReview.length > 0) && (
             <section aria-label="Before closing" className="mb-3 rounded-md border border-amber-500/60 bg-amber-500/5 p-3 text-sm">
               <h3 className={`font-semibold ${REVIEW_TEXT}`}>Review before closing</h3>
@@ -5345,6 +5419,12 @@ function RestorationProject({
                 <span className="tabular-nums">
                   −{money(detail.totals.deductible_credit)}
                 </span>
+              </div>
+            ) : null}
+            {detail.totals.discount_amount > 0 ? (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Dollar Discount</span>
+                <span className="tabular-nums">−{money(detail.totals.discount_amount)}</span>
               </div>
             ) : null}
             {detail.totals.paid_cents > 0 ? (
@@ -5452,7 +5532,7 @@ function MapPointEditor({
   // reading shows none — the history is below, dated, for context.
   const mine = readingForVisit(point.restoration_readings, activeVisitId)
   const standard = displayDryStandard(point)
-  const band = moistureBand(value ? Number(value) : mine?.value, standard)
+  const band = moistureBandForPoint(value ? Number(value) : mine?.value, point)
 
   // Only a successful save closes the editor and leaves the tool ready for another tap.
   async function submit() {
@@ -5517,7 +5597,7 @@ function MapPointEditor({
       <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5 text-xs">
         <span className={`size-2.5 rounded-full ${BAND_PIN_CLASS[band]}`} />
         {standard == null ? 'No dry standard set' : (
-          <span>{point.dry_standard == null ? 'Default' : 'Dry standard'} {standard}
+          <span>{point.dry_standard == null && point.dry_standard_source == null ? 'Reference' : dryStandardLabel(point.dry_standard_source)} {standard}
             {band !== 'unknown' && ` · ${BAND_LABEL[band]}`}
           </span>
         )}
@@ -5585,7 +5665,7 @@ function MapPointEditor({
           />
           <div className="grid grid-cols-2 gap-2 text-xs">
             <span>Material</span>
-            <span>Dry standard</span>
+            <span>Measured benchmark</span>
             <select
               className="border-input bg-background h-10 min-w-0 rounded-md border px-1 text-base"
               aria-label="Material"
@@ -5605,10 +5685,17 @@ function MapPointEditor({
               type="number"
               step="any"
               inputMode="decimal"
-              placeholder={String(standard ?? 'Goal')}
-              aria-label="Dry standard"
-              defaultValue={point.dry_standard ?? ''}
-              onBlur={(e) => void onSave({ dry_standard: e.target.value })}
+              key={`${point.id}-${point.dry_standard_source}`}
+              min={0}
+              placeholder={point.dry_standard_source === 'drywall_default'
+                ? `Default ${DEFAULT_DRYWALL_TARGET}`
+                : 'Measured value'}
+              aria-label="Measured unaffected-material benchmark"
+              defaultValue={point.dry_standard_source === 'drywall_default' ? '' : point.dry_standard ?? ''}
+              onBlur={(e) => {
+                const measured = revisedDryStandard(e.target.value, point.dry_standard, point.dry_standard_source)
+                if (measured !== undefined) void onSave({ dry_standard: measured })
+              }}
             />
           </div>
         </div>

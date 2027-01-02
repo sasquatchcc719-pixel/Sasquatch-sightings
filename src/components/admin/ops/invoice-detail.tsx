@@ -52,6 +52,7 @@ import type { SavedJobFieldNote } from '@/lib/job-field-note'
 import { invoiceJobEvidence } from '@/lib/invoice-job-evidence.mjs'
 import { getCurrentLocation, type GpsCoordinates } from '@/lib/image-utils'
 import { dispatchLocation } from '@/lib/ops/daily-dispatch'
+import { isRestorationDiscountAmount } from '@/lib/ops/restoration-discount'
 import { formatSquareAmount } from '@/lib/payments/square'
 import { squareGiftCardInvoiceNote } from '@/lib/payments/square-gift-note'
 import {
@@ -217,6 +218,7 @@ type OpsAppointment = {
   end_time: string
   status: string
   kind?: string
+  restoration_project_id?: string | null
   visit_type?: string | null
   lead_source: string | null
   lead_source_key: string | null
@@ -241,6 +243,13 @@ type InvoiceDetail = {
   quickbooks_invoice_id: string | null
   subtotal: number
   total: number
+  restoration_billing?: {
+    discount_amount: number
+    deductible_credit: number
+    balance_cents: number
+    paid_cents: number
+    can_edit_discount: boolean
+  }
   discount_amount: number | null
   discount_metadata: {
     promo?: {
@@ -403,6 +412,7 @@ export function InvoiceDetail({
   const [status, setStatus] = useState('pending')
   const [paymentMethod, setPaymentMethod] = useState<string | null>(null)
   const [discount, setDiscount] = useState('0')
+  const [restorationDiscountFeedback, setRestorationDiscountFeedback] = useState<string | null>(null)
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>([])
   const [selectedPromoCode, setSelectedPromoCode] = useState('')
   const [couponCodesOpen, setCouponCodesOpen] = useState(false)
@@ -714,7 +724,7 @@ export function InvoiceDetail({
           await fetchInvoiceWithRetry<InvoiceLoadPayload>(invoiceId)
         setInvoice(result.invoice)
         setStatus(result.invoice.status)
-        setDiscount(String(result.invoice.discount_amount || 0))
+        setDiscount(String(result.invoice.restoration_billing?.discount_amount ?? result.invoice.discount_amount ?? 0))
         setSelectedPromoCode(
           String(result.invoice.discount_metadata?.promo?.code || '').trim(),
         )
@@ -983,6 +993,32 @@ export function InvoiceDetail({
 
     return () => controller.abort()
   }, [lineItems, promoSelectionDirty, selectedPromoCode])
+
+  const saveRestorationDiscount = async (verifyQuickBooks = false) => {
+    setSaving(true)
+    setError(null)
+    setRestorationDiscountFeedback(null)
+    try {
+      const response = await fetch(`/api/admin/ops/invoices/${invoiceId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(verifyQuickBooks
+          ? { restoration_quickbooks_discount_amount: Number(discount || 0) }
+          : { restoration_discount_amount: Number(discount || 0) }
+        ),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Failed to save discount')
+      await loadInvoice()
+      setRestorationDiscountFeedback(
+        result.warning || (verifyQuickBooks ? 'QuickBooks payment verified and recorded.' : 'Discount saved.'),
+      )
+    } catch (discountError) {
+      setError(discountError instanceof Error ? discountError.message : 'Failed to save discount')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -1921,13 +1957,19 @@ export function InvoiceDetail({
     0,
     subtotalCalc - discountAmount - percentageDiscountAmount,
   )
-  const billableTotal = total > 0.005 ? total : Number(invoice?.total || 0)
-  const squareAmount = formatSquareAmount(billableTotal)
+  const restoration = invoice.restoration_billing
+  const restorationDiscountDirty =
+    Boolean(restoration?.can_edit_discount) && Number(discount || 0) !== restoration?.discount_amount
+  const billableTotal = restoration ? Number(invoice.total) : total > 0.005 ? total : Number(invoice.total || 0)
+  const squareAmount = formatSquareAmount(restoration ? restoration.balance_cents / 100 : billableTotal)
+  const canUseInvoicePaymentLinks = !restoration || (
+    restoration.balance_cents > 0 && restoration.paid_cents === 0
+  )
   const lastSquareText = lastPaymentText(paymentTexts, 'square_payment_link')
   const lastVenmoText = lastPaymentText(paymentTexts, 'venmo_payment_link')
   const receiptEmail = customer?.email?.trim() ?? ''
   const canEmailSquareLink =
-    status !== 'void' && invoice.payment_status === 'unpaid'
+    status !== 'void' && invoice.payment_status === 'unpaid' && canUseInvoicePaymentLinks
   const publishNeedsAttention = /needs? attention/i.test(publishMessage ?? '')
   const selectedLeadSource = leadSourceOptions.find(
     (option) => option.key === appointmentForm.lead_source_key,
@@ -2554,7 +2596,7 @@ export function InvoiceDetail({
             }`}
           >
             {status === 'paid' && paymentMethod
-              ? `Paid · ${paymentMethod.charAt(0).toUpperCase() + paymentMethod.slice(1)}`
+              ? `Paid · ${paymentMethod === 'quickbooks' ? 'QuickBooks' : paymentMethod.charAt(0).toUpperCase() + paymentMethod.slice(1)}`
               : status === 'paid'
                 ? 'Paid'
                 : status === 'sent'
@@ -2569,6 +2611,7 @@ export function InvoiceDetail({
         invoice.payment_status !== 'paid' &&
         status !== 'void' &&
         invoice.invoice_number &&
+        canUseInvoicePaymentLinks &&
         Number(invoice.total) > 0 ? (
           <details className="border-border mb-5 space-y-2 rounded-lg border p-3 text-sm">
             <summary className="cursor-pointer font-medium">
@@ -2607,6 +2650,7 @@ export function InvoiceDetail({
                       ? 'gap-1.5 border-blue-300 text-blue-700 hover:bg-blue-50'
                       : 'gap-1.5 border-green-300 text-green-700 hover:bg-green-50'
                   }
+                  disabled={Boolean(restoration && (saving || restorationDiscountDirty))}
                   onClick={() => void handleMarkPaid(method.toLowerCase())}
                 >
                   {method === 'Square' ? (
@@ -2619,19 +2663,21 @@ export function InvoiceDetail({
               ))}
             </div>
 
-            {squareAmount ? (
+            {squareAmount && (!restoration || restoration.balance_cents > 0) ? (
               <div className="mt-4 rounded-xl border border-black bg-neutral-950 p-3">
                 <p className="flex items-center gap-2 text-sm font-semibold text-white">
                   <SquareLogoMark className="h-4 w-4" />
                   Square Pay
                 </p>
                 <div className="mt-3 rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-neutral-100">
+                  {canUseInvoicePaymentLinks ? (
+                    <>
                   <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                     {paymentLinkPhoneField('square', squareLinkPhone)}
                     <Button
                       type="button"
                       className="h-auto min-h-11 bg-white px-3 whitespace-normal text-black hover:bg-neutral-200"
-                      disabled={startingTap || paymentLinkLoading !== null}
+                      disabled={startingTap || paymentLinkLoading !== null || saving || restorationDiscountDirty}
                       onClick={() =>
                         void handleSendPaymentLink('square', squareLinkPhone)
                       }
@@ -2649,6 +2695,8 @@ export function InvoiceDetail({
                     </Button>
                   </div>
                   <PaymentTextLastSent send={lastSquareText} tone="dark" />
+                    </>
+                  ) : null}
                   {paymentLinkFeedback?.type === 'square' ? (
                     <p
                       role={paymentLinkFeedback.ok ? 'status' : 'alert'}
@@ -2661,7 +2709,7 @@ export function InvoiceDetail({
                 <Button
                   type="button"
                   className="mt-5 h-auto min-h-14 w-full bg-emerald-700 px-3 py-3 text-base font-semibold whitespace-normal text-white hover:bg-emerald-800"
-                  disabled={startingTap || paymentLinkLoading !== null}
+                  disabled={startingTap || paymentLinkLoading !== null || saving || restorationDiscountDirty}
                   onClick={() => void chargeWithSquare()}
                 >
                   {startingTap ? (
@@ -2676,7 +2724,7 @@ export function InvoiceDetail({
                     type="button"
                     variant="outline"
                     className={`${SQUARE_SECONDARY_BUTTON_CLASS} border-neutral-600 bg-transparent text-neutral-200 hover:bg-neutral-800 hover:text-white`}
-                    disabled={startingTap || paymentLinkLoading !== null}
+                    disabled={startingTap || paymentLinkLoading !== null || saving || restorationDiscountDirty}
                     onClick={() => void chargeWithSquare()}
                   >
                     <Phone className="h-4 w-4" />
@@ -2686,7 +2734,7 @@ export function InvoiceDetail({
                     <Button
                       type="button"
                       className={`${SQUARE_SECONDARY_BUTTON_CLASS} bg-white text-black hover:bg-neutral-200`}
-                      disabled={squareEmailBusy || !receiptEmail || saving}
+                      disabled={squareEmailBusy || !receiptEmail || saving || restorationDiscountDirty}
                       onClick={() => void handleSquareEmail()}
                     >
                       {squareEmailBusy && !squareEmailPreview ? (
@@ -2809,6 +2857,86 @@ export function InvoiceDetail({
       </Card>
 
       <Card className="border-border/60 bg-card/80 p-5 shadow-sm backdrop-blur">
+        {restoration ? (
+          <div className="space-y-3">
+            <h3 className="text-lg font-semibold">Line Items</h3>
+            <ul className="divide-border divide-y text-sm">
+              {invoice.ops_invoice_line_items.map((item) => (
+                <li key={item.id} className="flex justify-between gap-4 py-2">
+                  <span>{item.description} · {item.quantity}</span>
+                  <span className="tabular-nums">${Number(item.line_total).toFixed(2)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span className="tabular-nums">${Number(invoice.subtotal).toFixed(2)}</span>
+            </div>
+            {restoration.deductible_credit > 0 ? (
+              <div className="flex justify-between">
+                <span>Deductible split</span>
+                <span className="tabular-nums">−${restoration.deductible_credit.toFixed(2)}</span>
+              </div>
+            ) : null}
+            <form
+              className="flex flex-wrap items-center justify-between gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveRestorationDiscount()
+              }}
+            >
+              <Label htmlFor="restoration-invoice-discount">Dollar Discount</Label>
+              {restoration.can_edit_discount ? (
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="restoration-invoice-discount"
+                    className="w-24 text-right"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={discount}
+                    onChange={(event) => {
+                      setDiscount(event.target.value)
+                      setRestorationDiscountFeedback(null)
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={saving || !restorationDiscountDirty || !isRestorationDiscountAmount(Number(discount || 0))}
+                  >
+                    Save Discount
+                  </Button>
+                </div>
+              ) : (
+                <span id="restoration-invoice-discount" className="tabular-nums">
+                  −${restoration.discount_amount.toFixed(2)}
+                </span>
+              )}
+            </form>
+            {restoration.can_edit_discount && invoice.quickbooks_invoice_id ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving || !isRestorationDiscountAmount(Number(discount || 0))}
+                onClick={() => void saveRestorationDiscount(true)}
+              >
+                Verify QuickBooks Payment
+              </Button>
+            ) : null}
+            {restorationDiscountFeedback ? <p role="status">{restorationDiscountFeedback}</p> : null}
+            <div className="flex justify-between border-t pt-2 text-lg font-bold">
+              <span>Total</span>
+              <span className="tabular-nums">${billableTotal.toFixed(2)}</span>
+            </div>
+            {restoration.paid_cents > 0 ? (
+              <div className="flex justify-between font-semibold">
+                <span>Balance due</span>
+                <span className="tabular-nums">${(Math.max(0, restoration.balance_cents) / 100).toFixed(2)}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+        <>
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-lg font-semibold">Line Items</h3>
           <Button
@@ -3281,6 +3409,11 @@ export function InvoiceDetail({
             </div>
           </div>
 
+        </div>
+        </>
+        )}
+
+        <div>
           {appointment?.id ? (
             <FiberCheckPanel
               appointmentId={appointment.id}

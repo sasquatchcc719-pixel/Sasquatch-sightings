@@ -4,6 +4,7 @@ import {
   getAssignedTechAppointment,
   shouldHideTechPricing,
 } from '@/lib/tech/appointments'
+import { getRestorationBalanceCents } from '@/lib/ops/restoration-balance'
 import { createSquarePaymentLink } from '@/lib/payments/square'
 import {
   buildPublicPaymentUrl,
@@ -93,6 +94,15 @@ export async function POST(
         { error: 'Invoice total must be greater than zero' },
         { status: 422 },
       )
+    }
+    if (appointment.restorationProjectId) {
+      const balance = await getRestorationBalanceCents(supabase, appointment.restorationProjectId)
+      if (!balance || balance.balanceCents <= 0 || balance.balanceCents !== Math.round(total * 100)) {
+        return NextResponse.json(
+          { error: 'Use the restoration Money screen to send a link for the remaining balance.' },
+          { status: 409 },
+        )
+      }
     }
     const destinationPhone = sendToPhoneOverride ?? appointment.customerPhone
     if (!destinationPhone) {
