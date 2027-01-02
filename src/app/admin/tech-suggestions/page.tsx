@@ -11,6 +11,7 @@ import {
   type TechSuggestion,
 } from '@/lib/tech/suggestions'
 import { TechSuggestionReview } from './review-form'
+import { CodexProgressRefresh } from './codex-progress-refresh'
 
 const statuses: Record<TechSuggestion['status'], string> = {
   pending: 'Needs review',
@@ -19,6 +20,17 @@ const statuses: Record<TechSuggestion['status'], string> = {
   implemented: 'Implemented',
   dismissed: 'Dismissed',
 }
+const codexStatuses: Record<
+  NonNullable<TechSuggestion['codex_state']>,
+  string
+> = {
+  queued: 'Waiting for Codex',
+  running: 'Codex is working',
+  ready: 'Patch ready for review',
+  blocked: 'Codex needs input',
+  failed: 'Codex run failed',
+}
+
 const date = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -26,7 +38,7 @@ const date = new Intl.DateTimeFormat('en-US', {
 })
 const pageSize = 25
 const suggestionColumns =
-  'id, screen, message, setting, proposed_value, status, created_at, reviewed_at, telegram_sent_at'
+  'id, screen, message, setting, proposed_value, status, created_at, reviewed_at, telegram_sent_at, codex_state, codex_summary, codex_base'
 
 export const metadata = { title: 'Tech Suggestions | Sasquatch Sightings' }
 
@@ -60,10 +72,14 @@ export default async function TechSuggestionsPage({
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .range(offset, offset + pageSize))
-  const rows = (data ?? []) as TechSuggestion[]
+  const rows = ((data ?? []) as TechSuggestion[]).slice(0, pageSize)
+  const activeWork = rows.some(
+    ({ codex_state }) => codex_state === 'queued' || codex_state === 'running',
+  )
 
   return (
     <section className="mx-auto max-w-3xl space-y-5">
+      {activeWork && <CodexProgressRefresh />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Tech suggestions</h1>
@@ -99,7 +115,7 @@ export default async function TechSuggestionsPage({
                 : 'No suggestions here yet.'}
             </p>
           )}
-          {rows.slice(0, pageSize).map((suggestion) => {
+          {rows.map((suggestion) => {
             const setting =
               suggestion.setting && techSuggestionSettings[suggestion.setting]
             return (
@@ -112,7 +128,9 @@ export default async function TechSuggestionsPage({
                     {setting ? setting.label : 'Software feedback'}
                   </h2>
                   <p className="text-sm font-medium">
-                    {statuses[suggestion.status]}
+                    {suggestion.status === 'approved' && suggestion.codex_state
+                      ? codexStatuses[suggestion.codex_state]
+                      : statuses[suggestion.status]}
                   </p>
                 </div>
                 {setting && (
@@ -130,10 +148,29 @@ export default async function TechSuggestionsPage({
                 <p className="text-sm break-words whitespace-pre-wrap">
                   {suggestion.message}
                 </p>
-                {suggestion.status === 'approved' && (
+                {suggestion.codex_state === 'queued' && (
                   <p className="text-muted-foreground text-sm">
-                    Mark this implemented once the software change is live.
+                    The signed-in Mac picks this up automatically while it is
+                    awake.
                   </p>
+                )}
+                {suggestion.codex_summary && (
+                  <p className="text-sm break-words whitespace-pre-wrap">
+                    {suggestion.codex_summary}
+                  </p>
+                )}
+                {suggestion.codex_state === 'ready' && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <a
+                      href={`/api/admin/tech-suggestions/${suggestion.id}/patch`}
+                      className="font-medium underline underline-offset-4"
+                    >
+                      Download private patch
+                    </a>
+                    <span className="text-muted-foreground">
+                      Base commit {suggestion.codex_base?.slice(0, 8)}
+                    </span>
+                  </div>
                 )}
                 {!suggestion.telegram_sent_at && (
                   <p className="text-muted-foreground text-xs">
@@ -144,14 +181,14 @@ export default async function TechSuggestionsPage({
               </article>
             )
           })}
-          {!target.success && (page > 1 || rows.length > pageSize) && (
+          {!target.success && (page > 1 || (data?.length ?? 0) > pageSize) && (
             <nav aria-label="Suggestion pages" className="flex gap-4 text-sm">
               {page > 1 && (
                 <Link className="underline" href={`?page=${page - 1}`}>
                   Newer
                 </Link>
               )}
-              {rows.length > pageSize && (
+              {(data?.length ?? 0) > pageSize && (
                 <Link className="underline" href={`?page=${page + 1}`}>
                   Older
                 </Link>

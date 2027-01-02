@@ -14,15 +14,28 @@ export function TechSuggestionReview({
   if (suggestion.status !== 'pending' && suggestion.status !== 'approved')
     return null
 
+  const stateInQueue = suggestion.codex_state
+  if (stateInQueue === 'queued' || stateInQueue === 'running') return null
+
   const decisions =
     suggestion.status === 'approved'
-      ? [{ value: 'implement', label: 'Mark implemented' }]
+      ? [
+          ...(stateInQueue === 'ready'
+            ? []
+            : [
+                {
+                  value: 'queue',
+                  label: stateInQueue ? 'Retry Codex' : 'Send to Codex',
+                },
+              ]),
+          { value: 'implement', label: 'Mark implemented' },
+        ]
       : [
           {
             value: 'approve',
             label: suggestion.setting
               ? 'Approve & apply setting'
-              : 'Approve for implementation',
+              : 'Approve & send to Codex',
           },
           { value: 'dismiss', label: 'Dismiss' },
         ]

@@ -38,4 +38,7 @@ export type TechSuggestion = {
   created_at: string
   reviewed_at: string | null
   telegram_sent_at: string | null
+  codex_state: 'queued' | 'running' | 'ready' | 'blocked' | 'failed' | null
+  codex_summary: string | null
+  codex_base: string | null
 }
