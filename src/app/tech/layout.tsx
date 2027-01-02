@@ -1,10 +1,15 @@
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { getUserWithRole } from '@/lib/auth'
+import { getTechSuggestionAccess } from '@/lib/tech/suggestions-server'
+import { mitigationDemoPath } from '@/lib/tech/suggestions'
+import {
+  TechNavigation,
+  TechPortalClock,
+} from '@/components/tech/tech-navigation'
+import { TechSuggestionButton } from '@/components/tech/tech-suggestions'
 import { createAdminClient } from '@/supabase/server'
 import { AuthButton } from '@/components/auth-button'
-import { TechClockControl } from '@/components/tech/tech-clock-control'
 import { SquarePaymentPushSetup } from '@/components/tech/square-payment-push-setup'
 
 const techNavItems = [
@@ -23,7 +28,7 @@ export default async function TechLayout({
 }: {
   children: React.ReactNode
 }) {
-  const { user, role } = await getUserWithRole()
+  const { user, role, canSuggest, canReview } = await getTechSuggestionAccess()
 
   if (!user) redirect('/auth/login')
   if (
@@ -46,7 +51,10 @@ export default async function TechLayout({
   return (
     <main className="dark min-h-screen bg-slate-950 pb-32 text-slate-50 scheme-dark">
       <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col">
-        <header data-tech-header className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/90 px-4 py-3 backdrop-blur">
+        <header
+          data-tech-header
+          className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/90 px-4 py-3 backdrop-blur print:hidden"
+        >
           <div className="flex items-center justify-between gap-4">
             <Link
               href="/tech"
@@ -60,24 +68,24 @@ export default async function TechLayout({
               />
               <span>Tech Portal</span>
             </Link>
-            <AuthButton />
+            <div className="flex items-center gap-1">
+              {canSuggest && <TechSuggestionButton />}
+              <AuthButton />
+            </div>
           </div>
-          <nav className="mt-3 flex gap-2 overflow-x-auto pb-1">
-            {techNavItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="relative shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-sm font-medium whitespace-nowrap text-slate-200 transition hover:border-emerald-400/40 hover:bg-emerald-400/10 hover:text-emerald-100"
-              >
-                {item.label}
-                {item.href === '/field/checkin' && maintenanceDueCount ? (
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-black">
-                    {maintenanceDueCount}
-                  </span>
-                ) : null}
-              </Link>
-            ))}
-          </nav>
+          <TechNavigation
+            items={
+              canSuggest || canReview
+                ? [
+                    techNavItems[0],
+                    { href: mitigationDemoPath, label: 'Mitigation Demo' },
+                    ...techNavItems.slice(1),
+                  ]
+                : techNavItems
+            }
+            maintenanceDueCount={maintenanceDueCount}
+            liveSettings={canSuggest}
+          />
         </header>
         <div className="flex-1 px-4 py-5">
           {role === 'tech' && oneSignalAppId ? (
@@ -89,7 +97,7 @@ export default async function TechLayout({
           {children}
         </div>
       </div>
-      <TechClockControl />
+      <TechPortalClock />
     </main>
   )
 }

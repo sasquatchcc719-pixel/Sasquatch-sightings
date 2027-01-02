@@ -1,5 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import {
+  mitigationDemoPath,
+  techSuggestionsInboxPath,
+} from '@/lib/tech/suggestions'
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -84,7 +88,11 @@ export async function middleware(request: NextRequest) {
   // If not logged in on a protected route, redirect to login
   if (!user) {
     const login = new URL('/auth/login', request.url)
-    if (pathname === '/admin/phone-assistant') {
+    if (
+      pathname === '/admin/phone-assistant' ||
+      pathname === mitigationDemoPath ||
+      pathname === techSuggestionsInboxPath
+    ) {
       login.searchParams.set('next', pathname + request.nextUrl.search)
     }
     return NextResponse.redirect(login)
